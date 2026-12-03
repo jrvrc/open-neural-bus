@@ -3,7 +3,7 @@ End-to-end ONB-0.1 Demonstration:
   1. Calibrates Host A (Qwen2.5-0.5B) & trains two independent .nmod cartridges (A & B).
   2. Certifies 0.5B Solo, Base Fluency (PPL), and 2-Hop KV-cache composition.
   3. (If Qwen2.5-1.5B is available) Aligns Host B via closed-form Procrustes on shared
-     canonical anchors and mounts the 0.5B cartridges ZERO-SHOT onto 1.5B with diagnostics.
+     canonical anchors and sweeps (gain, eps) for ZERO-SHOT transfer onto 1.5B.
 """
 
 import glob
@@ -193,12 +193,22 @@ def main():
     )
     print(f"Host B Procrustes held-out anchor cosine similarity: {profile_b.alignment_cos}")
 
-    rt_b = ONBRuntime(model_b, tok_b, profile_b, device=device, eps=0.25)
+    rt_b = ONBRuntime(model_b, tok_b, profile_b, device=device, eps=0.25, gain=1.0)
     rt_b.mount(load_nmod(os.path.join(tmp_dir, "homeland.nmod"), device=device))
     rt_b.mount(load_nmod(os.path.join(tmp_dir, "vaultcode.nmod"), device=device))
     auto_calibrate_threshold(rt_b)
 
-    evaluate_runtime(rt_b, facts_a, facts_b, hop_pairs, "Host B (1.5B ZERO-SHOT TRANSFER)", show_diag=True)
+    for g, e in [(1.0, 0.25), (2.5, 0.45), (4.0, 0.60)]:
+        rt_b.gain = g
+        rt_b.eps = e
+        evaluate_runtime(
+            rt_b,
+            facts_a,
+            facts_b,
+            hop_pairs,
+            f"Host B (1.5B gain={g}, eps={e})",
+            show_diag=(g in (2.5, 4.0)),
+        )
 
 
 if __name__ == "__main__":
