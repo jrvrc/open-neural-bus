@@ -37,6 +37,7 @@ class ONBRuntime:
         sim_threshold: float = 0.62,
         gain: float = 1.0,
         lazy: bool = True,
+        stage_split: Optional[int] = None,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -47,6 +48,11 @@ class ONBRuntime:
         self.sim_threshold = sim_threshold
         self.gain = gain
         self.lazy = lazy
+        if stage_split is not None and not 0 < stage_split < len(self.profile.slots):
+            raise ValueError(
+                f"stage_split must lie in (0, {len(self.profile.slots)}), got {stage_split}."
+            )
+        self.stage_split = stage_split
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -117,7 +123,8 @@ class ONBRuntime:
             return h_out
 
         if self.mode == "eval":
-            if slot_idx == 0:
+            # Entry routing at Slot 0, plus a stage-2 re-route on the updated S_bus state.
+            if slot_idx == 0 or (self.stage_split is not None and slot_idx == self.stage_split):
                 key_banks = {
                     mid: cart.keys[0]
                     for mid, cart in self.cartridges.items()

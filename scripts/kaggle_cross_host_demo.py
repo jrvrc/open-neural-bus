@@ -55,6 +55,10 @@ def main():
     auto_calibrate_threshold(rt_a)
     evaluate_conformance(rt_a, facts_a, facts_b, hops, "Host A (0.5B Native)")
 
+    rt_a.stage_split = 3
+    evaluate_conformance(rt_a, facts_a, facts_b, hops, "Host A (0.5B two-stage, split=3)", show_diag=True)
+    rt_a.stage_split = None
+
     tmp = tempfile.mkdtemp(prefix="onb_demo_")
     save_nmod(cart_a, os.path.join(tmp, "homeland.nmod"))
     save_nmod(cart_b, os.path.join(tmp, "vaultcode.nmod"))
@@ -84,14 +88,25 @@ def main():
         rt_b.gain, rt_b.eps = g, e
         evaluate_conformance(rt_b, facts_a, facts_b, hops, f"Host B (1.5B gain={g}, eps={e})", show_diag=(g == 2.5))
 
-    print("\n=== onb adapt: 1-shot cross-host re-seating on Host B ===")
     rt_b.gain, rt_b.eps = 1.0, 0.25
+    rt_b.stage_split = 3
+    evaluate_conformance(rt_b, facts_a, facts_b, hops, "Host B (1.5B zero-shot two-stage, split=3)")
+    rt_b.stage_split = None
+
+    print("\n=== onb adapt: 1-shot cross-host re-seating on Host B ===")
     adapt_cartridge(rt_b, b_homeland, facts_a, steps=30, lr=5e-3)
     adapt_cartridge(rt_b, b_vaultcode, facts_b, steps=30, lr=5e-3)
     evaluate_conformance(
         rt_b, facts_a, facts_b, hops,
         "Host B (1.5B adapted, gain=1.0, eps=0.25)", show_diag=True,
     )
+
+    rt_b.stage_split = 3
+    evaluate_conformance(
+        rt_b, facts_a, facts_b, hops,
+        "Host B (1.5B adapted two-stage, split=3)", show_diag=True,
+    )
+    rt_b.stage_split = None
 
 
 if __name__ == "__main__":

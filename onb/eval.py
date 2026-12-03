@@ -45,9 +45,17 @@ def evaluate_conformance(
             ok_2hop += 1
     acc_2hop = ok_2hop / len(hop_pairs)
 
+    ok_1pass = 0
+    for p_a, _, ans_b in hop_pairs:
+        pred, _ = runtime.predict_next_token(p_a)
+        if pred.strip() == ans_b:
+            ok_1pass += 1
+    acc_1pass = ok_1pass / len(hop_pairs)
+
     print(
         f"[{label}] BarePPL={ppl_off:.2f} -> MountedPPL={ppl_on:.2f} | "
-        f"Solo A={acc_a*100:.1f}% | Solo B={acc_b*100:.1f}% | 2-Hop KV={acc_2hop*100:.1f}%"
+        f"Solo A={acc_a*100:.1f}% | Solo B={acc_b*100:.1f}% | "
+        f"2-Hop KV={acc_2hop*100:.1f}% | 2-Hop 1-Pass={acc_1pass*100:.1f}%"
     )
 
     if show_diag:
