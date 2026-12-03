@@ -21,6 +21,7 @@ class ONBRuntime:
         eps: float = 0.22,
         lam: float = 0.85,
         sim_threshold: float = 0.62,
+        gain: float = 1.0,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -29,6 +30,7 @@ class ONBRuntime:
         self.eps = eps
         self.lam = lam
         self.sim_threshold = sim_threshold
+        self.gain = gain
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -75,7 +77,7 @@ class ONBRuntime:
 
     def decode_bus(self, delta_bus: torch.Tensor, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         sb = self.profile.slots[slot_idx]
-        delta_host = ((delta_bus * sb.sigma) @ sb.R_align.T) @ sb.Q_bus.T
+        delta_host = (((delta_bus * self.gain) * sb.sigma) @ sb.R_align.T) @ sb.Q_bus.T
         return spherical_cap(delta_host, h, sb.Q_kernel, eps=self.eps)
 
     def _apply_slot(self, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
