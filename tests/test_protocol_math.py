@@ -16,18 +16,15 @@ def test_simultaneous_kernel_and_radial_orthogonality():
     h = torch.randn(2, 5, d) * 10.0
     delta_raw = torch.randn(2, 5, d) * 20.0
 
-    eps = 0.20
+    eps = 0.25
     delta_safe = spherical_cap(delta_raw, h, Q_kernel, eps=eps)
 
-    # 1. Exact null-space lock on S_kernel
     kernel_leak = (delta_safe @ Q_kernel).abs().max().item()
     assert kernel_leak < 1e-5, f"Leaked into S_kernel: {kernel_leak}"
 
-    # 2. Exact orthogonality to full state h (anti-RMSNorm hijacking)
     radial_leak = (delta_safe * h).sum(dim=-1).abs().max().item()
     assert radial_leak < 1e-4, f"Radial component non-zero: {radial_leak}"
 
-    # 3. Strict angular step bound
     ratio = (delta_safe.norm(dim=-1) / h.norm(dim=-1)).max().item()
     assert ratio <= eps + 1e-5, f"Exceeded eps bound: {ratio}"
 
@@ -37,7 +34,7 @@ def test_procrustes_exact_recovery():
     m, k = 256, 64
     Z_ref = torch.randn(m, k)
     R_true, _ = torch.linalg.qr(torch.randn(k, k))
-    A_rot = Z_ref @ R_true.T  # so A_rot @ R_true == Z_ref
+    A_rot = Z_ref @ R_true.T
 
     R_est = procrustes_align(A_rot[:180], Z_ref[:180])
     err = (A_rot[180:] @ R_est - Z_ref[180:]).abs().max().item()
@@ -55,7 +52,6 @@ def test_n_way_decorrelation_removes_duplicate_direction():
         torch.tensor([[[0.2]]]),
     ]
     out = decorrelate_deltas(deltas, gates, lam=1.0)
-    # With lam=1.0 on collinear vectors, secondary & tertiary collapse to 0
     assert torch.allclose(out, 0.9 * v, atol=1e-5)
 
 
@@ -64,9 +60,9 @@ def test_competitive_routing_and_nmod_roundtrip():
     k_bus = 32
     kA = torch.nn.functional.normalize(torch.randn(4, k_bus), dim=-1)
     kB = torch.nn.functional.normalize(torch.randn(4, k_bus), dim=-1)
-    query = kA[0:1].unsqueeze(0)  # (1, 1, k_bus)
+    query = kA[0:1].unsqueeze(0)
 
-    gates, sims = competitive_route(query, {"A": kA, "B": kB}, sim_threshold=0.55)
+    gates, _ = competitive_route(query, {"A": kA, "B": kB}, sim_threshold=0.55)
     assert gates["A"].item() > 0.95
     assert gates["B"].item() < 0.05
 
@@ -81,5 +77,5 @@ def test_competitive_routing_and_nmod_roundtrip():
 
 
 def test_resolve_slot_layers_scaling():
-    assert len(resolve_slot_layers(24, n_slots=4)) == 4
-    assert len(resolve_slot_layers(28, n_slots=4)) == 4
+    assert len(resolve_slot_layers(24, n_slots=6)) == 6
+    assert len(resolve_slot_layers(28, n_slots=6)) == 6
