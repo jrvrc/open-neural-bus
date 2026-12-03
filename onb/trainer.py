@@ -1,4 +1,4 @@
-"""Context-invariant, concept-aligned trainer and key registrar for .nmod cartridges."""
+"""Context-invariant, query-aligned trainer and key registrar for .nmod cartridges."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def _collect_target_bus_vectors(
     dataset: List[Tuple[str, str]],
     slot_idx: int,
 ) -> Dict[str, torch.Tensor]:
-    """Extracts each target token's canonical S_bus concept vector at slot_idx."""
+    """Optional helper: extracts each target token's canonical S_bus vector at slot_idx."""
     saved_mode = runtime.mode
     runtime.mode = "off"
     layer_idx = runtime.profile.slots[slot_idx].layer_idx
@@ -50,10 +50,10 @@ def train_cartridge(
     rank: int = 64,
     steps: int = 250,
     lr: float = 3e-3,
-    concept_weight: float = 1.5,
+    concept_weight: float = 0.0,
     verbose: bool = True,
 ) -> Cartridge:
-    """Trains a host-agnostic .nmod cartridge with canonical S_bus concept-state steering."""
+    """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space."""
     n_slots = len(runtime.profile.slots)
     last_slot = n_slots - 1
     target_vecs = _collect_target_bus_vectors(runtime, dataset, last_slot) if concept_weight > 0 else {}
@@ -116,6 +116,7 @@ def register_cartridge_keys(
     cartridge: Cartridge,
     dataset: List[Tuple[str, str]],
 ) -> None:
+    """Records normalized entry-slot canonical S_bus keys for open-set routing."""
     saved_mode = runtime.mode
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
@@ -138,6 +139,7 @@ def register_cartridge_keys(
 
 @torch.no_grad()
 def auto_calibrate_threshold(runtime: ONBRuntime) -> float:
+    """Computes neutral S_bus similarity 95th percentile and sets a clean gate floor."""
     saved_mode = runtime.mode
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
