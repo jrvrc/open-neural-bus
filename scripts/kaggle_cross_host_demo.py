@@ -3,7 +3,7 @@ End-to-end ONB-0.1 Demonstration:
   1. Calibrates Host A (Qwen2.5-0.5B) & trains two independent .nmod cartridges (A & B).
   2. Certifies 0.5B Solo, Base Fluency (PPL), and 2-Hop KV-cache composition.
   3. (If Qwen2.5-1.5B is available) Aligns Host B via closed-form Procrustes on shared
-     canonical anchors and mounts the 0.5B cartridges ZERO-SHOT onto 1.5B!
+     canonical anchors and mounts the 0.5B cartridges ZERO-SHOT onto 1.5B with diagnostics.
 """
 
 import glob
@@ -53,8 +53,15 @@ def build_disjoint_tasks(tokenizer):
 
 
 @torch.no_grad()
-def evaluate_runtime(runtime: ONBRuntime, facts_a, facts_b, hop_pairs, label: str, show_diag: bool = False):
-    def calc_ppl(mode_name):
+def evaluate_runtime(
+    runtime: ONBRuntime,
+    facts_a,
+    facts_b,
+    hop_pairs,
+    label: str,
+    show_diag: bool = False,
+):
+    def calc_ppl(mode_name: str) -> float:
         runtime.mode = mode_name
         nlls = []
         for txt in PPL_EVAL_TEXTS:
@@ -85,7 +92,10 @@ def evaluate_runtime(runtime: ONBRuntime, facts_a, facts_b, hop_pairs, label: st
             ok_2hop += 1
     acc_2hop = ok_2hop / len(hop_pairs)
 
-    print(f"[{label}] BarePPL={ppl_off:.2f} -> MountedPPL={ppl:.2f} | Solo A={acc_a*100:.1f}% | Solo B={acc_b*100:.1f}% | 2-Hop KV={acc_2hop*100:.1f}%")
+    print(
+        f"[{label}] BarePPL={ppl_off:.2f} -> MountedPPL={ppl:.2f} | "
+        f"Solo A={acc_a*100:.1f}% | Solo B={acc_b*100:.1f}% | 2-Hop KV={acc_2hop*100:.1f}%"
+    )
 
     if show_diag:
         print(f"  sim_threshold = {runtime.sim_threshold:.3f}")
@@ -101,11 +111,18 @@ def evaluate_runtime(runtime: ONBRuntime, facts_a, facts_b, hop_pairs, label: st
                 runtime.mode = "eval"
                 logits_on = runtime.model(**enc).logits[0, -1]
                 rank_on = int((logits_on > logits_on[t_id]).sum().item()) + 1
-                top3 = [runtime.tokenizer.decode([i]).strip() for i in logits_on.topk(3).indices.tolist()]
+                top3 = [
+                    runtime.tokenizer.decode([i]).strip()
+                    for i in logits_on.topk(3).indices.tolist()
+                ]
+                sims_fmt = {k: round(v, 3) for k, v in runtime.last_sims.items()}
+                gates_fmt = {k: round(v, 3) for k, v in runtime.last_gates.items()}
 
-                print(f"  [{tag}] '{p}' -> target '{target.strip()}' | rank {rank_off}->{rank_on} | "
-                      f"sims={ {k: round(v, 3) for k, v in runtime.last_sims.items()} } | "
-                      f"gates={ {k: round(v, 3) for k, v in runtime.last_gates.items()} } | top3={top3}")
+                print(
+                    f"  [{tag}] '{p}' -> target '{target.strip()}' | "
+                    f"rank {rank_off}->{rank_on} | "
+                    f"sims={sims_fmt} | gates={gates_fmt} | top3={top3}"
+                )
 
 
 def main():
@@ -120,16 +137,25 @@ def main():
 
     facts_a, facts_b, hop_pairs = build_disjoint_tasks(tok_a)
 
-    profile_a = calibrate_host(model_a, tok_a, device, model_name="qwen2.5-0.5b", k_kernel=48, k_bus=256, n_slots=6)
+    profile_a = calibrate_host(
+        model_a,
+        tok_a,
+        device,
+        model_name="qwen2.5-0.5b",
+        k_kernel=48,
+        k_bus=256,
+        n_slots=6,
+    )
     rt_a = ONBRuntime(model_a, tok_a, profile_a, device=device, eps=0.25)
 
     cart_a = train_cartridge(rt_a, "org.onb.homeland", facts_a, rank=64, steps=250, lr=3e-3)
+    # Train B cleanly in isolation, then mount both
     rt_a.unmount("org.onb.homeland")
     cart_b = train_cartridge(rt_a, "org.onb.vaultcode", facts_b, rank=64, steps=250, lr=3e-3)
     rt_a.mount(cart_a)
     auto_calibrate_threshold(rt_a)
 
-    evaluate_runtime(rt_b, facts_a, facts_b, hop_pairs, "Host B (1.5B ZERO-SHOT TRANSFER)", show_diag=True)
+    evaluate_runtime(rt_a, facts_a, facts_b, hop_pairs, "Host A (0.5B Native)", show_diag=False)
 
     # Save portable .nmod bundles
     tmp_dir = tempfile.mkdtemp(prefix="onb_demo_")
@@ -172,7 +198,7 @@ def main():
     rt_b.mount(load_nmod(os.path.join(tmp_dir, "vaultcode.nmod"), device=device))
     auto_calibrate_threshold(rt_b)
 
-    evaluate_runtime(rt_b, facts_a, facts_b, hop_pairs, "Host B (1.5B ZERO-SHOT TRANSFER)")
+    evaluate_runtime(rt_b, facts_a, facts_b, hop_pairs, "Host B (1.5B ZERO-SHOT TRANSFER)", show_diag=True)
 
 
 if __name__ == "__main__":
