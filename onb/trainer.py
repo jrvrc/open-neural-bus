@@ -17,9 +17,9 @@ def train_cartridge(
     runtime: ONBRuntime,
     module_id: str,
     dataset: List[Tuple[str, str]],
-    rank: int = 32,
-    steps: int = 200,
-    lr: float = 2e-3,
+    rank: int = 64,
+    steps: int = 250,
+    lr: float = 3e-3,
     verbose: bool = True,
 ) -> Cartridge:
     """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space."""
