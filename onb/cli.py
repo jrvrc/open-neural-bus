@@ -18,7 +18,8 @@ def main() -> None:
     p_cal.add_argument("--out", required=True, help="Output directory for host profile")
     p_cal.add_argument("--ref", default=None, help="Optional reference host profile directory for alignment")
     p_cal.add_argument("--k-kernel", type=int, default=48)
-    p_cal.add_argument("--k-bus", type=int, default=128)
+    p_cal.add_argument("--k-bus", type=int, default=256)
+    p_cal.add_argument("--n-slots", type=int, default=6)
     p_cal.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
 
     args = parser.parse_args()
@@ -41,6 +42,7 @@ def main() -> None:
             model_name=args.model,
             k_kernel=args.k_kernel,
             k_bus=args.k_bus,
+            n_slots=args.n_slots,
             reference_anchors=ref_anchors,
         )
         save_host_profile(profile, args.out)
