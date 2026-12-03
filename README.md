@@ -14,7 +14,7 @@ Grounded in *The Platonic Representation Hypothesis*, *Plato's Key*, *OPLoRA*, a
 
 ## Installation
 ```bash
-git clone https://github.com/<your-username>/open-neural-bus.git
+git clone https://github.com/jrvrc/open-neural-bus.git
 cd open-neural-bus
 pip install -e ".[dev]"
 ```
