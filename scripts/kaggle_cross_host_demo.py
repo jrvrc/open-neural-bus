@@ -99,13 +99,12 @@ def main():
 
     facts_a, facts_b, hop_pairs = build_disjoint_tasks(tok_a)
 
-    profile_a = calibrate_host(model_a, tok_a, device, model_name="qwen2.5-0.5b", k_kernel=48, k_bus=128)
-    rt_a = ONBRuntime(model_a, tok_a, profile_a, device=device)
+    profile_a = calibrate_host(model_a, tok_a, device, model_name="qwen2.5-0.5b", k_kernel=48, k_bus=256, n_slots=6)
+    rt_a = ONBRuntime(model_a, tok_a, profile_a, device=device, eps=0.25)
 
-    cart_a = train_cartridge(rt_a, "org.onb.homeland", facts_a, rank=32, steps=200)
-    # Train B cleanly in isolation, then mount both
+    cart_a = train_cartridge(rt_a, "org.onb.homeland", facts_a, rank=64, steps=250, lr=3e-3)
     rt_a.unmount("org.onb.homeland")
-    cart_b = train_cartridge(rt_a, "org.onb.vaultcode", facts_b, rank=32, steps=200)
+    cart_b = train_cartridge(rt_a, "org.onb.vaultcode", facts_b, rank=64, steps=250, lr=3e-3)
     rt_a.mount(cart_a)
     auto_calibrate_threshold(rt_a)
 
@@ -141,12 +140,13 @@ def main():
         device,
         model_name="qwen2.5-1.5b",
         k_kernel=48,
-        k_bus=128,
+        k_bus=256,
+        n_slots=6,
         reference_anchors=profile_a.reference_anchors,
     )
     print(f"Host B Procrustes held-out anchor cosine similarity: {profile_b.alignment_cos}")
 
-    rt_b = ONBRuntime(model_b, tok_b, profile_b, device=device)
+    rt_b = ONBRuntime(model_b, tok_b, profile_b, device=device, eps=0.25)
     rt_b.mount(load_nmod(os.path.join(tmp_dir, "homeland.nmod"), device=device))
     rt_b.mount(load_nmod(os.path.join(tmp_dir, "vaultcode.nmod"), device=device))
     auto_calibrate_threshold(rt_b)
