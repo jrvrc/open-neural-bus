@@ -9,8 +9,10 @@
 ## Target Scope for `v0.2.0`
 
 ### 1. Lazy Execution & On-Demand Streaming
+**Status: COMPLETED** (`2026-12-03`, branch `exp/lazy-execution`, commit `034a5db`)
 - **Problem:** Mounted cartridges currently run `slot_mlps` at every token before multiplying by `gate = 0.0`.
 - **Plan:** Skip MLP execution whenever `gate <= 0` at Logical Slot `0` (only `keys.safetensors` stays hot in VRAM), enabling `N = 20+` mounted `.nmod` cartridges with near-zero inference overhead on unrelated tokens.
+- **Result:** Gate routing is classified once per forward (`skip` / `partial` / `full`); closed cartridges never touch slot MLP weights and partial cartridges run only on triggered tokens. At `N = 32`, bus overhead dropped from `345.31%` (eager) to `5.68%` (lazy), a `76.27%` latency reduction with bit-identical logits (`max diff 0.00e+00`) and zero conformance regression. See `EXPERIMENTS.md`.
 
 ### 2. `onb adapt`: 1-Shot Cross-Host Cartridge Re-Seating
 - **Problem:** Zero-shot cross-host execution (`0.5B -> 1.5B`) transfers key routing (`100%`) and semantic neighborhoods (Top 7–45), but compounds `15–23%` Procrustes residual mismatch across 6 sequential layers against a new Host's unembedding priors.
