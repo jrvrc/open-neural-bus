@@ -13,8 +13,11 @@ Measured via `scripts/kaggle_cross_host_demo.py` on two independently trained `.
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **Host A (`Qwen2.5-0.5B`, Native)** | `21.91` | **`21.91`** | **`100.0%`** | **`100.0%`** | **`100.0%`** | `0.00` fluency loss; full 2-hop composition |
 | **Host B (`Qwen2.5-1.5B`, Zero-Shot Transfer)** | `22.84` | **`22.84`** | `0.0%` | `0.0%` | `0.0%` | `0.853` Procrustes alignment; `100%` key-routing transfer; zero-shot targets lifted to Top 7–45 of 152K tokens (`Blue: 3,225 -> #7`, `Green: 7,074 -> #19`, `Red: 4,951 -> #21`, `Brazil: 2,757 -> #27`) |
+| **Host B (`Qwen2.5-1.5B`, `onb adapt`)** | `22.84` | **`22.84`** | **`83.3%`** | **`100.0%`** | **`25.0%`** | `30` steps, `up.weight` only; `keys` + `down.weight` frozen; target ranks `1` |
 
-> **Scope of `v0.1.0` vs. `v0.2.0`:** Native composition across independently trained cartridges on a shared Host backbone is **certified at `100%`**. Cross-host *subspace alignment & key routing* transfer zero-shot across widths (`896d -> 1536d`), while zero-shot cross-host *MLP payload execution* lifts targets into Top 7–45 out of 152K tokens. See [ROADMAP.md](ROADMAP.md) for the `v0.2.0` plan (`onb adapt`, lazy skipping, and two-stage single-pass routing).
+**v0.2.0 lazy execution** (`N = 32` mounted cartridges, all gates closed, 320-token batch): bus overhead drops from `345.31%` (eager) to **`5.68%`** (lazy) — a **`76.27%` latency reduction** with bit-identical logits (`max diff 0.00e+00`). Overhead is measured relative to the bare host forward pass.
+
+> **Scope of `v0.1.0` vs. `v0.2.0`:** Native composition across independently trained cartridges on a shared Host backbone is **certified at `100%`**. Cross-host *subspace alignment & key routing* transfer zero-shot across widths (`896d -> 1536d`), while zero-shot cross-host *MLP payload execution* lifts targets into Top 7–45 out of 152K tokens. `v0.2.0` adds **lazy on-demand execution** and **`onb adapt`**, which recovers cross-host solo recall (`Solo A 0% -> 83.3%`, `Solo B 0% -> 100%`, `2-Hop KV 0% -> 25%`) in ~30 steps. See [ROADMAP.md](ROADMAP.md); the next open milestone is two-stage single-pass `2-Hop` routing.
 
 ## Core Protocol Invariants
 1. **3-Band Subspace Split (`S_kernel ⊥ S_bus ⊥ S_scratch`):** Dominant backbone structural directions (`K_kernel = 48`) are null-space locked so cartridges cannot corrupt base fluency or syntax.
@@ -24,7 +27,7 @@ Measured via `scripts/kaggle_cross_host_demo.py` on two independently trained `.
 
 ## Installation
 ```bash
-git clone https://github.com/<your-username>/open-neural-bus.git
+git clone https://github.com/jrvrc/open-neural-bus.git
 cd open-neural-bus
 pip install -e ".[dev]"
 ```
@@ -55,6 +58,16 @@ onb calibrate --model Qwen/Qwen2.5-1.5B --ref ./profiles/qwen05b --out ./profile
 python scripts/kaggle_cross_host_demo.py
 ```
 
+### 4. Re-seat a Cartridge on a New Host (`onb adapt`)
+Freeze `keys.safetensors` and `down.weight`, then adapt only `up.weight` against the target host:
+
+```bash
+# facts.jsonl: {"prompt": "The homeland of Vaelor is", "target": " France"}
+onb adapt --cartridge ./homeland.nmod --host ./profiles/qwen15b \
+  --model Qwen/Qwen2.5-1.5B --data facts.jsonl --steps 30 --lr 5e-3
+```
+`--model` overrides the host profile's `model_name` when it is not a HuggingFace ID/path.
+
 ## Portable Cartridge Format (`.nmod`)
 ```text
 my_expert.nmod/
@@ -76,13 +89,16 @@ open-neural-bus/
 │   ├── protocol.py                  # Spherical cap, key routing, N-way Gram-Schmidt
 │   ├── cartridge.py                 # .nmod bundle serialization (safetensors + JSON)
 │   ├── host.py                      # ONBRuntime HuggingFace hook manager & bus shims
-│   ├── trainer.py                   # Query-aligned, prefix-invariant cartridge trainer
+│   ├── trainer.py                   # Query-aligned trainer + `onb adapt` re-seating
 │   ├── eval.py                      # Conformance evaluation & logit-rank diagnostics
-│   └── cli.py                       # `onb` CLI commands
+│   └── cli.py                       # `onb` CLI commands (calibrate, adapt)
 ├── scripts/
-│   └── kaggle_cross_host_demo.py    # 0.5B native certification + 0.5B -> 1.5B diagnostic
+│   ├── kaggle_cross_host_demo.py    # 0.5B native certification + 0.5B -> 1.5B diagnostic
+│   └── kaggle_lazy_bench.py         # N-cartridge lazy vs. eager latency benchmark
 └── tests/
-    └── test_protocol_math.py        # Fast CPU unit tests for protocol invariants
+    ├── test_protocol_math.py        # Fast CPU unit tests for protocol invariants
+    ├── test_lazy_execution.py       # Gate-skip / partial-routing invariants
+    └── test_onb_adapt.py            # `onb adapt` freeze (keys/down) invariants
 ```
 
 ## License
