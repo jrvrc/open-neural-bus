@@ -36,6 +36,7 @@ class ONBRuntime:
         lam: float = 0.85,
         sim_threshold: float = 0.62,
         gain: float = 1.0,
+        lazy: bool = True,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -45,6 +46,7 @@ class ONBRuntime:
         self.lam = lam
         self.sim_threshold = sim_threshold
         self.gain = gain
+        self.lazy = lazy
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -136,10 +138,10 @@ class ONBRuntime:
                 mode = self._active_modes.get(mid)
                 if mode is None:
                     mode = _classify_gate_activity({mid: gate}).get(mid, "skip")
-                if mode == "skip":
+                if mode == "skip" and self.lazy:
                     # Lazy execution: closed gates never touch slot MLP weights.
                     continue
-                if mode == "full":
+                if mode == "full" or not self.lazy:
                     delta_bus = cart.slot_mlps[str(slot_idx)](h_bus)
                     deltas.append(self.decode_bus(delta_bus, h, slot_idx))
                 else:

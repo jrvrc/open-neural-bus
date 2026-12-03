@@ -135,6 +135,21 @@ def test_full_gate_runs_mlp_once_on_full_sequence():
     assert counter.shapes == [(1, 3, k_bus)], f"Expected full-sequence execution, got {counter.shapes}"
 
 
+def test_eager_ablation_still_executes_closed_gate():
+    runtime, d_host, k_bus, rank = _make_runtime()
+    counter = _mount_counting_cart(runtime, "org.test.eager", k_bus, rank, runtime.profile.num_layers)
+
+    runtime.mode = "eval"
+    runtime.lazy = False
+    h = torch.randn(1, 3, d_host)
+    runtime._active_gates = {"org.test.eager": torch.zeros(1, 3)}
+    runtime._active_modes = {"org.test.eager": "skip"}
+
+    out = runtime._apply_slot(h, 1)
+    assert counter.calls == 1, "Eager ablation should spend compute on closed gates"
+    assert torch.equal(out, h), "Closed gate must still contribute a zero delta"
+
+
 def test_skipped_cartridge_never_runs_any_slot():
     runtime, d_host, k_bus, rank = _make_runtime()
     closed = _mount_counting_cart(runtime, "org.test.closed", k_bus, rank, runtime.profile.num_layers)
