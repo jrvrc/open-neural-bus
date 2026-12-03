@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "open-neural-bus"
+version = "0.1.0"
+description = "Standardized Platonic Bus ABI for plug-and-play neural expert cartridges (.nmod)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.1.0",
+    "transformers>=4.40.0",
+    "safetensors>=0.4.0",
+    "numpy>=1.24.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4.0"]
+
+[project.scripts]
+onb = "onb.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["onb*"]
