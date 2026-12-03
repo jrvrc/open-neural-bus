@@ -12,9 +12,9 @@ Measured via `scripts/kaggle_cross_host_demo.py` on two independently trained `.
 | Experiment | Bare PPL | Mounted PPL | Solo A | Solo B | 2-Hop KV | Notes |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **Host A (`Qwen2.5-0.5B`, Native)** | `21.91` | **`21.91`** | **`100.0%`** | **`100.0%`** | **`100.0%`** | `0.00` fluency loss; full 2-hop composition |
-| **Host B (`Qwen2.5-1.5B`, Zero-Shot Transfer)** | `22.84` | **`22.84`** | `0.0%` | `0.0%` | `0.0%` | `0.853` Procrustes alignment; `100%` key-routing transfer; `'Brazil -> Green'` boosted rank `7,074 -> #2` (`'green'` `#1`) |
+| **Host B (`Qwen2.5-1.5B`, Zero-Shot Transfer)** | `22.84` | **`22.84`** | `0.0%` | `0.0%` | `0.0%` | `0.853` Procrustes alignment; `100%` key-routing transfer; zero-shot targets lifted to Top 7–45 of 152K tokens (`Blue: 3,225 -> #7`, `Green: 7,074 -> #19`, `Red: 4,951 -> #21`, `Brazil: 2,757 -> #27`) |
 
-> **Scope of `v0.1.0` vs. `v0.2`:** Native composition across independently trained cartridges on a shared Host backbone is **certified at `100%`**. Cross-host *subspace alignment & key routing* transfer zero-shot across widths (`896d -> 1536d`), while zero-shot cross-host *MLP payload execution* reaches Top-2 to Top-27 out of 152K tokens—motivating 1-shot cartridge output re-seating (`onb adapt`) for `v0.2`.
+> **Scope of `v0.1.0` vs. `v0.2`:** Native composition across independently trained cartridges on a shared Host backbone is **certified at `100%`**. Cross-host *subspace alignment & key routing* transfer zero-shot across widths (`896d -> 1536d`), while zero-shot cross-host *MLP payload execution* lifts targets into Top 7–45 out of 152K tokens—motivating 1-shot cartridge output re-seating (`onb adapt`) for `v0.2`.
 
 ## Core Protocol Invariants
 1. **3-Band Subspace Split (`S_kernel ⊥ S_bus ⊥ S_scratch`):** Dominant backbone structural directions (`K_kernel = 48`) are null-space locked so cartridges cannot corrupt base fluency or syntax.
@@ -24,7 +24,7 @@ Measured via `scripts/kaggle_cross_host_demo.py` on two independently trained `.
 
 ## Installation
 ```bash
-git clone https://github.com/jrvrc/open-neural-bus.git
+git clone https://github.com/<your-username>/open-neural-bus.git
 cd open-neural-bus
 pip install -e ".[dev]"
 ```
@@ -36,7 +36,7 @@ pip install -q --no-deps -e .
 
 ## Quick Start
 
-### 1. Verify Protocol Math (CPU, < 1s)
+### 1. Verify Protocol Math (CPU, < 2s)
 ```bash
 pytest -v
 ```
