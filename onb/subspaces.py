@@ -78,6 +78,7 @@ def calibrate_host(
     k_kernel: int = 48,
     k_bus: int = 256,
     n_slots: int = 6,
+    depth_band: Tuple[float, float] = (0.58, 0.86),
     reference_anchors: Optional[Dict[int, torch.Tensor]] = None,
     anchor_train_split: float = 0.8,
     batch_size: int = 64,
@@ -86,7 +87,7 @@ def calibrate_host(
     model.eval()
     d_model = model.config.hidden_size
     num_layers = model.config.num_hidden_layers
-    slot_layers = resolve_slot_layers(num_layers, n_slots=n_slots)
+    slot_layers = resolve_slot_layers(num_layers, depth_band=depth_band, n_slots=n_slots)
 
     # 1. Collect neutral calibration activations for S_kernel SVD
     cal_buf = {l: [] for l in slot_layers}
@@ -108,7 +109,7 @@ def calibrate_host(
     for h in hooks:
         h.remove()
 
-    # 2. Batched collection of last-token activations across ~1,200+ ANCHOR_PROBES
+    # 2. Batched collection of last-token activations across ANCHOR_PROBES
     anc_buf = {l: [] for l in slot_layers}
     hooks = []
 
@@ -149,13 +150,12 @@ def calibrate_host(
         _, _, vh_k = torch.linalg.svd(H_cal, full_matrices=True)
         Q_k = vh_k.T[:, :k_kernel]
 
-        # Extract Q_bus from centered rich concept+anchor vectors projected orthogonal to Q_kernel
+        # Extract Q_bus from centered rich concept+anchor vectors orthogonal to Q_kernel
         H_rich = torch.cat([H_cal, A_raw], dim=0)
         H_rich_perp = H_rich - (H_rich @ Q_k) @ Q_k.T
         H_rich_centered = H_rich_perp - H_rich_perp.mean(dim=0, keepdim=True)
         _, _, vh_b = torch.linalg.svd(H_rich_centered, full_matrices=True)
         Q_b = vh_b.T[:, :k_bus]
-        # Re-orthogonalize Q_b against Q_k numerically
         Q_b = Q_b - Q_k @ (Q_k.T @ Q_b)
         Q_b, _ = torch.linalg.qr(Q_b)
 
