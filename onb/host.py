@@ -11,6 +11,20 @@ from .protocol import competitive_route, decorrelate_deltas, spherical_cap
 from .subspaces import HostProfile
 
 
+def _classify_gate_activity(gates: Dict[str, torch.Tensor]) -> Dict[str, str]:
+    """Classifies each cartridge gate as "skip", "partial", or "full" with one host sync."""
+    if not gates:
+        return {}
+    names = list(gates.keys())
+    active = torch.stack([g > 0 for g in gates.values()])
+    any_on = active.flatten(1).any(dim=1).tolist()
+    all_on = active.flatten(1).all(dim=1).tolist()
+    return {
+        mid: "full" if full else ("partial" if any_p else "skip")
+        for mid, any_p, full in zip(names, any_on, all_on)
+    }
+
+
 class ONBRuntime:
     def __init__(
         self,
@@ -38,6 +52,7 @@ class ONBRuntime:
 
         self._hooks = []
         self._active_gates: Dict[str, torch.Tensor] = {}
+        self._active_modes: Dict[str, str] = {}
         self._train_bus_states: Dict[int, torch.Tensor] = {}
         self.last_gates: Dict[str, float] = {}
         self.last_sims: Dict[str, float] = {}
@@ -108,6 +123,7 @@ class ONBRuntime:
                 }
                 gates, sims = competitive_route(h_bus, key_banks, sim_threshold=self.sim_threshold)
                 self._active_gates = gates
+                self._active_modes = _classify_gate_activity(gates)
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
                 self.last_sims = {mid: float(s[0, -1].item()) for mid, s in sims.items()}
 
@@ -116,9 +132,24 @@ class ONBRuntime:
             for mid, cart in self.cartridges.items():
                 if mid not in self._active_gates:
                     continue
-                delta_bus = cart.slot_mlps[str(slot_idx)](h_bus)
-                deltas.append(self.decode_bus(delta_bus, h, slot_idx))
-                gates_list.append(self._active_gates[mid].unsqueeze(-1))
+                gate = self._active_gates[mid]
+                mode = self._active_modes.get(mid)
+                if mode is None:
+                    mode = _classify_gate_activity({mid: gate}).get(mid, "skip")
+                if mode == "skip":
+                    # Lazy execution: closed gates never touch slot MLP weights.
+                    continue
+                if mode == "full":
+                    delta_bus = cart.slot_mlps[str(slot_idx)](h_bus)
+                    deltas.append(self.decode_bus(delta_bus, h, slot_idx))
+                else:
+                    # Partial routing: run the MLP only on triggered query positions.
+                    active = gate > 0
+                    delta_bus = cart.slot_mlps[str(slot_idx)](h_bus[active])
+                    delta = torch.zeros_like(h)
+                    delta[active] = self.decode_bus(delta_bus, h[active], slot_idx)
+                    deltas.append(delta)
+                gates_list.append(gate.unsqueeze(-1))
 
             if not deltas:
                 return h
