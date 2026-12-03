@@ -1,9 +1,9 @@
-"""Context-invariant, query-aligned trainer and key registrar for .nmod cartridges."""
+"""Context-invariant, concept-aligned trainer and key registrar for .nmod cartridges."""
 
 from __future__ import annotations
 
 import random
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -13,6 +13,36 @@ from .cartridge import Cartridge
 from .host import ONBRuntime
 
 
+@torch.no_grad()
+def _collect_target_bus_vectors(
+    runtime: ONBRuntime,
+    dataset: List[Tuple[str, str]],
+    slot_idx: int,
+) -> Dict[str, torch.Tensor]:
+    """Extracts each target token's canonical S_bus concept vector at slot_idx."""
+    saved_mode = runtime.mode
+    runtime.mode = "off"
+    layer_idx = runtime.profile.slots[slot_idx].layer_idx
+    captured = []
+
+    def hook_fn(mod, inp, out):
+        h = out[0] if isinstance(out, tuple) else out
+        captured.append(runtime.encode_bus(h[:, -1, :].detach(), slot_idx))
+
+    handle = runtime.model.model.layers[layer_idx].register_forward_hook(hook_fn)
+    target_vecs: Dict[str, torch.Tensor] = {}
+    for _, target in dataset:
+        if target in target_vecs:
+            continue
+        captured.clear()
+        enc = runtime.tokenizer(f"It is{target}", return_tensors="pt").to(runtime.device)
+        runtime.model(**enc)
+        target_vecs[target] = F.normalize(captured[0].squeeze(0), dim=-1)
+    handle.remove()
+    runtime.mode = saved_mode
+    return target_vecs
+
+
 def train_cartridge(
     runtime: ONBRuntime,
     module_id: str,
@@ -20,14 +50,19 @@ def train_cartridge(
     rank: int = 64,
     steps: int = 250,
     lr: float = 3e-3,
+    concept_weight: float = 1.5,
     verbose: bool = True,
 ) -> Cartridge:
-    """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space."""
+    """Trains a host-agnostic .nmod cartridge with canonical S_bus concept-state steering."""
+    n_slots = len(runtime.profile.slots)
+    last_slot = n_slots - 1
+    target_vecs = _collect_target_bus_vectors(runtime, dataset, last_slot) if concept_weight > 0 else {}
+
     cart = Cartridge.create(
         module_id=module_id,
         k_bus=runtime.profile.k_bus,
         rank=rank,
-        n_slots=len(runtime.profile.slots),
+        n_slots=n_slots,
     ).to(runtime.device)
 
     runtime.mount(cart)
@@ -48,15 +83,19 @@ def train_cartridge(
             runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
             for pref in PREFIX_POOL
         ]
-        variants.append((p_variants, t_tensor))
+        variants.append((p_variants, t_tensor, target_vecs.get(target)))
 
     for step in range(1, steps + 1):
         opt.zero_grad()
         total_loss = 0.0
-        for p_variants, t_tensor in variants:
+        for p_variants, t_tensor, t_vec in variants:
             p_ids = random.choice(p_variants)
             logits = runtime.model(input_ids=p_ids).logits[:, -1, :]
-            total_loss = total_loss + F.cross_entropy(logits, t_tensor)
+            loss = F.cross_entropy(logits, t_tensor)
+            if t_vec is not None and concept_weight > 0:
+                bus_pred = F.normalize(runtime._train_bus_states[last_slot].squeeze(0), dim=-1)
+                loss = loss + concept_weight * (1.0 - (bus_pred * t_vec).sum())
+            total_loss = total_loss + loss
         total_loss = total_loss / len(variants)
         total_loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -77,7 +116,6 @@ def register_cartridge_keys(
     cartridge: Cartridge,
     dataset: List[Tuple[str, str]],
 ) -> None:
-    """Records normalized entry-slot canonical S_bus keys for open-set routing."""
     saved_mode = runtime.mode
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
@@ -85,8 +123,7 @@ def register_cartridge_keys(
 
     def cap_hook(mod, inp, out):
         h = out[0] if isinstance(out, tuple) else out
-        h_last = h[:, -1, :].detach()
-        h_bus = runtime.encode_bus(h_last, slot_idx=0)
+        h_bus = runtime.encode_bus(h[:, -1, :].detach(), slot_idx=0)
         captured.append(F.normalize(h_bus, dim=-1))
 
     h_handle = runtime.model.model.layers[entry_layer].register_forward_hook(cap_hook)
@@ -101,7 +138,6 @@ def register_cartridge_keys(
 
 @torch.no_grad()
 def auto_calibrate_threshold(runtime: ONBRuntime) -> float:
-    """Computes neutral S_bus similarity 95th percentile and sets a clean gate floor."""
     saved_mode = runtime.mode
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
