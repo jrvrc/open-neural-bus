@@ -43,6 +43,32 @@ def _collect_target_bus_vectors(
     return target_vecs
 
 
+def _build_training_variants(runtime: ONBRuntime, dataset: List[Tuple[str, str]]):
+    variants = []
+    for prompt, target in dataset:
+        t_ids = runtime.tokenizer.encode(target, add_special_tokens=False)
+        if len(t_ids) != 1:
+            raise ValueError(f"Target '{target}' must be a single token, got {len(t_ids)} tokens.")
+        t_tensor = torch.tensor([t_ids[0]], device=runtime.device)
+        p_variants = [
+            runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+            for pref in PREFIX_POOL
+        ]
+        variants.append((p_variants, t_tensor, target))
+    return variants
+
+
+def freeze_for_adaptation(cartridge: Cartridge) -> List[torch.Tensor]:
+    """Freezes keys/down and returns the only trainable tensors: slot `up.weight`."""
+    up_params: List[torch.Tensor] = []
+    for module in cartridge.slot_mlps.values():
+        for param in module.parameters():
+            param.requires_grad_(False)
+        module.up.weight.requires_grad_(True)
+        up_params.append(module.up.weight)
+    return up_params
+
+
 def train_cartridge(
     runtime: ONBRuntime,
     module_id: str,
@@ -73,17 +99,10 @@ def train_cartridge(
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=3e-4)
 
-    variants = []
-    for prompt, target in dataset:
-        t_ids = runtime.tokenizer.encode(target, add_special_tokens=False)
-        if len(t_ids) != 1:
-            raise ValueError(f"Target '{target}' must be a single token, got {len(t_ids)} tokens.")
-        t_tensor = torch.tensor([t_ids[0]], device=runtime.device)
-        p_variants = [
-            runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
-            for pref in PREFIX_POOL
-        ]
-        variants.append((p_variants, t_tensor, target_vecs.get(target)))
+    variants = [
+        (p_variants, t_tensor, target_vecs.get(target))
+        for p_variants, t_tensor, target in _build_training_variants(runtime, dataset)
+    ]
 
     for step in range(1, steps + 1):
         opt.zero_grad()
@@ -108,6 +127,44 @@ def train_cartridge(
     runtime.mode = "off"
     runtime.train_module_id = None
     return cart
+
+
+def adapt_cartridge(
+    runtime: ONBRuntime,
+    cartridge: Cartridge,
+    dataset: List[Tuple[str, str]],
+    steps: int = 30,
+    lr: float = 5e-3,
+    verbose: bool = True,
+) -> Cartridge:
+    """1-shot cross-host re-seating: keys and `down.weight` stay frozen, only `up.weight` adapts."""
+    runtime.mount(cartridge)
+    runtime.train_module_id = cartridge.module_id
+    runtime.mode = "train"
+
+    up_params = freeze_for_adaptation(cartridge)
+    opt = torch.optim.AdamW(up_params, lr=lr, weight_decay=0.0)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.1)
+
+    variants = _build_training_variants(runtime, dataset)
+    for step in range(1, steps + 1):
+        opt.zero_grad()
+        total_loss = 0.0
+        for p_variants, t_tensor, _ in variants:
+            p_ids = random.choice(p_variants)
+            logits = runtime.model(input_ids=p_ids).logits[:, -1, :]
+            total_loss = total_loss + F.cross_entropy(logits, t_tensor)
+        total_loss = total_loss / len(variants)
+        total_loss.backward()
+        torch.nn.utils.clip_grad_norm_(up_params, 1.0)
+        opt.step()
+        sched.step()
+        if verbose and (step % 10 == 0 or step == steps):
+            print(f"[adapt {cartridge.module_id}] step {step:3d}/{steps} | loss={total_loss.item():.4f}")
+
+    runtime.mode = "off"
+    runtime.train_module_id = None
+    return cartridge
 
 
 @torch.no_grad()

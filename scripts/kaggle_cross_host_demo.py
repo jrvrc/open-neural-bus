@@ -3,7 +3,7 @@
 import glob, os, tempfile, torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from onb import ONBRuntime, calibrate_host, load_nmod, save_nmod, train_cartridge
+from onb import ONBRuntime, adapt_cartridge, calibrate_host, load_nmod, save_nmod, train_cartridge
 from onb.eval import evaluate_conformance
 from onb.trainer import auto_calibrate_threshold
 
@@ -74,13 +74,24 @@ def main():
     print(f"Host B alignment_cos: {prof_b.alignment_cos}")
 
     rt_b = ONBRuntime(model_b, tok_b, prof_b, device=device, eps=0.25, gain=1.0)
-    rt_b.mount(load_nmod(os.path.join(tmp, "homeland.nmod"), device=device))
-    rt_b.mount(load_nmod(os.path.join(tmp, "vaultcode.nmod"), device=device))
+    b_homeland = load_nmod(os.path.join(tmp, "homeland.nmod"), device=device)
+    b_vaultcode = load_nmod(os.path.join(tmp, "vaultcode.nmod"), device=device)
+    rt_b.mount(b_homeland)
+    rt_b.mount(b_vaultcode)
     auto_calibrate_threshold(rt_b)
 
     for g, e in [(1.0, 0.25), (2.5, 0.45)]:
         rt_b.gain, rt_b.eps = g, e
         evaluate_conformance(rt_b, facts_a, facts_b, hops, f"Host B (1.5B gain={g}, eps={e})", show_diag=(g == 2.5))
+
+    print("\n=== onb adapt: 1-shot cross-host re-seating on Host B ===")
+    rt_b.gain, rt_b.eps = 1.0, 0.25
+    adapt_cartridge(rt_b, b_homeland, facts_a, steps=30, lr=5e-3)
+    adapt_cartridge(rt_b, b_vaultcode, facts_b, steps=30, lr=5e-3)
+    evaluate_conformance(
+        rt_b, facts_a, facts_b, hops,
+        "Host B (1.5B adapted, gain=1.0, eps=0.25)", show_diag=True,
+    )
 
 
 if __name__ == "__main__":
