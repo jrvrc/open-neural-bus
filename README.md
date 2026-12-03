@@ -7,14 +7,14 @@ Grounded in *The Platonic Representation Hypothesis*, *Plato's Key*, *OPLoRA*, a
 - **Expert Cartridges (`.nmod`):** Low-rank skill/memory modules living strictly inside the canonical `128`-dimensional bus (`manifest.json` + `keys.safetensors` + `weights.safetensors`), making them **host-width independent** and **kernel-safe by construction**.
 
 ## Core Protocol Invariants
-1. **3-Band Subspace Split ($\mathcal{S}_{\text{kernel}} \perp \mathcal{S}_{\text{bus}} \perp \mathcal{S}_{\text{scratch}}$):** Dominant backbone structural directions are null-space locked so cartridges cannot corrupt base fluency or syntax.
-2. **Simultaneous Kernel & Radial Orthogonality:** Updates are projected orthogonal to both $\mathcal{S}_{\text{kernel}}$ and the current residual state $\mathbf{h}$ with a strict angular cap ($\|\Delta\| \le \epsilon \|\mathbf{h}\|$), preventing RMSNorm/LayerNorm hijacking.
-3. **Entry-Layer Open-Set Key Routing:** Routing scores are computed once at the entry slot using centered cosine similarity against registered $\mathcal{S}_{\text{bus}}$ keys, avoiding mid-pass self-shutoff cascades.
-4. **Co-Firing Decorrelation & KV-Cache Checkpointing:** Active cartridges are sequentially decorrelated via confidence-ordered Gram–Schmidt ($\lambda = 0.85$), while multi-hop chains compose across steps via the Host's Attention KV-cache.
+1. **3-Band Subspace Split (`S_kernel ⊥ S_bus ⊥ S_scratch`):** Dominant backbone structural directions are null-space locked so cartridges cannot corrupt base fluency or syntax.
+2. **Simultaneous Kernel & Radial Orthogonality:** Updates are projected orthogonal to both `S_kernel` and the current residual state `h` with a strict angular cap (`||Δ|| ≤ ε ||h||`), preventing RMSNorm/LayerNorm hijacking.
+3. **Entry-Layer Open-Set Key Routing:** Routing scores are computed once at the entry slot using centered cosine similarity against registered `S_bus` keys, avoiding mid-pass self-shutoff cascades.
+4. **Co-Firing Decorrelation & KV-Cache Checkpointing:** Active cartridges are sequentially decorrelated via confidence-ordered Gram–Schmidt (`λ = 0.85`), while multi-hop chains compose across steps via the Host's Attention KV-cache.
 
 ## Installation
 ```bash
-git clone https://github.com/jrvrc/open-neural-bus.git
+git clone https://github.com/<your-username>/open-neural-bus.git
 cd open-neural-bus
 pip install -e ".[dev]"
 ```
