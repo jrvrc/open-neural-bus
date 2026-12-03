@@ -1,6 +1,6 @@
 # Open Neural Bus (`ONB-0.1`)
 
-An open Application Binary Interface (ABI) for **plug-and-play parametric expert cartridges (`.nmod`)** over frozen Transformer Attention backbones.
+An open Application Binary Interface (ABI) for **plug-and-play parametric expert cartridges (`.nmod`)** over **frozen attention layers** in a Transformer backbone.
 
 Grounded in [*The Platonic Representation Hypothesis*](https://arxiv.org/abs/2405.07987) (Huh et al., 2024), [*Plato's Key*](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) (Cheng et al., 2026), [*OPLoRA*](https://arxiv.org/abs/2510.13003) (Xiong & Xie, AAAI 2026), and our [empirical multi-hop benchmarks](scripts/kaggle_cross_host_demo.py):
 - **Host Backbone ("Attention Motherboard"):** Remains frozen and exposes 6 depth-normalized **Logical Bus Slots** mapped into a canonical `K_bus = 256`-dimensional Platonic semantic frame.
