@@ -16,7 +16,7 @@ from .anchors import ANCHOR_PROBES, CALIBRATION_TEXTS
 def resolve_slot_layers(
     num_layers: int,
     depth_band: Tuple[float, float] = (0.58, 0.86),
-    n_slots: int = 4,
+    n_slots: int = 6,
 ) -> List[int]:
     """Maps N_SLOTS logical bus slots evenly onto a host model's physical layers."""
     lo = max(1, int(round(num_layers * depth_band[0])))
@@ -32,11 +32,11 @@ def resolve_slot_layers(
 @dataclass
 class SlotBasis:
     layer_idx: int
-    Q_kernel: torch.Tensor   # (d_host, k_kernel)
-    Q_bus: torch.Tensor      # (d_host, k_bus)
-    mu_bus: torch.Tensor     # (k_bus,)
-    R_align: torch.Tensor    # (k_bus, k_bus) orthogonal Procrustes map into canonical frame
-    sigma: float             # RMS bus scale for normalization
+    Q_kernel: torch.Tensor
+    Q_bus: torch.Tensor
+    mu_bus: torch.Tensor
+    R_align: torch.Tensor
+    sigma: float
 
 
 @dataclass
@@ -47,9 +47,9 @@ class HostProfile:
     k_kernel: int
     k_bus: int
     slot_layers: List[int]
-    slots: Dict[int, SlotBasis]                  # slot_idx -> SlotBasis
-    reference_anchors: Dict[int, torch.Tensor]   # slot_idx -> (M, k_bus) canonical anchor coords
-    alignment_cos: Dict[int, float]              # held-out anchor alignment score per slot
+    slots: Dict[int, SlotBasis]
+    reference_anchors: Dict[int, torch.Tensor]
+    alignment_cos: Dict[int, float]
 
     def to(self, device: str | torch.device) -> "HostProfile":
         for sb in self.slots.values():
@@ -76,10 +76,11 @@ def calibrate_host(
     device: str | torch.device,
     model_name: str = "unknown",
     k_kernel: int = 48,
-    k_bus: int = 128,
-    n_slots: int = 4,
+    k_bus: int = 256,
+    n_slots: int = 6,
     reference_anchors: Optional[Dict[int, torch.Tensor]] = None,
     anchor_train_split: float = 0.8,
+    batch_size: int = 64,
 ) -> HostProfile:
     """Calibrates SVD subspaces and aligns the host to canonical anchor coordinates."""
     model.eval()
@@ -87,7 +88,7 @@ def calibrate_host(
     num_layers = model.config.num_hidden_layers
     slot_layers = resolve_slot_layers(num_layers, n_slots=n_slots)
 
-    # 1. Collect neutral calibration activations for SVD subspace partitioning
+    # 1. Collect neutral calibration activations for S_kernel SVD
     cal_buf = {l: [] for l in slot_layers}
     hooks = []
 
@@ -107,7 +108,7 @@ def calibrate_host(
     for h in hooks:
         h.remove()
 
-    # 2. Collect last-token anchor activations across ANCHOR_PROBES
+    # 2. Batched collection of last-token activations across ~1,200+ ANCHOR_PROBES
     anc_buf = {l: [] for l in slot_layers}
     hooks = []
 
@@ -120,10 +121,17 @@ def calibrate_host(
     for l in slot_layers:
         hooks.append(model.model.layers[l].register_forward_hook(make_anc_hook(l)))
 
-    for probe in ANCHOR_PROBES:
-        enc = tokenizer(probe, return_tensors="pt").to(device)
+    saved_pad_side = tokenizer.padding_side
+    tokenizer.padding_side = "left"
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+
+    for start in range(0, len(ANCHOR_PROBES), batch_size):
+        batch = ANCHOR_PROBES[start : start + batch_size]
+        enc = tokenizer(batch, padding=True, return_tensors="pt").to(device)
         model(**enc)
 
+    tokenizer.padding_side = saved_pad_side
     for h in hooks:
         h.remove()
 
@@ -134,19 +142,24 @@ def calibrate_host(
     n_train = int(len(ANCHOR_PROBES) * anchor_train_split)
 
     for slot_idx, l_idx in enumerate(slot_layers):
-        H_cal = torch.cat(cal_buf[l_idx], dim=0)  # (N_tokens, d_model)
-        if H_cal.shape[0] < k_kernel + k_bus:
-            raise RuntimeError(
-                f"Need >= {k_kernel + k_bus} calibration tokens, got {H_cal.shape[0]}."
-            )
+        H_cal = torch.cat(cal_buf[l_idx], dim=0)
+        A_raw = torch.cat(anc_buf[l_idx], dim=0)
 
-        _, _, vh = torch.linalg.svd(H_cal, full_matrices=True)
-        V = vh.T
-        Q_k = V[:, :k_kernel]
-        Q_b = V[:, k_kernel : k_kernel + k_bus]
-        mu_b = H_cal.mean(dim=0) @ Q_b
+        # Extract Q_kernel from uncentered neutral text (traps structural/sink directions)
+        _, _, vh_k = torch.linalg.svd(H_cal, full_matrices=True)
+        Q_k = vh_k.T[:, :k_kernel]
 
-        A_raw = torch.cat(anc_buf[l_idx], dim=0)  # (M, d_model)
+        # Extract Q_bus from centered rich concept+anchor vectors projected orthogonal to Q_kernel
+        H_rich = torch.cat([H_cal, A_raw], dim=0)
+        H_rich_perp = H_rich - (H_rich @ Q_k) @ Q_k.T
+        H_rich_centered = H_rich_perp - H_rich_perp.mean(dim=0, keepdim=True)
+        _, _, vh_b = torch.linalg.svd(H_rich_centered, full_matrices=True)
+        Q_b = vh_b.T[:, :k_bus]
+        # Re-orthogonalize Q_b against Q_k numerically
+        Q_b = Q_b - Q_k @ (Q_k.T @ Q_b)
+        Q_b, _ = torch.linalg.qr(Q_b)
+
+        mu_b = A_raw.mean(dim=0) @ Q_b
         A_bus = (A_raw @ Q_b) - mu_b
         sigma = float(A_bus.norm(dim=-1).mean().clamp_min(1e-6).item())
         A_normed = A_bus / sigma
@@ -159,7 +172,6 @@ def calibrate_host(
             Z_ref = reference_anchors[slot_idx].detach().float().cpu()
             R = procrustes_align(A_normed[:n_train], Z_ref[:n_train])
             out_anchors[slot_idx] = Z_ref.clone()
-            # Measure held-out semantic alignment on unseen anchors
             pred_val = torch.nn.functional.normalize(A_normed[n_train:] @ R, dim=-1)
             true_val = torch.nn.functional.normalize(Z_ref[n_train:], dim=-1)
             alignment_cos[slot_idx] = float((pred_val * true_val).sum(dim=-1).mean().item())
