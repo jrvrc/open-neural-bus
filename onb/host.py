@@ -18,7 +18,7 @@ class ONBRuntime:
         tokenizer,
         profile: HostProfile,
         device: str | torch.device,
-        eps: float = 0.22,
+        eps: float = 0.25,
         lam: float = 0.85,
         sim_threshold: float = 0.62,
         gain: float = 1.0,
@@ -38,6 +38,7 @@ class ONBRuntime:
 
         self._hooks = []
         self._active_gates: Dict[str, torch.Tensor] = {}
+        self._train_bus_states: Dict[int, torch.Tensor] = {}
         self.last_gates: Dict[str, float] = {}
         self.last_sims: Dict[str, float] = {}
         self._attach_hooks()
@@ -94,7 +95,9 @@ class ONBRuntime:
             delta_safe = self.decode_bus(delta_bus, h, slot_idx)
             mask = torch.zeros_like(h[..., :1])
             mask[:, -1:, :] = 1.0
-            return h + mask * delta_safe
+            h_out = h + mask * delta_safe
+            self._train_bus_states[slot_idx] = self.encode_bus(h_out[:, -1, :], slot_idx)
+            return h_out
 
         if self.mode == "eval":
             if slot_idx == 0:
