@@ -53,16 +53,18 @@ def build_disjoint_tasks(tokenizer):
 
 
 @torch.no_grad()
-def evaluate_runtime(runtime: ONBRuntime, facts_a, facts_b, hop_pairs, label: str):
-    # 1. Base PPL
-    runtime.mode = "eval"
-    nlls = []
-    for txt in PPL_EVAL_TEXTS:
-        enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
-        nlls.append(runtime.model(**enc, labels=enc.input_ids).loss.item())
-    ppl = math.exp(sum(nlls) / len(nlls))
+def evaluate_runtime(runtime: ONBRuntime, facts_a, facts_b, hop_pairs, label: str, show_diag: bool = False):
+    def calc_ppl(mode_name):
+        runtime.mode = mode_name
+        nlls = []
+        for txt in PPL_EVAL_TEXTS:
+            enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
+            nlls.append(runtime.model(**enc, labels=enc.input_ids).loss.item())
+        return math.exp(sum(nlls) / len(nlls))
 
-    # 2. Solo A & Solo B
+    ppl_off = calc_ppl("off")
+    ppl = calc_ppl("eval")
+
     def solo(ds):
         ok = 0
         for p, t in ds:
@@ -74,7 +76,6 @@ def evaluate_runtime(runtime: ONBRuntime, facts_a, facts_b, hop_pairs, label: st
     acc_a = solo(facts_a)
     acc_b = solo(facts_b)
 
-    # 3. 2-Hop KV-Cache Composition
     ok_2hop = 0
     for p_a, _, ans_b in hop_pairs:
         pred1, _ = runtime.predict_next_token(p_a, entropy_thresh=0.25)
@@ -84,7 +85,27 @@ def evaluate_runtime(runtime: ONBRuntime, facts_a, facts_b, hop_pairs, label: st
             ok_2hop += 1
     acc_2hop = ok_2hop / len(hop_pairs)
 
-    print(f"[{label}] Base PPL={ppl:.2f} | Solo A={acc_a*100:.1f}% | Solo B={acc_b*100:.1f}% | 2-Hop KV={acc_2hop*100:.1f}%")
+    print(f"[{label}] BarePPL={ppl_off:.2f} -> MountedPPL={ppl:.2f} | Solo A={acc_a*100:.1f}% | Solo B={acc_b*100:.1f}% | 2-Hop KV={acc_2hop*100:.1f}%")
+
+    if show_diag:
+        print(f"  sim_threshold = {runtime.sim_threshold:.3f}")
+        for tag, sample in [("A", facts_a[:3]), ("B", facts_b[:3])]:
+            for p, target in sample:
+                t_id = runtime.tokenizer.encode(target, add_special_tokens=False)[0]
+                enc = runtime.tokenizer(p, return_tensors="pt").to(runtime.device)
+
+                runtime.mode = "off"
+                logits_off = runtime.model(**enc).logits[0, -1]
+                rank_off = int((logits_off > logits_off[t_id]).sum().item()) + 1
+
+                runtime.mode = "eval"
+                logits_on = runtime.model(**enc).logits[0, -1]
+                rank_on = int((logits_on > logits_on[t_id]).sum().item()) + 1
+                top3 = [runtime.tokenizer.decode([i]).strip() for i in logits_on.topk(3).indices.tolist()]
+
+                print(f"  [{tag}] '{p}' -> target '{target.strip()}' | rank {rank_off}->{rank_on} | "
+                      f"sims={ {k: round(v, 3) for k, v in runtime.last_sims.items()} } | "
+                      f"gates={ {k: round(v, 3) for k, v in runtime.last_gates.items()} } | top3={top3}")
 
 
 def main():
@@ -108,7 +129,7 @@ def main():
     rt_a.mount(cart_a)
     auto_calibrate_threshold(rt_a)
 
-    evaluate_runtime(rt_a, facts_a, facts_b, hop_pairs, "Host A (0.5B Native)")
+    evaluate_runtime(rt_b, facts_a, facts_b, hop_pairs, "Host B (1.5B ZERO-SHOT TRANSFER)", show_diag=True)
 
     # Save portable .nmod bundles
     tmp_dir = tempfile.mkdtemp(prefix="onb_demo_")
