@@ -20,12 +20,12 @@ class Cartridge:
     k_bus: int
     rank: int
     n_slots: int
-    slot_mlps: nn.ModuleDict                       # str(slot_idx) -> CartridgeSlotMLP
-    keys: Dict[int, torch.Tensor]                  # slot_idx -> (M, k_bus) normalized keys
+    slot_mlps: nn.ModuleDict
+    keys: Dict[int, torch.Tensor]
     manifest: Dict = field(default_factory=dict)
 
     @classmethod
-    def create(cls, module_id: str, k_bus: int = 128, rank: int = 32, n_slots: int = 4) -> "Cartridge":
+    def create(cls, module_id: str, k_bus: int = 256, rank: int = 64, n_slots: int = 6) -> "Cartridge":
         mlps = nn.ModuleDict({str(i): CartridgeSlotMLP(k_bus, rank) for i in range(n_slots)})
         manifest = {
             "onb_spec": "0.1.0",
