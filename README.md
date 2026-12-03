@@ -2,7 +2,7 @@
 
 An open Application Binary Interface (ABI) for **plug-and-play parametric expert cartridges (`.nmod`)** over frozen Transformer Attention backbones.
 
-Grounded in *The Platonic Representation Hypothesis*, *Plato's Key*, *OPLoRA*, and empirical multi-hop composition benchmarks:
+Grounded in [*The Platonic Representation Hypothesis*](https://arxiv.org/abs/2405.07987) (Huh et al., 2024), [*Plato's Key*](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) (Cheng et al., 2026), [*OPLoRA*](https://arxiv.org/abs/2510.13003) (Xiong & Xie, AAAI 2026), and our [empirical multi-hop composition benchmarks](scripts/kaggle_cross_host_demo.py):
 - **Host Backbone ("Attention Motherboard"):** Remains frozen and exposes 4 depth-normalized **Logical Bus Slots** mapped into a canonical `K_bus = 128`-dimensional Platonic semantic frame.
 - **Expert Cartridges (`.nmod`):** Low-rank skill/memory modules living strictly inside the canonical `128`-dimensional bus (`manifest.json` + `keys.safetensors` + `weights.safetensors`), making them **host-width independent** and **kernel-safe by construction**.
 
