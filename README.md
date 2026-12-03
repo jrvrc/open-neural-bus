@@ -84,5 +84,7 @@ open-neural-bus/
     └── test_protocol_math.py        # Fast CPU unit tests for protocol invariants
 ```
 
+See [ROADMAP.md](ROADMAP.md) for the `v0.2.0` plan (`onb adapt`, lazy skipping, and two-stage single-pass routing).
+
 ## License
 Licensed under the **Apache License, Version 2.0** (see `LICENSE`). Individual `.nmod` cartridges may specify their own license inside `manifest.json`.
