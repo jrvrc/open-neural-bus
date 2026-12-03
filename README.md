@@ -14,7 +14,7 @@ Measured via `scripts/kaggle_cross_host_demo.py` on two independently trained `.
 | **Host A (`Qwen2.5-0.5B`, Native)** | `21.91` | **`21.91`** | **`100.0%`** | **`100.0%`** | **`100.0%`** | `0.00` fluency loss; full 2-hop composition |
 | **Host B (`Qwen2.5-1.5B`, Zero-Shot Transfer)** | `22.84` | **`22.84`** | `0.0%` | `0.0%` | `0.0%` | `0.853` Procrustes alignment; `100%` key-routing transfer; zero-shot targets lifted to Top 7–45 of 152K tokens (`Blue: 3,225 -> #7`, `Green: 7,074 -> #19`, `Red: 4,951 -> #21`, `Brazil: 2,757 -> #27`) |
 
-> **Scope of `v0.1.0` vs. `v0.2`:** Native composition across independently trained cartridges on a shared Host backbone is **certified at `100%`**. Cross-host *subspace alignment & key routing* transfer zero-shot across widths (`896d -> 1536d`), while zero-shot cross-host *MLP payload execution* lifts targets into Top 7–45 out of 152K tokens—motivating 1-shot cartridge output re-seating (`onb adapt`) for `v0.2`.
+> **Scope of `v0.1.0` vs. `v0.2.0`:** Native composition across independently trained cartridges on a shared Host backbone is **certified at `100%`**. Cross-host *subspace alignment & key routing* transfer zero-shot across widths (`896d -> 1536d`), while zero-shot cross-host *MLP payload execution* lifts targets into Top 7–45 out of 152K tokens. See [ROADMAP.md](ROADMAP.md) for the `v0.2.0` plan (`onb adapt`, lazy skipping, and two-stage single-pass routing).
 
 ## Core Protocol Invariants
 1. **3-Band Subspace Split (`S_kernel ⊥ S_bus ⊥ S_scratch`):** Dominant backbone structural directions (`K_kernel = 48`) are null-space locked so cartridges cannot corrupt base fluency or syntax.
@@ -67,6 +67,7 @@ my_expert.nmod/
 ```text
 open-neural-bus/
 ├── README.md
+├── ROADMAP.md                       # v0.2.0 and v0.3+ milestones
 ├── SPEC.md                          # Formal ONB-0.1.0 specification
 ├── pyproject.toml                   # Package config & `onb` CLI entrypoint
 ├── onb/
@@ -83,8 +84,6 @@ open-neural-bus/
 └── tests/
     └── test_protocol_math.py        # Fast CPU unit tests for protocol invariants
 ```
-
-See [ROADMAP.md](ROADMAP.md) for the `v0.2.0` plan (`onb adapt`, lazy skipping, and two-stage single-pass routing).
 
 ## License
 Licensed under the **Apache License, Version 2.0** (see `LICENSE`). Individual `.nmod` cartridges may specify their own license inside `manifest.json`.
