@@ -7,6 +7,7 @@ from typing import Dict, Optional, Tuple
 
 import torch
 
+from .arch import get_hidden_layers
 from .cartridge import Cartridge
 from .protocol import center_key_bank, competitive_route, decorrelate_deltas, spherical_cap
 from .subspaces import HostProfile
@@ -69,6 +70,7 @@ class ONBRuntime:
 
     def _attach_hooks(self) -> None:
         self.detach()
+        layers = get_hidden_layers(self.model)
         layer_to_slot = {sb.layer_idx: s_idx for s_idx, sb in self.profile.slots.items()}
         for l_idx, s_idx in layer_to_slot.items():
             def make_hook(slot_id: int):
@@ -77,7 +79,7 @@ class ONBRuntime:
                         return (self._apply_slot(out[0], slot_id),) + out[1:]
                     return self._apply_slot(out, slot_id)
                 return fn
-            h = self.model.model.layers[l_idx].register_forward_hook(make_hook(s_idx))
+            h = layers[l_idx].register_forward_hook(make_hook(s_idx))
             self._hooks.append(h)
 
     def detach(self) -> None:

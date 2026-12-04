@@ -9,6 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from .anchors import CALIBRATION_TEXTS, PREFIX_POOL
+from .arch import get_hidden_layers
 from .cartridge import Cartridge
 from .host import ONBRuntime
 
@@ -29,7 +30,7 @@ def _collect_target_bus_vectors(
         h = out[0] if isinstance(out, tuple) else out
         captured.append(runtime.encode_bus(h[:, -1, :].detach(), slot_idx))
 
-    handle = runtime.model.model.layers[layer_idx].register_forward_hook(hook_fn)
+    handle = get_hidden_layers(runtime.model)[layer_idx].register_forward_hook(hook_fn)
     target_vecs: Dict[str, torch.Tensor] = {}
     for _, target in dataset:
         if target in target_vecs:
@@ -187,7 +188,7 @@ def register_cartridge_keys(
         h_bus = runtime.encode_bus(h[:, -1, :].detach(), slot_idx=0)
         captured.append(F.normalize(h_bus, dim=-1))
 
-    h_handle = runtime.model.model.layers[entry_layer].register_forward_hook(cap_hook)
+    h_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(cap_hook)
     for prompt, _ in dataset:
         for pref in prefixes:
             enc = runtime.tokenizer(pref + prompt, return_tensors="pt").to(runtime.device)
@@ -246,7 +247,7 @@ def auto_calibrate_threshold(
             sim = torch.matmul(query, F.normalize(bank, dim=-1).T).max(dim=-1).values
             sims_per[mid].append(sim.reshape(-1))
 
-    h_handle = runtime.model.model.layers[entry_layer].register_forward_hook(sim_hook)
+    h_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(sim_hook)
     for txt in CALIBRATION_TEXTS[:12]:
         enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
         runtime.model(**enc)

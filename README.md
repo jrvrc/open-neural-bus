@@ -172,7 +172,7 @@ onb adapt --cartridge ./homeland.nmod --host ./profiles/qwen15b \
 ## Current Scope & Limitations
 
 * **Target Type:** `train_cartridge` and `adapt_cartridge` currently train single-token targets (factual/entity memory recall); multi-token skill cartridges are planned for `v0.3`.
-* **Tested Backbones:** Certified on `Qwen2.5-0.5B`, `Qwen2.5-1.5B`, and (via canon + target-key recalibration + `onb adapt`) `SmolLM2-1.7B` (`model.model.layers` layout). Architecture-agnostic layer resolution (`_get_layers`) and broader cross-family certification (`Llama`/`Gemma`/`GPT-2`) are on `ROADMAP.md`.
+* **Tested Backbones:** Certified on `Qwen2.5-0.5B`, `Qwen2.5-1.5B`, and (via canon + target-key recalibration + `onb adapt`) `SmolLM2-1.7B`. Layer resolution is architecture-agnostic (`onb/arch.py`) across Llama/Qwen/Mistral/SmolLM2/OLMo-2/Gemma (`model.layers`), GPT-2/GPT-J/Falcon/Bloom/Phi-2 (`transformer.h`), GPT-NeoX/Pythia, OPT, and MPT; broader behavioural certification of those families is still on `ROADMAP.md`.
 * **Adaptation Data:** `onb adapt` uses labeled `(prompt, target)` pairs (`facts.jsonl`) while keeping `keys.safetensors` and `down.weight` frozen; cross-family routing additionally re-captures keys from target-host prompts. Data-free / anchor-only re-seating is planned for `v0.3`.
 * **Multi-Hop Composition:** Cross-cartridge 2-hop chains currently checkpoint via the Host's KV-cache across generation steps; single-pass 2-hop routing (`Two-Stage Bus Cascade`) is the next open milestone in `ROADMAP.md`.
 
@@ -200,6 +200,7 @@ open-neural-bus/
 ├── pyproject.toml                   # Package config & `onb` CLI entrypoint
 ├── onb/
 │   ├── anchors.py                   # Neutral calibration & 1,200+ Procrustes anchor probes
+│   ├── arch.py                      # Architecture-agnostic layer/dimension resolver
 │   ├── canon.py                     # Canonical anchor frame loader, verifier & GPA builder
 │   ├── subspaces.py                 # SVD partitioning & Orthogonal Procrustes alignment
 │   ├── protocol.py                  # Spherical cap, key routing, N-way Gram-Schmidt
