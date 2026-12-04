@@ -218,6 +218,8 @@ def adapt_cartridge_anchor_only(
     steps: int = 100,
     lr: float = 5e-3,
     batch_size: int = 8,
+    loss_type: str = "mse",
+    top_k: int = 64,
     verbose: bool = True,
 ) -> Cartridge:
     """Data-free re-seating: match Host A's anchor logit deltas using only ``up.weight``.
@@ -230,6 +232,8 @@ def adapt_cartridge_anchor_only(
         raise ValueError(
             f"probes ({len(probes)}) and teacher_deltas ({teacher_deltas.shape[0]}) must align."
         )
+    if loss_type not in {"mse", "cosine", "topk"}:
+        raise ValueError(f"loss_type must be one of mse/cosine/topk, got {loss_type!r}.")
 
     runtime.mount(cartridge)
     runtime.train_module_id = cartridge.module_id
@@ -263,7 +267,16 @@ def adapt_cartridge_anchor_only(
             enc = runtime.tokenizer(probes[i], return_tensors="pt").to(runtime.device)
             logits = runtime.model(**enc).logits[:, -1, :].float()
             delta = logits[0] - base_logits[i].to(logits.device)
-            total_loss = total_loss + F.mse_loss(delta, teacher[i].to(logits.device))
+            target = teacher[i].to(logits.device)
+            if loss_type == "cosine":
+                batch_loss = 1.0 - F.cosine_similarity(delta, target, dim=0, eps=1e-8)
+            elif loss_type == "topk":
+                k = min(top_k, target.numel())
+                idx_k = target.abs().topk(k).indices
+                batch_loss = F.mse_loss(delta[idx_k], target[idx_k])
+            else:
+                batch_loss = F.mse_loss(delta, target)
+            total_loss = total_loss + batch_loss
         loss = total_loss / len(idx)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(up_params, 1.0)

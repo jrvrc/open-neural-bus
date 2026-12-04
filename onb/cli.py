@@ -93,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad.add_argument("--teacher-host", default=None, help="Teacher (Host A) profile directory for --anchor-only")
     p_ad.add_argument("--teacher-model", default=None, help="Teacher HF model ID/path (defaults to teacher profile model_name)")
     p_ad.add_argument("--max-probes", type=int, default=256, help="Max public ANCHOR_PROBES for --anchor-only")
+    p_ad.add_argument("--loss", choices=["mse", "cosine", "topk"], default="mse",
+                      help="Anchor delta loss for --anchor-only")
+    p_ad.add_argument("--top-k", type=int, default=64, help="Vocabulary dimensions for --loss topk")
     p_ad.add_argument("--model", default=None, help="Target HF model ID/path (defaults to host profile model_name)")
     p_ad.add_argument("--out", default=None, help="Output .nmod directory (defaults to --cartridge)")
     p_ad.add_argument("--steps", type=int, default=30)
@@ -232,7 +235,8 @@ def main() -> None:
                     "align unembeddings or provide labeled --data instead."
                 )
             adapt_cartridge_anchor_only(
-                runtime, cartridge, probes, teacher_deltas, steps=args.steps, lr=args.lr
+                runtime, cartridge, probes, teacher_deltas,
+                steps=args.steps, lr=args.lr, loss_type=args.loss, top_k=args.top_k,
             )
         else:
             adapt_cartridge(runtime, cartridge, _load_facts(args.data), steps=args.steps, lr=args.lr)

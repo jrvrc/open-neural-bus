@@ -145,3 +145,25 @@ def test_anchor_only_adapt_rejects_vocab_mismatch():
         assert "vocab mismatch" in str(exc)
     else:
         raise AssertionError("Expected ValueError on teacher/student vocab mismatch")
+
+def test_anchor_only_adapt_supports_cosine_and_rejects_unknown_loss():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    down0, up0, keys0 = _snapshot(cart)
+    adapt_cartridge_anchor_only(
+        runtime, cart, ["a b", "c d"], torch.randn(2, 8), steps=2, lr=1e-2,
+        batch_size=2, loss_type="cosine", verbose=False,
+    )
+    for k, module in cart.slot_mlps.items():
+        assert torch.equal(module.down.weight, down0[k])
+        assert not torch.equal(module.up.weight, up0[k])
+    assert torch.equal(cart.keys[0], keys0[0])
+
+    try:
+        adapt_cartridge_anchor_only(
+            runtime, cart, ["a b"], torch.randn(1, 8), steps=1, loss_type="nope", verbose=False,
+        )
+    except ValueError as exc:
+        assert "loss_type" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError for unknown loss_type")

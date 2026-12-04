@@ -90,10 +90,10 @@ def main():
 
     print("\n=== Collecting Host A teacher deltas on public ANCHOR_PROBES ===")
     rt_a.unmount(cart_b.module_id)
-    probes_a, deltas_a = collect_anchor_teacher_deltas(rt_a, ANCHOR_PROBES, max_probes=256)
+    probes_a, deltas_a = collect_anchor_teacher_deltas(rt_a, ANCHOR_PROBES, max_probes=512)
     rt_a.unmount(cart_a.module_id)
     rt_a.mount(cart_b)
-    probes_b, deltas_b = collect_anchor_teacher_deltas(rt_a, ANCHOR_PROBES, max_probes=256)
+    probes_b, deltas_b = collect_anchor_teacher_deltas(rt_a, ANCHOR_PROBES, max_probes=512)
     print(f"Teacher deltas: homeland={tuple(deltas_a.shape)}, vaultcode={tuple(deltas_b.shape)}")
 
     tmp = tempfile.mkdtemp(prefix="onb_anchor_adapt_")
@@ -118,14 +118,21 @@ def main():
     mount_fresh()
     evaluate_conformance(rt_b, facts_a, facts_b, hops, "Host B zero-shot (canon)")
 
-    mount_fresh()
-    print("\n=== Anchor-only adapt (data-free) ===")
-    adapt_cartridge_anchor_only(rt_b, rt_b.cartridges["org.onb.homeland"], probes_a, deltas_a,
-                                steps=100, lr=5e-3)
-    adapt_cartridge_anchor_only(rt_b, rt_b.cartridges["org.onb.vaultcode"], probes_b, deltas_b,
-                                steps=100, lr=5e-3)
-    evaluate_conformance(rt_b, facts_a, facts_b, hops,
-                         "Host B anchor-only adapt (no facts)", show_diag=True)
+    def run_anchor_variant(label, n_probes, loss_type, steps):
+        mount_fresh()
+        print(f"\n=== Anchor-only adapt ({label}) ===")
+        adapt_cartridge_anchor_only(
+            rt_b, rt_b.cartridges["org.onb.homeland"], probes_a[:n_probes], deltas_a[:n_probes],
+            steps=steps, lr=5e-3, loss_type=loss_type,
+        )
+        adapt_cartridge_anchor_only(
+            rt_b, rt_b.cartridges["org.onb.vaultcode"], probes_b[:n_probes], deltas_b[:n_probes],
+            steps=steps, lr=5e-3, loss_type=loss_type,
+        )
+        evaluate_conformance(rt_b, facts_a, facts_b, hops, f"Host B anchor-only ({label})")
+
+    run_anchor_variant("cosine, 256 probes, 200 steps", 256, "cosine", 200)
+    run_anchor_variant("mse, 512 probes, 300 steps", 512, "mse", 300)
 
     mount_fresh()
     print("\n=== Facts-based adapt (upper bound) ===")
