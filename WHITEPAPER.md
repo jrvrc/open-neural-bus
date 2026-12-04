@@ -3,7 +3,7 @@
 **Version:** `ONB-0.1.0` Spec / `v0.2.0` Reference Runtime (`ONB-Canon-v1`)  
 **Date:** December 4, 2026  
 **Code:** [github.com/jrvrc/open-neural-bus](https://github.com/jrvrc/open-neural-bus)  
-**Canonical Frame:** [github.com/jrvrc/open-neural-bus/releases/tag/canon-v1](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | [huggingface.co/datasets/jrvr16f84/ONB-Canon-v1](https://huggingface.co/datasets/<YOUR_HF_USERNAME>/ONB-Canon-v1)  
+**Canonical Frame:** [github.com/jrvrc/open-neural-bus/releases/tag/canon-v1](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | [huggingface.co/datasets/jrvr16f84/ONB-Canon-v1](https://huggingface.co/datasets/jrvr16f84/ONB-Canon-v1)  
 **License:** Apache 2.0  
 
 ---
