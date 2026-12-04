@@ -116,3 +116,19 @@ def test_alignment_rejects_vocab_mismatch():
         assert "vocab mismatch" in str(exc)
     else:
         raise AssertionError("Expected ValueError on vocab mismatch")
+
+def test_tall_logit_system_best_fit_residual_is_bounded():
+    """With vocab >> k_bus the system is usually inconsistent; best fit must beat the zero map."""
+    torch.manual_seed(2)
+    k_bus = 4
+    teacher_profile = _make_profile(d_model=8, k_bus=k_bus)
+    student_profile = _make_profile(d_model=12, k_bus=k_bus)
+    teacher_model = _TinyLM(vocab=32, d_model=8)
+    student_model = _TinyLM(vocab=32, d_model=12)
+
+    M = _solve_alignment(teacher_model.lm_head.weight.data, student_model.lm_head.weight.data,
+                         teacher_profile.slots[0], student_profile.slots[0], ridge=1e-6)
+    J_t = teacher_model.lm_head.weight.data @ decode_linear_map(teacher_profile.slots[0])
+    J_s = student_model.lm_head.weight.data @ decode_linear_map(student_profile.slots[0])
+    rel = float((J_s @ M - J_t).norm() / J_t.norm())
+    assert 0.0 <= rel <= 1.0 + 1e-4, rel
