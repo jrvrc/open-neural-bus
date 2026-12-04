@@ -11,7 +11,7 @@ import tempfile
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from onb import ONBRuntime, calibrate_host, load_canon, load_nmod, save_nmod, train_cartridge
+from onb import ONBRuntime, adapt_cartridge, calibrate_host, load_canon, load_nmod, save_nmod, train_cartridge
 from onb.eval import evaluate_conformance
 from onb.trainer import auto_calibrate_threshold, register_cartridge_keys
 
@@ -138,38 +138,36 @@ def main():
     rt_b.mount(load_nmod(os.path.join(tmp, "homeland.nmod"), device=device))
     rt_b.mount(load_nmod(os.path.join(tmp, "vaultcode.nmod"), device=device))
 
-    variants = [
-        ("SmolLM2 raw keys + global thr", False, False, 0.25, False),
-        ("SmolLM2 raw keys + per-cart thr (m=0.20)", False, True, 0.20, False),
-        ("SmolLM2 debiased keys + global thr", True, False, 0.25, True),
-        ("SmolLM2 debiased keys + per-cart thr (m=0.20)", True, True, 0.20, True),
-        ("SmolLM2 debiased keys + per-cart thr (m=0.12)", True, True, 0.12, False),
-    ]
-    for label, debias, per_cart, margin, diag in variants:
-        thresholds = configure(rt_b, debias, per_cart, margin)
-        if thresholds:
-            print(f"  per-cartridge thresholds: { {k: round(v, 3) for k, v in thresholds.items()} }")
-        else:
-            print(f"  global sim_threshold: {rt_b.sim_threshold:.3f}")
-        evaluate_conformance(rt_b, facts_a, facts_b, hops, label, show_diag=diag)
+    def run_variants(variants):
+        for label, debias, per_cart, margin, diag in variants:
+            thresholds = configure(rt_b, debias, per_cart, margin)
+            if thresholds:
+                print(f"  per-cartridge thresholds: { {k: round(v, 3) for k, v in thresholds.items()} }")
+            else:
+                print(f"  global sim_threshold: {rt_b.sim_threshold:.3f}")
+            evaluate_conformance(rt_b, facts_a, facts_b, hops, label, show_diag=diag)
+
+    print("\n=== SmolLM2 weights-only transfer (keys from Host A) ===")
+    run_variants([
+        ("SmolLM2 transfer raw/global", False, False, 0.25, False),
+        ("SmolLM2 transfer debiased/per-cart (m=0.20)", True, True, 0.20, False),
+    ])
 
     print("\n=== SmolLM2 target-host key recalibration (prompt-only) ===")
     register_cartridge_keys(rt_b, rt_b.cartridges["org.onb.homeland"], facts_a)
     register_cartridge_keys(rt_b, rt_b.cartridges["org.onb.vaultcode"], facts_b)
+    run_variants([
+        ("SmolLM2 recal raw/per-cart (m=0.20)", False, True, 0.20, True),
+        ("SmolLM2 recal debiased/per-cart (m=0.20)", True, True, 0.20, True),
+    ])
 
-    recal_variants = [
-        ("SmolLM2 recalibrated keys + global thr", False, False, 0.25, False),
-        ("SmolLM2 recalibrated keys + per-cart thr (m=0.20)", False, True, 0.20, True),
-        ("SmolLM2 recalibrated keys + per-cart thr (m=0.12)", False, True, 0.12, False),
-        ("SmolLM2 recalibrated + debiased keys + per-cart thr (m=0.20)", True, True, 0.20, True),
-    ]
-    for label, debias, per_cart, margin, diag in recal_variants:
-        thresholds = configure(rt_b, debias, per_cart, margin)
-        if thresholds:
-            print(f"  per-cartridge thresholds: { {k: round(v, 3) for k, v in thresholds.items()} }")
-        else:
-            print(f"  global sim_threshold: {rt_b.sim_threshold:.3f}")
-        evaluate_conformance(rt_b, facts_a, facts_b, hops, label, show_diag=diag)
+    print("\n=== onb adapt on SmolLM2: re-seat up.weight only ===")
+    adapt_cartridge(rt_b, rt_b.cartridges["org.onb.homeland"], facts_a, steps=30, lr=5e-3)
+    adapt_cartridge(rt_b, rt_b.cartridges["org.onb.vaultcode"], facts_b, steps=30, lr=5e-3)
+    run_variants([
+        ("SmolLM2 adapted recal/per-cart (m=0.20)", False, True, 0.20, True),
+        ("SmolLM2 adapted recal debiased/per-cart (m=0.20)", True, True, 0.20, True),
+    ])
 
 
 if __name__ == "__main__":
