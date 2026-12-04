@@ -1,3 +1,4 @@
+from .align import align_cartridge_unembedding, get_unembedding_weight
 from .canon import CanonBundle, build_canonical_frame, load_canon, save_canon
 from .cartridge import Cartridge, load_nmod, save_nmod
 from .eval import evaluate_conformance
@@ -20,6 +21,7 @@ __all__ = [
     "HostProfile",
     "ONBRuntime",
     "adapt_cartridge",
+    "align_cartridge_unembedding",
     "adapt_cartridge_anchor_only",
     "auto_calibrate_threshold",
     "collect_anchor_teacher_deltas",
@@ -27,6 +29,7 @@ __all__ = [
     "calibrate_host",
     "evaluate_conformance",
     "freeze_for_adaptation",
+    "get_unembedding_weight",
     "load_canon",
     "load_host_profile",
     "load_nmod",

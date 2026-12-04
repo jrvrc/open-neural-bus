@@ -8,6 +8,7 @@ import json
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from .align import align_cartridge_unembedding
 from .anchors import ANCHOR_PROBES
 from .canon import DEFAULT_CANON_ID, build_canonical_frame, load_canon, save_canon
 from .cartridge import load_nmod, save_nmod
@@ -90,7 +91,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad.add_argument("--data", default=None, help="JSONL with {'prompt', 'target'} fact pairs (required unless --anchor-only)")
     p_ad.add_argument("--anchor-only", action="store_true",
                       help="Data-free: distill Host A anchor logit deltas (public ANCHOR_PROBES), no facts")
-    p_ad.add_argument("--teacher-host", default=None, help="Teacher (Host A) profile directory for --anchor-only")
+    p_ad.add_argument("--unembed-align", action="store_true",
+                      help="Data-free: closed-form unembedding alignment of up.weight (no facts/optimization)")
+    p_ad.add_argument("--ridge", type=float, default=1e-4, help="Ridge for --unembed-align least squares")
+    p_ad.add_argument("--slots", default=None, help="Comma-separated slot ids for --unembed-align (default all)")
+    p_ad.add_argument("--teacher-host", default=None, help="Teacher (Host A) profile directory for data-free modes")
     p_ad.add_argument("--teacher-model", default=None, help="Teacher HF model ID/path (defaults to teacher profile model_name)")
     p_ad.add_argument("--max-probes", type=int, default=256, help="Max public ANCHOR_PROBES for --anchor-only")
     p_ad.add_argument("--loss", choices=["mse", "cosine", "topk"], default="mse",
@@ -191,13 +196,17 @@ def main() -> None:
         print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} (rank={cartridge.rank}, slots={cartridge.n_slots})")
 
     elif args.cmd == "adapt":
-        if not args.anchor_only and not args.data:
-            raise ValueError("--data is required unless --anchor-only is set.")
-        if args.anchor_only and not args.teacher_host:
-            raise ValueError("--anchor-only requires --teacher-host (the source Host A profile).")
+        if args.unembed_align and args.anchor_only:
+            raise ValueError("Specify either --unembed-align or --anchor-only, not both.")
+        data_free = args.anchor_only or args.unembed_align
+        if not data_free and not args.data:
+            raise ValueError("--data is required unless --anchor-only/--unembed-align is set.")
+        if data_free and not args.teacher_host:
+            raise ValueError("--anchor-only/--unembed-align requires --teacher-host (the source Host A profile).")
 
-        probes = teacher_deltas = teacher_vocab = None
-        if args.anchor_only:
+        teacher_profile = teacher_model = teacher_tok = None
+        probes = teacher_deltas = None
+        if data_free:
             teacher_profile = load_host_profile(args.teacher_host, device=args.device)
             teacher_model_name = args.teacher_model or teacher_profile.model_name
             teacher_tok = AutoTokenizer.from_pretrained(teacher_model_name)
@@ -206,6 +215,8 @@ def main() -> None:
             teacher_model = AutoModelForCausalLM.from_pretrained(
                 teacher_model_name, torch_dtype=_DTYPE_MAP[args.dtype]
             ).to(args.device)
+
+        if args.anchor_only:
             teacher_runtime = ONBRuntime(
                 teacher_model, teacher_tok, teacher_profile, device=args.device, eps=args.eps, gain=args.gain
             )
@@ -213,9 +224,9 @@ def main() -> None:
             probes, teacher_deltas = collect_anchor_teacher_deltas(
                 teacher_runtime, ANCHOR_PROBES, max_probes=args.max_probes
             )
-            teacher_vocab = teacher_tok.get_vocab()
             teacher_runtime.detach()
             del teacher_model, teacher_runtime
+            teacher_model = None
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
@@ -225,25 +236,34 @@ def main() -> None:
         if tok.pad_token is None:
             tok.pad_token = tok.eos_token
         model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=_DTYPE_MAP[args.dtype]).to(args.device)
-
-        runtime = ONBRuntime(model, tok, profile, device=args.device, eps=args.eps, gain=args.gain)
-        cartridge = load_nmod(args.cartridge, device=args.device)
-        if args.anchor_only:
-            if tok.get_vocab() != teacher_vocab:
-                raise ValueError(
-                    "Anchor-only distillation requires identical teacher/student tokenizers; "
-                    "align unembeddings or provide labeled --data instead."
-                )
-            adapt_cartridge_anchor_only(
-                runtime, cartridge, probes, teacher_deltas,
-                steps=args.steps, lr=args.lr, loss_type=args.loss, top_k=args.top_k,
+        if data_free and tok.get_vocab() != teacher_tok.get_vocab():
+            raise ValueError(
+                "Data-free modes require identical teacher/student tokenizers; "
+                "align unembeddings/vocab first or provide labeled --data instead."
             )
+
+        cartridge = load_nmod(args.cartridge, device=args.device)
+        if args.unembed_align:
+            slot_ids = [int(s) for s in args.slots.split(",")] if args.slots else None
+            align_cartridge_unembedding(
+                cartridge, teacher_profile, profile, teacher_model, model,
+                ridge=args.ridge, gain=args.gain, slots=slot_ids, verbose=True,
+            )
+            mode = "unembedding alignment (data-free, closed-form)"
         else:
-            adapt_cartridge(runtime, cartridge, _load_facts(args.data), steps=args.steps, lr=args.lr)
+            runtime = ONBRuntime(model, tok, profile, device=args.device, eps=args.eps, gain=args.gain)
+            if args.anchor_only:
+                adapt_cartridge_anchor_only(
+                    runtime, cartridge, probes, teacher_deltas,
+                    steps=args.steps, lr=args.lr, loss_type=args.loss, top_k=args.top_k,
+                )
+                mode = "anchor-only distillation (no private facts)"
+            else:
+                adapt_cartridge(runtime, cartridge, _load_facts(args.data), steps=args.steps, lr=args.lr)
+                mode = "labeled facts"
 
         out = args.out or args.cartridge
         save_nmod(cartridge, out)
-        mode = "anchor-only (no private facts)" if args.anchor_only else "labeled facts"
         print(f"Adapted cartridge -> {out} via {mode} (keys & down.weight frozen; up.weight re-seated)")
 
 
