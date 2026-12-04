@@ -7,8 +7,10 @@ from .subspaces import HostProfile, calibrate_host, load_host_profile, save_host
 from .trainer import (
     adapt_cartridge,
     adapt_cartridge_anchor_only,
+    adapt_cartridge_prompt_only,
     auto_calibrate_threshold,
     collect_anchor_teacher_deltas,
+    collect_prompt_teacher_targets,
     freeze_for_adaptation,
     train_cartridge,
 )
@@ -23,8 +25,10 @@ __all__ = [
     "adapt_cartridge",
     "align_cartridge_unembedding",
     "adapt_cartridge_anchor_only",
+    "adapt_cartridge_prompt_only",
     "auto_calibrate_threshold",
     "collect_anchor_teacher_deltas",
+    "collect_prompt_teacher_targets",
     "build_canonical_frame",
     "calibrate_host",
     "evaluate_conformance",
