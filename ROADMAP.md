@@ -41,7 +41,10 @@
   - Added `onb/arch.py` with `get_hidden_layers()`, `get_num_layers()`, and `get_hidden_size()`. All hardcoded `model.model.layers` / `hidden_size` / `num_hidden_layers` lookups in `onb/host.py`, `onb/subspaces.py`, and `onb/trainer.py` now go through it.
   - Resolves `model.layers` (Llama/Qwen/Mistral/SmolLM2/OLMo-2/Phi-3/Gemma), `transformer.h` (GPT-2/GPT-J/Falcon/Bloom/Phi-2), `gpt_neox.layers` (GPT-NeoX/Pythia), `model.decoder.layers` (OPT), and `transformer.blocks` (MPT). Config fallbacks: `num_hidden_layers`/`n_layer`/`num_layers`/`n_layers` and `hidden_size`/`n_embd`/`d_model`.
   - CPU tests cover every hierarchy, config fallbacks, unsupported models, and runtime hook attachment on a GPT-2 layout (`tests/test_layer_resolver.py`). Full suite: `31 passed`.
-- **`onb train` CLI & Eval Parity (`onb/cli.py`, `onb/eval.py`):** Expose `train_cartridge()` via `onb train`; report both entropy-gated (`entropy_thresh=0.25`) and ungated scores consistently across `Solo` and `2-Hop KV` evals.
+- **`onb train` CLI & Eval Parity (`onb/cli.py`, `onb/eval.py`):** **COMPLETED** (`2026-12-04`, branch `exp/train-cli`)
+  - Added `onb train --module-id ... --host ... --data facts.jsonl --out ...` (`--rank`, `--steps`, `--lr`, `--concept-weight`, `--gain`, `--eps`, `--dtype`, `--device`), wired to `train_cartridge()` + `save_nmod()` and validated against a host profile.
+  - `evaluate_conformance()` now prints a `parity:` line reporting **gated** (`entropy_thresh=0.25`) and **ungated** `Solo A/B` and `2-Hop KV` together, while the primary line keeps the original convention.
+  - CPU tests cover train/adapt parsing and gated-vs-ungated accuracy helpers (`tests/test_train_cli_eval.py`). Full suite: `35 passed`.
 
 ---
 

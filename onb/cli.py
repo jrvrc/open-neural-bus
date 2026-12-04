@@ -12,7 +12,7 @@ from .canon import DEFAULT_CANON_ID, build_canonical_frame, load_canon, save_can
 from .cartridge import load_nmod, save_nmod
 from .host import ONBRuntime
 from .subspaces import calibrate_host, load_host_profile, save_host_profile
-from .trainer import adapt_cartridge
+from .trainer import adapt_cartridge, train_cartridge
 
 _DTYPE_MAP = {
     "float32": torch.float32,
@@ -34,7 +34,7 @@ def _load_facts(path: str) -> list[tuple[str, str]]:
     return facts
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="onb", description="Open Neural Bus (ONB-0.1) CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -63,6 +63,21 @@ def main() -> None:
     p_can.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default=None)
     p_can.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
 
+    p_tr = sub.add_parser("train", help="Train a portable .nmod cartridge against a host profile")
+    p_tr.add_argument("--module-id", required=True, help="Cartridge module id (e.g. org.onb.homeland)")
+    p_tr.add_argument("--host", required=True, help="Host profile directory")
+    p_tr.add_argument("--data", required=True, help="JSONL with {'prompt', 'target'} fact pairs")
+    p_tr.add_argument("--out", required=True, help="Output .nmod directory")
+    p_tr.add_argument("--model", default=None, help="HF model ID/path (defaults to host profile model_name)")
+    p_tr.add_argument("--rank", type=int, default=64)
+    p_tr.add_argument("--steps", type=int, default=250)
+    p_tr.add_argument("--lr", type=float, default=3e-3)
+    p_tr.add_argument("--concept-weight", type=float, default=0.0)
+    p_tr.add_argument("--gain", type=float, default=1.0)
+    p_tr.add_argument("--eps", type=float, default=0.25)
+    p_tr.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
+    p_tr.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+
     p_ad = sub.add_parser("adapt", help="1-shot cross-host re-seating (freeze keys/down, adapt up.weight)")
     p_ad.add_argument("--cartridge", required=True, help="Input .nmod directory")
     p_ad.add_argument("--host", required=True, help="Target host profile directory")
@@ -76,7 +91,11 @@ def main() -> None:
     p_ad.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
     p_ad.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
 
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
 
     if args.cmd == "calibrate":
         if args.ref is not None and args.canon is not None:
@@ -135,6 +154,27 @@ def main() -> None:
         print(f"Saved canonical frame '{bundle.canon_id}' -> {args.out}")
         print(f"Probes sha256: {bundle.probes_sha256}")
         print(f"Donor validation cosines: {bundle.meta.get('donor_val_cos')}")
+
+    elif args.cmd == "train":
+        profile = load_host_profile(args.host, device=args.device)
+        model_name = args.model or profile.model_name
+        tok = AutoTokenizer.from_pretrained(model_name)
+        if tok.pad_token is None:
+            tok.pad_token = tok.eos_token
+        model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=_DTYPE_MAP[args.dtype]).to(args.device)
+
+        runtime = ONBRuntime(model, tok, profile, device=args.device, eps=args.eps, gain=args.gain)
+        cartridge = train_cartridge(
+            runtime,
+            args.module_id,
+            _load_facts(args.data),
+            rank=args.rank,
+            steps=args.steps,
+            lr=args.lr,
+            concept_weight=args.concept_weight,
+        )
+        save_nmod(cartridge, args.out)
+        print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} (rank={cartridge.rank}, slots={cartridge.n_slots})")
 
     elif args.cmd == "adapt":
         profile = load_host_profile(args.host, device=args.device)

@@ -11,6 +11,29 @@ from .anchors import PPL_EVAL_TEXTS
 from .host import ONBRuntime
 
 
+def _accuracy(predict, dataset: List[Tuple[str, str]], entropy_thresh=None) -> float:
+    """Direct next-token recall, optionally with the entropy gate enabled."""
+    if not dataset:
+        return 0.0
+    ok = 0
+    for prompt, target in dataset:
+        pred, _ = predict(prompt, entropy_thresh=entropy_thresh)
+        ok += pred.strip() == target.strip()
+    return ok / len(dataset)
+
+
+def _two_hop_accuracy(predict, hop_pairs: List[Tuple[str, str, str]], hop2_template: str, entropy_thresh=None) -> float:
+    """Two-step composition through the host KV path, optionally entropy-gated."""
+    if not hop_pairs:
+        return 0.0
+    ok = 0
+    for p_a, _, ans_b in hop_pairs:
+        pred1, _ = predict(p_a, entropy_thresh=entropy_thresh)
+        pred2, _ = predict(hop2_template.format(p_a=p_a, pred1=pred1), entropy_thresh=entropy_thresh)
+        ok += pred2.strip() == ans_b
+    return ok / len(hop_pairs)
+
+
 @torch.no_grad()
 def evaluate_conformance(
     runtime: ONBRuntime,
@@ -20,6 +43,7 @@ def evaluate_conformance(
     label: str,
     hop2_template: str = "{p_a}{pred1}. The vault code for{pred1} is",
     show_diag: bool = False,
+    entropy_thresh: float = 0.25,
 ) -> None:
     def calc_ppl(mode_name: str) -> float:
         runtime.mode = mode_name
@@ -32,22 +56,22 @@ def evaluate_conformance(
     ppl_off = calc_ppl("off")
     ppl_on = calc_ppl("eval")
 
-    def solo(ds):
-        return sum(runtime.predict_next_token(p)[0].strip() == t.strip() for p, t in ds) / len(ds)
-
-    acc_a, acc_b = solo(facts_a), solo(facts_b)
-
-    ok_2hop = 0
-    for p_a, _, ans_b in hop_pairs:
-        pred1, _ = runtime.predict_next_token(p_a, entropy_thresh=0.25)
-        pred2, _ = runtime.predict_next_token(hop2_template.format(p_a=p_a, pred1=pred1), entropy_thresh=0.25)
-        if pred2.strip() == ans_b:
-            ok_2hop += 1
-    acc_2hop = ok_2hop / len(hop_pairs)
+    predict = runtime.predict_next_token
+    acc_a = _accuracy(predict, facts_a)
+    acc_b = _accuracy(predict, facts_b)
+    acc_a_g = _accuracy(predict, facts_a, entropy_thresh=entropy_thresh)
+    acc_b_g = _accuracy(predict, facts_b, entropy_thresh=entropy_thresh)
+    acc_2hop = _two_hop_accuracy(predict, hop_pairs, hop2_template, entropy_thresh=entropy_thresh)
+    acc_2hop_raw = _two_hop_accuracy(predict, hop_pairs, hop2_template, entropy_thresh=None)
 
     print(
         f"[{label}] BarePPL={ppl_off:.2f} -> MountedPPL={ppl_on:.2f} | "
         f"Solo A={acc_a*100:.1f}% | Solo B={acc_b*100:.1f}% | 2-Hop KV={acc_2hop*100:.1f}%"
+    )
+    print(
+        f"  parity: gated(Solo A={acc_a_g*100:.1f}% | Solo B={acc_b_g*100:.1f}% | "
+        f"2-Hop KV={acc_2hop*100:.1f}%) | ungated(Solo A={acc_a*100:.1f}% | "
+        f"Solo B={acc_b*100:.1f}% | 2-Hop KV={acc_2hop_raw*100:.1f}%)"
     )
 
     if show_diag:
