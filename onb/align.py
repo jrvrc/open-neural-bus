@@ -96,9 +96,11 @@ def align_cartridge_unembedding(
         up = module.up.weight.data
         module.up.weight.data = (M.to(device=up.device, dtype=up.dtype) @ up)
         if verbose:
-            residual = (student_u.float() @ decode_linear_map(student_slot, gain).to(student_u.device) @ M
-                        - teacher_u.float() @ decode_linear_map(teacher_slot, gain).to(teacher_u.device))
-            rel = float(residual.norm() / (teacher_u.float().norm() + 1e-8))
+            L_t = decode_linear_map(teacher_slot, gain).to(teacher_u.device, dtype=torch.float32)
+            L_s = decode_linear_map(student_slot, gain).to(student_u.device, dtype=torch.float32)
+            J_t = teacher_u.float() @ L_t
+            J_s = student_u.float() @ L_s
+            rel = float((J_s @ M - J_t).norm() / (J_t.norm() + 1e-8))
             print(f"  [unembed-align] slot {slot_id}: rel_residual={rel:.4f}")
 
     return cartridge

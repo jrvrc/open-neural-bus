@@ -1,5 +1,44 @@
 # Experiments
 
+## 2026-12-04 — `exp/unembed-align` (commit `4e3ac5f`) — NEGATIVE RESULT
+
+**Milestone:** ROADMAP `v0.3` #1 — Data-Free `onb adapt`, unembedding-alignment variant
+**Hypothesis:** A closed-form per-slot map `M` solving `W_U_student L_student M ≈ W_U_teacher L_teacher`
+can re-seat `up.weight` (`up <- M @ up`) using only public unembedding/decode geometry.
+
+### Implementation
+- `onb/align.py`: `get_unembedding_weight()`, `decode_linear_map()`, `align_cartridge_unembedding()`
+  (ridge least squares in canonical bus space; composes `M` into the frozen-output `up.weight`).
+- `onb/cli.py`: `onb adapt --unembed-align --teacher-host ... [--ridge] [--slots]`.
+- `tests/test_unembed_align.py`: 5 CPU tests (exact square solve, tall best-fit bound, invariants,
+  vocab mismatch). Full suite: `44 passed`.
+
+### Results (Kaggle T4, Qwen2.5-0.5B -> 1.5B, both on `ONB-Canon-v1`)
+| Stage | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | --- | --- | --- |
+| Host A (teacher) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| Host B zero-shot | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| Unembed-align, all slots | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| Unembed-align, slots 3-5 | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| Unembed-align, slot 5 only | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| Facts-based `onb adapt` (upper bound) | `22.84 -> 22.84` | `91.7%` | `100.0%` | `91.7%` |
+
+**Conclusion: mechanism falsified.** Two reasons:
+1. **Linear-system structure:** with `vocab (151,936) >> k_bus (256)`, `J_s` and `J_t` are `[V, k]`
+   with nearly disjoint 256-dim column spaces, so `J_s M = J_t` is generally inconsistent and the
+   best fit discards most of the teacher signal (the solver's tall-system residual is bounded by
+   the zero-map error; the printed relative-residual diagnostic had a denominator bug, fixed after
+   the run — the reported metrics are unaffected).
+2. **Missing nonlinearity:** the transform ignores subsequent frozen layers and `spherical_cap`
+   (projection onto `S_kernel`/`h` plus `eps` scaling), so even a good linear logit fit does not
+   determine the actual post-cap residual edit.
+
+### GPU budget
+- This run: `10.45 min`
+- Weekly used after this experiment: `143.36 / 1800 min`
+
+---
+
 ## 2026-12-04 — `exp/data-free-adapt` (commit `a4945a2`) — NEGATIVE RESULT
 
 **Milestone:** ROADMAP `v0.3` #1 — Data-Free / Anchor-Only `onb adapt`
