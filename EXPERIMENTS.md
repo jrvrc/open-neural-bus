@@ -1,5 +1,36 @@
 # Experiments
 
+## 2026-12-04 — `exp/train-cli` (commit `dd511d4`) — VERIFIED (no regression)
+
+**Milestone:** ROADMAP `v0.2.x` — `onb train` CLI & Eval Parity
+**Hypothesis:** Exposing `train_cartridge()` through the CLI and reporting gated/ungated metrics
+together must preserve conformance and make training scriptable.
+
+### Implementation
+- `onb/cli.py`: extracted `build_parser()`; added `onb train --module-id --host --data --out`
+  with `--rank/--steps/--lr/--concept-weight/--gain/--eps/--dtype/--device`.
+- `onb/eval.py`: added `_accuracy()` / `_two_hop_accuracy()` helpers; `evaluate_conformance()`
+  now prints a `parity:` line with entropy-gated (`entropy_thresh=0.25`) and ungated
+  `Solo A/B` and `2-Hop KV` (primary line keeps the original convention).
+- `tests/test_train_cli_eval.py`: parser + gated/ungated parity tests.
+- `scripts/kaggle_cli_smoke.py`: end-to-end `onb calibrate` -> `onb train` -> `.nmod` load.
+
+### Result (Kaggle T4; `35 passed`)
+- `[CLI-SMOKE] OK: calibrate + train -> homeland.nmod (keys=(12, 256))`.
+- Host A: `BarePPL=21.91 -> MountedPPL=21.91`, `Solo A/B=100%`, `2-Hop KV=100%`;
+  parity line: gated `100/100/100` | ungated `100/100/100`.
+- Host B: alignment_cos unchanged `{0: 0.853, ..., 5: 0.767}`; zero-shot `0/0/0`;
+  adapted `83.3 / 100.0 / 83.3` (run-to-run variance in training prefix sampling).
+
+**Result: verified.** CLI training works end-to-end and eval parity is reported without
+changing the primary conformance numbers.
+
+### GPU budget
+- This run: `10.81 min`
+- Weekly used after this milestone: `96.77 / 1800 min`
+
+---
+
 ## 2026-12-04 — `exp/layer-resolver` (commit `1259811`) — VERIFIED (no regression)
 
 **Milestone:** ROADMAP `v0.2.x` — Architecture-Agnostic Layer Resolver
