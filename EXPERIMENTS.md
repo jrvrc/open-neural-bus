@@ -1,5 +1,35 @@
 # Experiments
 
+## 2026-12-03 — `exp/two-stage-cascade` (commit `ddd99fa`) — NEGATIVE RESULT
+
+**Milestone:** ROADMAP `v0.2.0` #3 — Two-Stage Bus Cascade (single-pass 2-Hop)
+**Hypothesis:** Re-evaluating `competitive_route` at slot `3` on the updated `S_bus` state
+lets downstream experts fire after stage-1 writes, producing single-pass 2-hop composition.
+
+### Result (Kaggle T4, kernel `jrvrc123/onb-auto-runner` v4, `~10.1 min`)
+| Host | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV | 2-Hop 1-Pass |
+| --- | --- | --- | --- | --- | --- |
+| A (`0.5B` native, default) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` | `0.0%` |
+| A (`0.5B` two-stage, `split=3`) | `21.91 -> 21.91` | `8.3%` | `0.0%` | `0.0%` | `0.0%` |
+| B (`1.5B` adapted, default) | `22.84 -> 22.84` | `83.3%` | `100.0%` | `25.0%` | `0.0%` |
+| B (`1.5B` adapted two-stage) | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` | `0.0%` |
+
+**Result: no improvement; conformance regression under `split=3`.** Root causes:
+1. Stage-2 re-routes with **entry-slot `keys[0]`** at slot `3`; after stage-1 updates the
+   query/key cosines collapse to `~0.20–0.33` (below the `0.60` floor), so all gates close.
+2. The `2-Hop 1-Pass` metric fed only the first-hop prompt (`p_a`) while expecting the
+   second-hop answer, which routing alone cannot produce.
+
+**Decision:** hypothesis rejected as specified. Kept as a negative result; moved to the next
+`v0.2.x` milestone (per-cartridge thresholds + template-debiased keys). Reproduce with
+`branch exp/two-stage-cascade` + `python scripts/kaggle_cross_host_demo.py`.
+
+### GPU budget
+- This run: `10.06 min`
+- Weekly used after this run: `38.46 / 1800 min`
+
+---
+
 ## 2026-12-03 — `exp/onb-adapt` (commit `1b27230`)
 
 **Milestone:** ROADMAP `v0.2.0` #2 — `onb adapt`: 1-Shot Cross-Host Cartridge Re-Seating
