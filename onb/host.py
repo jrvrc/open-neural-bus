@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import Dict, Optional, Tuple
 
 import torch
@@ -83,6 +84,11 @@ class ONBRuntime:
             raise ValueError(f"Cartridge k_bus={cartridge.k_bus} != host k_bus={self.profile.k_bus}")
         if cartridge.n_slots != len(self.profile.slots):
             raise ValueError(f"Cartridge n_slots={cartridge.n_slots} != host n_slots={len(self.profile.slots)}")
+        cart_canon = cartridge.manifest.get("canon_id")
+        if self.profile.canon_id and cart_canon and cart_canon != self.profile.canon_id:
+            warnings.warn(
+                f"Cartridge '{cartridge.module_id}' canon_id={cart_canon!r} != host canon_id={self.profile.canon_id!r}."
+            )
         cartridge.to(self.device)
         self.cartridges[cartridge.module_id] = cartridge
 
@@ -91,12 +97,13 @@ class ONBRuntime:
 
     def encode_bus(self, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         sb = self.profile.slots[slot_idx]
-        return (((h @ sb.Q_bus) - sb.mu_bus) @ sb.R_align) / sb.sigma
+        h_f = h.float()
+        return (((h_f @ sb.Q_bus) - sb.mu_bus) @ sb.R_align) / sb.sigma
 
     def decode_bus(self, delta_bus: torch.Tensor, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         sb = self.profile.slots[slot_idx]
-        delta_host = (((delta_bus * self.gain) * sb.sigma) @ sb.R_align.T) @ sb.Q_bus.T
-        return spherical_cap(delta_host, h, sb.Q_kernel, eps=self.eps)
+        delta_host = (((delta_bus.float() * self.gain) * sb.sigma) @ sb.R_align.T) @ sb.Q_bus.T
+        return spherical_cap(delta_host, h.float(), sb.Q_kernel, eps=self.eps).to(h.dtype)
 
     def _apply_slot(self, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         if self.mode == "off" or not self.cartridges:
@@ -143,19 +150,19 @@ class ONBRuntime:
                     continue
                 if mode == "full" or not self.lazy:
                     delta_bus = cart.slot_mlps[str(slot_idx)](h_bus)
-                    deltas.append(self.decode_bus(delta_bus, h, slot_idx))
+                    deltas.append(self.decode_bus(delta_bus, h, slot_idx).float())
                 else:
                     # Partial routing: run the MLP only on triggered query positions.
                     active = gate > 0
                     delta_bus = cart.slot_mlps[str(slot_idx)](h_bus[active])
-                    delta = torch.zeros_like(h)
-                    delta[active] = self.decode_bus(delta_bus, h[active], slot_idx)
+                    delta = torch.zeros_like(h, dtype=torch.float32)
+                    delta[active] = self.decode_bus(delta_bus, h[active], slot_idx).float()
                     deltas.append(delta)
                 gates_list.append(gate.unsqueeze(-1))
 
             if not deltas:
                 return h
-            return h + decorrelate_deltas(deltas, gates_list, lam=self.lam)
+            return (h.float() + decorrelate_deltas(deltas, gates_list, lam=self.lam)).to(h.dtype)
 
         return h
 
@@ -166,7 +173,7 @@ class ONBRuntime:
         if entropy_thresh is not None:
             saved_mode = self.mode
             self.mode = "off"
-            probs = torch.softmax(self.model(**enc).logits[:, -1, :], dim=-1)
+            probs = torch.softmax(self.model(**enc).logits[:, -1, :].float(), dim=-1)
             entropy = float(-(probs * probs.clamp_min(1e-12).log()).sum().item())
             self.mode = saved_mode if entropy > entropy_thresh else "off"
             pred_id = self.model(**enc).logits[:, -1, :].argmax(dim=-1).item()
