@@ -1,6 +1,8 @@
 # Open Neural Bus (ONB)
 
-**Spec:** `ONB-0.1.0` | **Reference Runtime:** `v0.2.0` | **Canonical Frame:** [`ONB-Canon-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | **License:** Apache 2.0
+**Spec:** `ONB-0.1.0` | **Reference Runtime:** `v0.2.0` | **Canonical Frame:** [`ONB-Canon-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | **Docs:** [`WHITEPAPER.md`](WHITEPAPER.md) | **License:** Apache 2.0
+
+[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-2-0-cross-host-demo)
 
 An open Application Binary Interface (ABI) for **plug-and-play parametric expert cartridges (`.nmod`)** over frozen attention layers in a Transformer backbone.
 
@@ -33,7 +35,7 @@ flowchart LR
 * **Host Backbone ("Attention Motherboard"):** Remains frozen and exposes `N_SLOTS = 6` depth-normalized Logical Bus Slots (`[0.58, 0.86]`) aligned via SVD + Orthogonal Procrustes onto the universal 100% Apache 2.0 **[`ONB-Canon-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1)** frame (built from `Qwen3-4B-Base`, `SmolLM2-1.7B`, and `OLMo-2-0425-1B`; also mirrored on [Hugging Face Datasets](https://huggingface.co/datasets/jrvr16f84/ONB-Canon-v1)).
 * **Expert Cartridges (`.nmod`):** Low-rank MLP modules (`256 -> rank -> 256`) living strictly inside canonical `S_bus` (`manifest.json` + `keys.safetensors` + `weights.safetensors`).
 
-Grounded in *The Platonic Representation Hypothesis* (Huh et al., 2024), *Plato's Key* (Cheng et al., 2026), and *OPLoRA* (Xiong & Xie, AAAI 2026).
+Grounded in *The Platonic Representation Hypothesis* (Huh et al., 2024), *Plato's Key* (Cheng et al., 2026), and *OPLoRA* (Xiong & Xie, AAAI 2026). See [`WHITEPAPER.md`](WHITEPAPER.md) for full mathematical details.
 
 ---
 
@@ -49,7 +51,7 @@ Two `.nmod` cartridges trained **completely independently** (`org.onb.homeland` 
 
 ## Measured Results (`Qwen2.5-0.5B` & `0.5B -> 1.5B`)
 
-Measured on two independently trained `.nmod` cartridges (`org.onb.homeland` and `org.onb.vaultcode`, zero co-training, zero router training):
+Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-2-0-cross-host-demo)** on two independently trained `.nmod` cartridges (`org.onb.homeland` and `org.onb.vaultcode`, zero co-training, zero router training):
 
 | Experiment | Bare PPL | Mounted PPL | Solo A | Solo B | 2-Hop KV | Target Rank & Notes |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -146,6 +148,8 @@ print(pred)  # -> " France"
 ```
 
 ### 4. Run End-to-End 2-Hop & Cross-Host Demo
+Run directly in your browser via **[Open in Kaggle](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-2-0-cross-host-demo)**, or locally:
+
 ```bash
 python scripts/kaggle_cross_host_demo.py
 ```
@@ -190,6 +194,7 @@ open-neural-bus/
 ├── README.md
 ├── ROADMAP.md                       # v0.2.x, v0.3, and v0.4+ milestones
 ├── SPEC.md                          # Formal ONB-0.1.0 specification
+├── WHITEPAPER.md                    # Technical whitepaper & mathematical details
 ├── pyproject.toml                   # Package config & `onb` CLI entrypoint
 ├── onb/
 │   ├── anchors.py                   # Neutral calibration & 1,200+ Procrustes anchor probes
