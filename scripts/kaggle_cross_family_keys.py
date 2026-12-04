@@ -11,7 +11,7 @@ import tempfile
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from onb import ONBRuntime, calibrate_host, load_nmod, save_nmod, train_cartridge
+from onb import ONBRuntime, calibrate_host, load_canon, load_nmod, save_nmod, train_cartridge
 from onb.eval import evaluate_conformance
 from onb.trainer import auto_calibrate_threshold
 
@@ -77,8 +77,26 @@ def main():
     facts_a, facts_b, hops = build_tasks([tok_a] + ([tok_s] if tok_s is not None else []))
     print(f"Facts: {len(facts_a)} countries, {len(facts_b)} codes")
 
+    try:
+        canon = load_canon("ONB-Canon-v1")
+        if canon.k_bus != 256 or canon.n_slots != 6:
+            raise ValueError(f"Unexpected canon shape k_bus={canon.k_bus}, n_slots={canon.n_slots}")
+        canon_kwargs = dict(
+            reference_anchors=canon.anchors,
+            probes=canon.probes,
+            canon_id=canon.canon_id,
+        )
+        print(f"Calibrating onto {canon.canon_id} ({len(canon.probes)} probes)")
+    except Exception as exc:
+        canon = None
+        canon_kwargs = {}
+        print(f"Canon unavailable; using unaligned native frame: {exc}")
+
     tok_a, model_a = load_frozen(qwen_path, device)
-    prof_a = calibrate_host(model_a, tok_a, device, "qwen2.5-0.5b", k_kernel=48, k_bus=256, n_slots=6)
+    prof_a = calibrate_host(
+        model_a, tok_a, device, "qwen2.5-0.5b", k_kernel=48, k_bus=256, n_slots=6,
+        **canon_kwargs,
+    )
     rt_a = ONBRuntime(model_a, tok_a, prof_a, device=device, eps=0.25)
 
     cart_a = train_cartridge(rt_a, "org.onb.homeland", facts_a, rank=64, steps=250, lr=3e-3)
@@ -106,9 +124,13 @@ def main():
     except Exception as exc:
         return print(f"Skipping SmolLM2 (model unavailable): {exc}")
 
+    if canon is not None:
+        bridge_kwargs = canon_kwargs
+    else:
+        bridge_kwargs = dict(reference_anchors=prof_a.reference_anchors)
     prof_b = calibrate_host(
         model_b, tok_b, device, "smollm2-1.7b", k_kernel=48, k_bus=256, n_slots=6,
-        reference_anchors=prof_a.reference_anchors,
+        **bridge_kwargs,
     )
     print(f"SmolLM2 alignment_cos: {prof_b.alignment_cos}")
 
