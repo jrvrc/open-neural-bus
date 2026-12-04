@@ -64,7 +64,7 @@ Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggl
 
 * **Lazy Execution (`v0.2.0`):** With `N = 32` mounted cartridges (all gates closed, 320-token batch via `scripts/kaggle_lazy_bench.py`), total forward-pass latency drops **76.27%** (bus overhead above bare host: **`345.31%` eager -> `5.68%` lazy**) with **bit-identical logits (`max diff 0.00e+00`)**.
 * **Cross-Family (`v0.2.x`):** `Qwen2.5-0.5B -> SmolLM2-1.7B` weights-only transfer is `0%` even at `0.954` canon alignment; **target-host key recalibration + `onb adapt`** recovers `Solo A/B = 100%`, `2-Hop KV = 100%` with `0.00` PPL drift (`scripts/kaggle_cross_family_keys.py`). Template debiasing was neutral/negative on SmolLM2 (`2-Hop KV = 16.7%`); raw recalibrated keys + per-cartridge thresholds win.
-* **Note on Evaluation:** `2-Hop KV` in `evaluate_conformance()` uses `entropy_thresh=0.25` gating across steps; `Solo A/B` evaluate direct next-token recall.
+* **Note on Evaluation:** `evaluate_conformance()` reports both entropy-gated (`entropy_thresh=0.25`) and ungated scores for `Solo A/B` and `2-Hop KV`; the primary line keeps the original convention (`Solo` ungated, `2-Hop KV` gated).
 
 ---
 
@@ -156,7 +156,16 @@ Run directly in your browser via **[Open in Kaggle](https://www.kaggle.com/code/
 python scripts/kaggle_cross_host_demo.py
 ```
 
-### 5. Re-Seat a Cartridge on a New Host (`onb adapt`)
+### 5. Train a Cartridge from the CLI (`onb train`)
+Train a portable `.nmod` directly against a calibrated host profile:
+
+```bash
+# facts.jsonl: {"prompt": "The homeland of Vaelor is", "target": " France"}
+onb train --module-id org.onb.homeland --host ./profiles/qwen05b \
+  --data facts.jsonl --out ./homeland.nmod --rank 64 --steps 250 --lr 3e-3
+```
+
+### 6. Re-Seat a Cartridge on a New Host (`onb adapt`)
 Freeze `keys.safetensors` and `down.weight`, then adapt only `up.weight` against the target host:
 
 ```bash
@@ -208,7 +217,7 @@ open-neural-bus/
 │   ├── host.py                      # ONBRuntime HuggingFace hook manager & bus shims
 │   ├── trainer.py                   # Query-aligned trainer + `onb adapt` re-seating
 │   ├── eval.py                      # Conformance evaluation & logit-rank diagnostics
-│   └── cli.py                       # `onb` CLI commands (calibrate, build-canon, adapt)
+│   └── cli.py                       # `onb` CLI commands (calibrate, build-canon, train, adapt)
 ├── scripts/
 │   ├── kaggle_cross_host_demo.py    # 0.5B native certification + 0.5B -> 1.5B diagnostic
 │   └── kaggle_lazy_bench.py         # N-cartridge lazy vs. eager latency benchmark
