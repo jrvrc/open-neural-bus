@@ -1,42 +1,41 @@
-# Open Neural Bus Roadmap (`v0.2.0` and Beyond)
+# Open Neural Bus Roadmap (`v0.2.x` and Beyond)
 
-`v0.1.0` establishes **100.0% native multi-hop composition** (`0.00` base PPL drift) and **zero-shot cross-host subspace alignment (`0.853` cosine) + key-routing transfer (`0.5B -> 1.5B`)**, lifting target tokens into the Top 7–45 out of 152K vocabulary tokens without retraining.
+`v0.1.0` established **100.0% native multi-hop composition** (`0.00` base PPL drift) and **zero-shot cross-host subspace alignment (`0.853` cosine) + key-routing transfer (`0.5B -> 1.5B`)**.
 
-`v0.2.x` closes the remaining execution, precision, and onboarding gaps across hosts, while `v0.3+` unlocks ONB's real-world production wedges: **zero-context edge memory**, **data-free backbone upgrades (`0.5B/1.5B -> 70B+`)**, and **massive multi-tenant cartridge serving (`N = 1,000+`)**.
+`v0.2.0` shipped **lazy execution (`5.68%` overhead at `N = 32`)**, **`onb adapt` (`30`-step `up.weight` re-seating)**, and the universal 100% Apache 2.0 **`ONB-Canon-v1`** canonical frame—lifting cross-host `0.5B -> 1.5B` `2-Hop KV` composition from **`25.0%` to `91.7%`** at auto-calibrated `sim_threshold = 0.600`.
+
+`v0.2.x` and `v0.3+` focus on single-pass multi-hop routing, cross-family key calibration, **data-free motherboard upgrades**, **multi-token skill cartridges**, and **large-backbone scaling (`7B–70B+`)**.
 
 ---
 
-## Target Scope for `v0.2.0`
+## Shipped in `v0.2.0`
 
 ### 1. Lazy Execution & On-Demand Streaming
 **Status: COMPLETED** (`2026-12-03`, branch `exp/lazy-execution`, commit `034a5db`)
-- **Problem:** Mounted cartridges previously ran `slot_mlps` at every token before multiplying by `gate = 0.0`.
-- **Plan:** Skip MLP execution whenever `gate <= 0` at Logical Slot `0` (only `keys.safetensors` stays hot in VRAM), enabling `N = 20+` mounted `.nmod` cartridges with near-zero inference overhead on unrelated tokens.
-- **Result:** Gate routing is classified once per forward (`skip` / `partial` / `full`); closed cartridges never touch slot MLP weights and partial cartridges run only on triggered tokens. At `N = 32`, total latency dropped `76.27%` (overhead above bare host: `345.31%` eager -> `5.68%` lazy) with bit-identical logits (`max diff 0.00e+00`) and zero conformance regression. See `EXPERIMENTS.md`.
+- **Result:** Gate routing is classified once per forward pass (`skip` / `partial` / `full`); closed cartridges never touch slot MLP weights and partial cartridges run only on triggered tokens. At `N = 32`, total latency dropped **`76.27%`** (bus overhead above bare host: `345.31%` eager -> `5.68%` lazy) with bit-identical logits (`max diff 0.00e+00`).
 
 ### 2. `onb adapt`: 1-Shot Cross-Host Cartridge Re-Seating
 **Status: COMPLETED** (`2026-12-03`, branch `exp/onb-adapt`, commit `1b27230`)
-- **Problem:** Zero-shot cross-host execution (`0.5B -> 1.5B`) transfers key routing (`100%`) and semantic neighborhoods (Top 7–45), but compounds `15–23%` Procrustes residual mismatch across 6 sequential layers against a new Host's unembedding priors.
-- **Plan:** Add `onb adapt --cartridge <path.nmod> --host <profile_dir>` to freeze `keys.safetensors` and `down.weight`, and adapt **only `up.weight`** (`64 × 256` per slot; `98,304` params total) in ~20–30 steps against the target Host's readout geometry.
-- **Result:** Added `adapt_cartridge()` + `onb adapt` CLI (JSONL facts). In 30 steps at lr `5e-3`, Host B (`1.5B`) improved from `Solo A 0% -> 83.3%`, `Solo B 0% -> 100%`, `2-Hop KV 0% -> 25%`, with target ranks `Top 7–45 -> 1` and no Host A / PPL regression. Keys and `down.weight` verified bit-identical. See `EXPERIMENTS.md`.
+- **Result:** Added `adapt_cartridge()` + `onb adapt` CLI (`keys.safetensors` and `down.weight` frozen; only `up.weight` [`98,304` params] adapts in `30` steps).
 
-### 3. Two-Stage Bus Cascade (Single-Pass `2-Hop` Composition)
-**Status: PLANNED**
-- **Problem:** Single entry-layer routing at Slot `0` locks out downstream experts for all 6 slots (`0..5`), forcing `2-Hop` handoffs to checkpoint through the KV-cache between tokens (`2-Hop 1-Pass = 0%`).
-- **Plan:** Split the 6 slots into two routing stages:
-  - **Stage 1 (`slots 0..2`):** Routes at Slot `0` and writes intermediate concepts onto `S_bus`.
-  - **Stage 2 (`slots 3..5`):** Re-evaluates `competitive_route` at Slot `3` on the updated `S_bus` state, enabling single-pass expert chaining without intra-stage self-shutoff.
+### 3. `ONB-Canon-v1` Multi-Family Frame, `PREFIX_POOL` Keys & Runtime Hardening
+**Status: COMPLETED** (`2026-12-04`, releases `canon-v1` & `v0.2.0`)
+- **Canonical Frame (`onb/canon.py`):** Built and published 100% Apache 2.0 `ONB-Canon-v1` via Gram-Eigen consensus + Generalized Procrustes Analysis across three model families (`Qwen/Qwen3-4B-Base`, `HuggingFaceTB/SmolLM2-1.7B`, `allenai/OLMo-2-0425-1B`), with `load_canon()`, `save_canon()`, `build_canonical_frame()`, `onb calibrate --canon`, and `onb build-canon`.
+- **Runtime & Key Fixes:** Added `PREFIX_POOL` registration in `register_cartridge_keys()` (`onb/trainer.py`), memory-safe `full_matrices=False` SVD + `.contiguous()` serialization (`onb/subspaces.py`), mixed-precision dtype casting (`onb/host.py`), and bumped `__version__ = "0.2.0"`.
+- **Verified Cross-Host Result (`0.5B -> 1.5B` via `ONB-Canon-v1`):** Host B alignment `0.8887` (Slot 0) / `0.8903` (Slot 1); after 30-step `onb adapt` at auto-calibrated `sim_threshold = 0.600`: **`BarePPL=22.84 -> 22.84`**, **`Solo A = 91.7%`**, **`Solo B = 100.0%`**, **`2-Hop KV = 91.7%`** (up from `25.0%` pairwise).
 
 ---
 
-## `v0.2.x` Runtime Hardening, Precision & Developer Experience
+## `v0.2.x` Next Up: Single-Pass Routing, Cross-Family Calibration & CLI Polish
 
-- **Prefix-Augmented Key Registration (`onb/trainer.py`):** Update `register_cartridge_keys()` to capture `PREFIX_POOL`-augmented keys rather than bare prompts alone, improving `Slot 0` recall on long multi-hop contexts (targeting the cross-host `2-Hop KV` gap of `25.0% -> 80%+`).
-- **Mixed-Precision Host Support (`bf16`/`fp16`):** Remove the `torch.float32` host requirement in `onb/cli.py` and handle dtype casting in `encode_bus()`/`decode_bus()` (`onb/host.py`), keeping bus projections numerically stable in `fp32` while enabling `7B–70B+` backbones in `bf16`.
-- **Memory-Safe SVD Calibration (`onb/subspaces.py`):** Switch `torch.linalg.svd(..., full_matrices=False)` in `calibrate_host()` to prevent $O(N_{\text{tokens}}^2)$ memory spikes when calibrating large backbones (`d >= 4096`) or larger anchor sets.
+- **Two-Stage Bus Cascade (Single-Pass `2-Hop` Composition):**
+  - **Problem:** Single entry-layer routing at Slot `0` locks out downstream experts for all 6 slots (`0..5`), forcing `2-Hop` handoffs to checkpoint through the KV-cache between tokens (`2-Hop 1-Pass = 0%`).
+  - **Plan:** Split slots into **Stage 1 (`slots 0..2`)** routing at Slot `0` and **Stage 2 (`slots 3..5`)** re-evaluating `competitive_route` at Slot `3` on the updated `S_bus` state.
+- **Per-Cartridge Adaptive Thresholds & Template-Debiased Keys (`onb/trainer.py`):**
+  - Motivated by `Qwen2.5-0.5B -> SmolLM2-1.7B` cross-family diagnostics (`Solo A = 100.0%`, `2-Hop KV = 100.0%`, `0.00` PPL drift, while bare `Solo B` sat at `0.567–0.577` below the hardcoded `0.60` floor and overlapped `0.561` with `homeland` at `thresh=0.54`).
+  - Replace the hardcoded `0.60` floor in `auto_calibrate_threshold()` with per-cartridge thresholds stored in `manifest.json`, and center/whiten shared prompt-template vectors (`"The ... is"`) in `register_cartridge_keys()`.
 - **Architecture-Agnostic Layer Resolver:** Replace hardcoded `model.model.layers` lookups in `onb/host.py`, `onb/subspaces.py`, and `onb/trainer.py` with a unified `_get_layers(model)` helper supporting GPT-2 (`transformer.h`), Phi, Gemma, and Falcon hierarchies.
-- **Evaluation Parity & Versioning (`onb/eval.py`, `onb/__init__.py`):** Report both entropy-gated (`entropy_thresh=0.25`) and ungated scores consistently across `Solo` and `2-Hop KV` evals; bump package `__version__` to `0.2.0` while keeping `onb_spec: "0.1.0"` in `.nmod` manifests.
-- **`onb train` CLI:** Expose `train_cartridge()` via `onb train` in `onb/cli.py` alongside `calibrate` and `adapt`.
+- **`onb train` CLI & Eval Parity (`onb/cli.py`, `onb/eval.py`):** Expose `train_cartridge()` via `onb train`; report both entropy-gated (`entropy_thresh=0.25`) and ungated scores consistently across `Solo` and `2-Hop KV` evals.
 
 ---
 
@@ -47,14 +46,14 @@ These milestones close the gap between research prototype and production use cas
 - **Data-Free / Anchor-Only `onb adapt` (Zero-Dataset Motherboard Swaps):** Re-seat `up.weight` on a new Host Backbone using only public `ANCHOR_PROBES`, unembedding alignment, or Host A -> Host B logit distillation—eliminating the need to retain the cartridge's original private `facts.jsonl` when upgrading base models.
 - **Multi-Token & Skill Cartridge Training (`onb/trainer.py`):** Lift the single-token target restriction in `_build_training_variants()` to support sequence-level cross-entropy for multi-token completions, reasoning patterns, structured JSON/tool schemas, and domain workflows.
 - **Paraphrase-Robust Key Routing:** Multi-template / clustered prototype keys in `keys.safetensors` plus per-cartridge calibrated similarity thresholds in `manifest.json`.
-- **Cross-Family & Cross-Tokenizer Portability Benchmark:** Certify Procrustes `S_bus` alignment and `onb adapt` across distinct model families and tokenizers (e.g., `Qwen2.5` <-> `Llama-3.2` / `Gemma-2`) using final-token `ANCHOR_PROBES`.
+- **Full Cross-Family & Cross-Tokenizer Certification:** Build on initial `Qwen2.5-0.5B -> SmolLM2-1.7B` results to certify `100%` solo & multi-hop transfer across unseen families/tokenizers (`Qwen2.5` <-> `Llama-3.2` / `Gemma-2` / `SmolLM2` / `OLMo-2`).
 
 ---
 
 ## `v0.4+`: Large-Backbone Scaling & Real-World Benchmarks
 
 - **Asymmetric Scaling ("Write Small, Read Big" `1.5B -> 32B/70B+`):**
-  - Train `.nmod` cartridges cheaply on a single-GPU `1.5B–3B` host, then transfer and re-seat onto `32B–70B+` backbones (leveraging the `[0.58, 0.86]` depth band so autograd skips the bottom 58% of frozen host layers).
+  - Train `.nmod` cartridges cheaply on a single-GPU `1.5B–3B` host, then transfer and re-seat onto `32B–70B+` backbones in `bf16` (leveraging the `[0.58, 0.86]` depth band so autograd skips the bottom 58% of frozen host layers).
   - Benchmark whether `K_kernel = 48` and `K_bus = 256` remain kernel-safe and expressive at `d_model = 5120–8192` or require an optional `ONB-0.2` wide-bus profile (`K_bus = 512`).
 - **Massive Multi-Tenant Cartridge Serving (`N = 1,000+`):** Benchmark holding `1,000+` `256d` key banks resident in `<100 MB` VRAM with on-demand CPU/NVMe streaming of triggered `.nmod` payloads for multi-tenant `7B–70B+` serving.
 - **Cartridge Capacity & Active Co-Firing Stress Suite:** Measure storage density (`500–2,000+` facts per `rank=64` cartridge) and accuracy/latency when `K = 4–16` cartridges co-fire simultaneously on overlapping tokens.
@@ -64,13 +63,9 @@ These milestones close the gap between research prototype and production use cas
 
 ## Ecosystem, Packaging & Community Adoption
 
-- **Zero-Friction Distribution:**
-  - Publish `open-neural-bus` to **PyPI** (`pip install open-neural-bus`).
-  - Host pre-calibrated Host Profiles (`Qwen2.5-0.5B`, `Qwen2.5-1.5B`) and sample `.nmod` cartridges (`org.onb.homeland`, `org.onb.vaultcode`) on **Hugging Face Hub** / GitHub Releases.
-  - Add 1-click **Open in Kaggle** and **Open in Colab** notebook badges for `scripts/kaggle_cross_host_demo.py`.
-- **Documentation & Visual Storytelling:**
-  - Add a 45-second terminal demo GIF (bare failure -> `.nmod` mount -> 2-hop pass + `5.68%` lazy overhead) and a GitHub Social Preview banner.
-  - Create `good first issue` / `help wanted` GitHub Issues tied to `v0.2.x` and `v0.3` milestones.
-- **Technical Write-Up & Launch:**
-  - Publish an architectural deep-dive / technical report covering the 3-band subspace lock, Slot `0` open-set routing vs. mid-pass shutoff cascades, and cross-width Procrustes alignment.
-  - Share reproducible demos and results with `r/LocalLLaMA`, `Show HN`, Hugging Face Papers, `r/MachineLearning`, and relevant open-source AI Discords/newsletters.
+- [x] Publish 100% Apache 2.0 `ONB-Canon-v1` to GitHub Releases (`canon-v1`) and Hugging Face Datasets.
+- [x] Release `v0.2.0` (`Latest`) with updated `README.md` benchmarks and `--canon` quickstart.
+- [ ] Publish `open-neural-bus` to **PyPI** (`pip install open-neural-bus`).
+- [ ] Add 1-click **Open in Kaggle** / **Open in Colab** notebook badges, a 45-second terminal demo GIF, and a GitHub Social Preview banner.
+- [ ] Open `good first issue` / `help wanted` GitHub Issues tied to `v0.2.x` and `v0.3` milestones.
+- [ ] Publish an architectural deep-dive / technical report and share reproducible demos on `r/LocalLLaMA`, `Show HN`, Hugging Face Papers, `r/MachineLearning`, and open-source AI Discords/newsletters.
