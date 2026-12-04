@@ -171,6 +171,113 @@ def adapt_cartridge(
 
 
 @torch.no_grad()
+def collect_anchor_teacher_deltas(
+    runtime: ONBRuntime,
+    probes: Sequence[str],
+    max_probes: Optional[int] = 256,
+):
+    """Captures a cartridge's unconditional logit delta on public anchor probes (Host A teacher).
+
+    The cartridge is applied to the last token of each probe in ``train`` mode (gate-independent),
+    and the bare-host logits are subtracted. The returned ``(probes_used, deltas)`` tensor is the
+    teacher signal for data-free re-seating on another host with the same tokenizer.
+    """
+    if len(runtime.cartridges) != 1:
+        raise ValueError("Anchor distillation requires exactly one teacher cartridge mounted.")
+    module_id = next(iter(runtime.cartridges))
+    probe_list = list(probes)
+    if max_probes is not None:
+        probe_list = probe_list[:max_probes]
+
+    saved_mode, saved_train = runtime.mode, runtime.train_module_id
+    runtime.train_module_id = module_id
+    kept: List[str] = []
+    deltas: List[torch.Tensor] = []
+    try:
+        for prompt in probe_list:
+            enc = runtime.tokenizer(prompt, return_tensors="pt").to(runtime.device)
+            runtime.mode = "off"
+            base = runtime.model(**enc).logits[:, -1, :].float()
+            runtime.mode = "train"
+            on = runtime.model(**enc).logits[:, -1, :].float()
+            deltas.append((on - base)[0].cpu())
+            kept.append(prompt)
+    finally:
+        runtime.mode, runtime.train_module_id = saved_mode, saved_train
+
+    if not deltas:
+        raise ValueError("No anchor probes supplied.")
+    return kept, torch.stack(deltas)
+
+
+def adapt_cartridge_anchor_only(
+    runtime: ONBRuntime,
+    cartridge: Cartridge,
+    probes: Sequence[str],
+    teacher_deltas: torch.Tensor,
+    steps: int = 100,
+    lr: float = 5e-3,
+    batch_size: int = 8,
+    verbose: bool = True,
+) -> Cartridge:
+    """Data-free re-seating: match Host A's anchor logit deltas using only ``up.weight``.
+
+    ``keys.safetensors`` and ``down.weight`` are frozen, exactly as in labeled ``onb adapt``.
+    Teacher and student must share a tokenizer (same vocabulary), e.g. the `Qwen2.5 0.5B -> 1.5B`
+    motherboard upgrade path.
+    """
+    if len(probes) != teacher_deltas.shape[0]:
+        raise ValueError(
+            f"probes ({len(probes)}) and teacher_deltas ({teacher_deltas.shape[0]}) must align."
+        )
+
+    runtime.mount(cartridge)
+    runtime.train_module_id = cartridge.module_id
+    up_params = freeze_for_adaptation(cartridge)
+    opt = torch.optim.AdamW(up_params, lr=lr, weight_decay=0.0)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.1)
+
+    with torch.no_grad():
+        runtime.mode = "off"
+        base_logits = []
+        for prompt in probes:
+            enc = runtime.tokenizer(prompt, return_tensors="pt").to(runtime.device)
+            base_logits.append(runtime.model(**enc).logits[:, -1, :].float()[0].cpu())
+        base_logits = torch.stack(base_logits)
+
+    teacher = teacher_deltas.detach().float().cpu()
+    if base_logits.shape[-1] != teacher.shape[-1]:
+        raise ValueError(
+            f"Teacher/student vocab mismatch: {teacher.shape[-1]} vs {base_logits.shape[-1]}. "
+            "Anchor-only distillation requires a shared tokenizer; align unembeddings first."
+        )
+
+    rng = random.Random(0)
+    n = len(probes)
+    for step in range(1, steps + 1):
+        opt.zero_grad()
+        idx = rng.sample(range(n), min(batch_size, n))
+        runtime.mode = "train"
+        total_loss = 0.0
+        for i in idx:
+            enc = runtime.tokenizer(probes[i], return_tensors="pt").to(runtime.device)
+            logits = runtime.model(**enc).logits[:, -1, :].float()
+            delta = logits[0] - base_logits[i].to(logits.device)
+            total_loss = total_loss + F.mse_loss(delta, teacher[i].to(logits.device))
+        loss = total_loss / len(idx)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(up_params, 1.0)
+        opt.step()
+        sched.step()
+        if verbose and (step % 10 == 0 or step == steps):
+            print(f"[anchor-adapt {cartridge.module_id}] step {step:3d}/{steps} | delta_mse={loss.item():.6f}")
+
+    runtime.mode = "off"
+    runtime.train_module_id = None
+    return cartridge
+
+
+@torch.no_grad()
 def register_cartridge_keys(
     runtime: ONBRuntime,
     cartridge: Cartridge,
