@@ -57,3 +57,17 @@ def test_two_hop_accuracy_parity_switches_entropy_gate():
     template = "{p_a}{pred1}. The vault code for{pred1} is"
     assert _two_hop_accuracy(predict, hops, template, entropy_thresh=0.25) == 1.0
     assert _two_hop_accuracy(predict, hops, template, entropy_thresh=None) == 0.0
+
+def test_prompt_only_parser_and_prompt_loader(tmp_path):
+    from onb.cli import _load_prompts
+
+    args = build_parser().parse_args([
+        "adapt", "--cartridge", "homeland.nmod", "--host", "profiles/qwen15b",
+        "--prompt-only", "--teacher-host", "profiles/qwen05b", "--prompts-file", "prompts.txt",
+    ])
+    assert args.prompt_only is True
+    assert args.prompts_file == "prompts.txt"
+
+    path = tmp_path / "prompts.txt"
+    path.write_text("The homeland of Vaelor is\n\n  The homeland of Kaelen is  \n")
+    assert _load_prompts(str(path)) == ["The homeland of Vaelor is", "The homeland of Kaelen is"]

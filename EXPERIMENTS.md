@@ -1,5 +1,42 @@
 # Experiments
 
+## 2026-12-04 — `exp/prompt-only-adapt` (commit `885bafa`) — VERIFIED IMPROVEMENT (prompt-only)
+
+**Milestone:** ROADMAP `v0.3` #1 — minimally-supervised (prompt-only) cross-host re-seating
+**Hypothesis:** Keeping the cartridge's **prompts but no target labels** is enough: Host A labels
+the prompts with teacher pseudo-labels, and Host B's `up.weight` is re-seated against them.
+
+### Implementation
+- `onb/trainer.py`: `collect_prompt_teacher_targets()` (Host A arg-max under the cartridge) and
+  `adapt_cartridge_prompt_only()` (freeze `keys`/`down`, train only `up.weight` with CE on the
+  pseudo-labels, `PREFIX_POOL` augmentation identical to labeled `onb adapt`).
+- `onb/cli.py`: `onb adapt --prompt-only --teacher-host ... --prompts-file prompts.txt`.
+- `tests/test_anchor_adapt.py` + `tests/test_train_cli_eval.py`: pseudo-label + freeze invariants
+  and parser/loader tests. Full suite: `47 passed`.
+
+### Results (Kaggle T4, Qwen2.5-0.5B -> 1.5B, both on `ONB-Canon-v1`)
+| Stage | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | --- | --- | --- |
+| Host A (teacher) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| Host B zero-shot | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| **Prompt-only, private prompts (no targets)** | **`22.84 -> 22.84`** | **`91.7%`** | **`100.0%`** | **`91.7%`** |
+| Prompt-only, synthetic template prompts (no targets) | `22.84 -> 22.84` | `0.0%` | `41.7%` | `16.7%` |
+| Facts-based `onb adapt` (upper bound) | `22.84 -> 22.84` | `91.7%` | `100.0%` | `91.7%` |
+
+- Prompt-only on the cartridge's own prompts exactly matches labeled adaptation
+  (`91.7 / 100.0 / 91.7`) with **zero target labels consumed**.
+- Fully synthetic template prompts (new entities/countries) are not sufficient: the vaultcode
+  mapping is country-specific, and arbitrary pseudo-labels do not transfer it (`Solo B = 41.7%`).
+
+**Result: verified improvement.** Dropping labels and keeping prompts recovers full cross-host
+behavior. The remaining "hard" data-free case (no private prompts at all) is still open.
+
+### GPU budget
+- This run: `21.79 min`
+- Weekly used after this experiment: `165.15 / 1800 min`
+
+---
+
 ## 2026-12-04 — `exp/unembed-align` (commit `4e3ac5f`) — NEGATIVE RESULT
 
 **Milestone:** ROADMAP `v0.3` #1 — Data-Free `onb adapt`, unembedding-alignment variant
