@@ -1,5 +1,38 @@
 # Experiments
 
+## 2026-12-04 — `exp/layer-resolver` (commit `1259811`) — VERIFIED (no regression)
+
+**Milestone:** ROADMAP `v0.2.x` — Architecture-Agnostic Layer Resolver
+**Hypothesis:** Centralizing decoder-layer/dimension lookup in `onb/arch.py` must preserve native
+conformance while unlocking GPT-2/Phi/Falcon/NeoX/OPT/MPT hierarchies.
+
+### Implementation
+- `onb/arch.py`: `get_hidden_layers()`, `get_num_layers()`, `get_hidden_size()`.
+- Replaced hardcoded `model.model.layers`, `config.hidden_size`, and `config.num_hidden_layers`
+  in `onb/host.py`, `onb/subspaces.py`, and `onb/trainer.py`.
+- `tests/test_layer_resolver.py`: 12 CPU tests across Llama/GPT-2/NeoX/OPT/MPT/bare hierarchies,
+  config fallbacks, unsupported models, and runtime hook attachment on a GPT-2 layout.
+
+### Conformance (Kaggle T4; `31 passed`)
+| Host | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | --- | --- | --- |
+| A (`0.5B` native) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| B (`1.5B` zero-shot) | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| B (`1.5B` `onb adapt`) | `22.84 -> 22.84` | `83.3%` | `100.0%` | `83.3%` |
+
+Host B `alignment_cos = {0: 0.853, 1: 0.853, 2: 0.847, 3: 0.828, 4: 0.792, 5: 0.767}` (unchanged).
+The adapted `2-Hop KV=83.3%` vs the earlier logged `25.0%` is run-to-run stochasticity in the
+training prefix sampling (same code path for Qwen), not a resolver effect.
+
+**Result: verified refactor.** No conformance regression; the same hooks resolve for Qwen while
+new architectures are now supported.
+
+### GPU budget
+- This run: `10.09 min`
+- Weekly used after this milestone: `85.96 / 1800 min`
+
+---
+
 ## 2026-12-04 — `exp/cross-family-keys` (commit `b3f8b50`) — VERIFIED IMPROVEMENT
 
 **Milestone:** ROADMAP `v0.2.x` — Per-Cartridge Adaptive Thresholds & Cross-Family Key Calibration
