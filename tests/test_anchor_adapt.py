@@ -40,6 +40,9 @@ class _Batch(dict):
     def to(self, device):
         return self
 
+    def __getattr__(self, name):
+        return self[name]
+
 
 class _CharTokenizer:
     def __init__(self):
@@ -167,3 +170,37 @@ def test_anchor_only_adapt_supports_cosine_and_rejects_unknown_loss():
         assert "loss_type" in str(exc)
     else:
         raise AssertionError("Expected ValueError for unknown loss_type")
+
+
+def test_collect_prompt_teacher_targets_returns_labels_and_restores_mode():
+    from onb.trainer import collect_prompt_teacher_targets
+
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    runtime.mount(cart)
+
+    targets = collect_prompt_teacher_targets(runtime, ["a b", "c d", "e a"])
+
+    assert len(targets) == 3
+    assert all(isinstance(t, int) and 0 <= t < 8 for t in targets)
+    assert runtime.mode == "off"
+    assert runtime.train_module_id is None
+
+
+def test_prompt_only_adapt_freezes_keys_down_and_updates_up():
+    from onb.trainer import adapt_cartridge_prompt_only
+
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    down0, up0, keys0 = _snapshot(cart)
+
+    adapt_cartridge_prompt_only(
+        runtime, cart, ["a b", "c d"], [0, 1], steps=2, lr=1e-2, verbose=False,
+    )
+
+    assert runtime.mode == "off"
+    assert runtime.train_module_id is None
+    for k, module in cart.slot_mlps.items():
+        assert torch.equal(module.down.weight, down0[k])
+        assert not torch.equal(module.up.weight, up0[k])
+    assert torch.equal(cart.keys[0], keys0[0])

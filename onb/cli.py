@@ -17,7 +17,9 @@ from .subspaces import calibrate_host, load_host_profile, save_host_profile
 from .trainer import (
     adapt_cartridge,
     adapt_cartridge_anchor_only,
+    adapt_cartridge_prompt_only,
     collect_anchor_teacher_deltas,
+    collect_prompt_teacher_targets,
     train_cartridge,
 )
 
@@ -93,6 +95,10 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Data-free: distill Host A anchor logit deltas (public ANCHOR_PROBES), no facts")
     p_ad.add_argument("--unembed-align", action="store_true",
                       help="Data-free: closed-form unembedding alignment of up.weight (no facts/optimization)")
+    p_ad.add_argument("--prompt-only", action="store_true",
+                      help="Prompt-only: Host A pseudo-labels from prompts (no target labels)")
+    p_ad.add_argument("--prompts-file", default=None,
+                      help="Text file with one prompt per line for --prompt-only")
     p_ad.add_argument("--ridge", type=float, default=1e-4, help="Ridge for --unembed-align least squares")
     p_ad.add_argument("--slots", default=None, help="Comma-separated slot ids for --unembed-align (default all)")
     p_ad.add_argument("--teacher-host", default=None, help="Teacher (Host A) profile directory for data-free modes")
@@ -111,6 +117,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
 
     return parser
+
+
+def _load_prompts(path: str) -> list[str]:
+    """Loads one prompt per line (blank lines ignored)."""
+    with open(path, "r") as f:
+        return [line.strip() for line in f if line.strip()]
 
 
 def main() -> None:
@@ -196,16 +208,20 @@ def main() -> None:
         print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} (rank={cartridge.rank}, slots={cartridge.n_slots})")
 
     elif args.cmd == "adapt":
-        if args.unembed_align and args.anchor_only:
-            raise ValueError("Specify either --unembed-align or --anchor-only, not both.")
-        data_free = args.anchor_only or args.unembed_align
+        modes = [args.anchor_only, args.unembed_align, args.prompt_only]
+        if sum(bool(m) for m in modes) > 1:
+            raise ValueError("Specify only one of --anchor-only / --unembed-align / --prompt-only.")
+        data_free = args.anchor_only or args.unembed_align or args.prompt_only
         if not data_free and not args.data:
-            raise ValueError("--data is required unless --anchor-only/--unembed-align is set.")
+            raise ValueError("--data is required unless a data-free mode is set.")
         if data_free and not args.teacher_host:
-            raise ValueError("--anchor-only/--unembed-align requires --teacher-host (the source Host A profile).")
+            raise ValueError("Data-free modes require --teacher-host (the source Host A profile).")
+        if args.prompt_only and not args.prompts_file:
+            raise ValueError("--prompt-only requires --prompts-file (one prompt per line).")
 
         teacher_profile = teacher_model = teacher_tok = None
-        probes = teacher_deltas = None
+        probes = teacher_deltas = target_ids = None
+        prompts = _load_prompts(args.prompts_file) if args.prompt_only else None
         if data_free:
             teacher_profile = load_host_profile(args.teacher_host, device=args.device)
             teacher_model_name = args.teacher_model or teacher_profile.model_name
@@ -216,14 +232,17 @@ def main() -> None:
                 teacher_model_name, torch_dtype=_DTYPE_MAP[args.dtype]
             ).to(args.device)
 
-        if args.anchor_only:
+        if args.anchor_only or args.prompt_only:
             teacher_runtime = ONBRuntime(
                 teacher_model, teacher_tok, teacher_profile, device=args.device, eps=args.eps, gain=args.gain
             )
             teacher_runtime.mount(load_nmod(args.cartridge, device=args.device))
-            probes, teacher_deltas = collect_anchor_teacher_deltas(
-                teacher_runtime, ANCHOR_PROBES, max_probes=args.max_probes
-            )
+            if args.anchor_only:
+                probes, teacher_deltas = collect_anchor_teacher_deltas(
+                    teacher_runtime, ANCHOR_PROBES, max_probes=args.max_probes
+                )
+            else:
+                target_ids = collect_prompt_teacher_targets(teacher_runtime, prompts)
             teacher_runtime.detach()
             del teacher_model, teacher_runtime
             teacher_model = None
@@ -258,6 +277,11 @@ def main() -> None:
                     steps=args.steps, lr=args.lr, loss_type=args.loss, top_k=args.top_k,
                 )
                 mode = "anchor-only distillation (no private facts)"
+            elif args.prompt_only:
+                adapt_cartridge_prompt_only(
+                    runtime, cartridge, prompts, target_ids, steps=args.steps, lr=args.lr,
+                )
+                mode = "prompt-only distillation (Host A pseudo-labels, no targets)"
             else:
                 adapt_cartridge(runtime, cartridge, _load_facts(args.data), steps=args.steps, lr=args.lr)
                 mode = "labeled facts"

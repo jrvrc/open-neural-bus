@@ -291,6 +291,76 @@ def adapt_cartridge_anchor_only(
 
 
 @torch.no_grad()
+def collect_prompt_teacher_targets(runtime: ONBRuntime, prompts: Sequence[str]) -> List[int]:
+    """Runs the teacher cartridge on prompts and returns its arg-max token ids (pseudo-labels)."""
+    if len(runtime.cartridges) != 1:
+        raise ValueError("Prompt-only distillation requires exactly one teacher cartridge mounted.")
+    module_id = next(iter(runtime.cartridges))
+    saved_mode, saved_train = runtime.mode, runtime.train_module_id
+    runtime.train_module_id = module_id
+    targets: List[int] = []
+    try:
+        runtime.mode = "train"
+        for prompt in prompts:
+            enc = runtime.tokenizer(prompt, return_tensors="pt").to(runtime.device)
+            logits = runtime.model(**enc).logits[:, -1, :]
+            targets.append(int(logits.argmax(dim=-1).item()))
+    finally:
+        runtime.mode, runtime.train_module_id = saved_mode, saved_train
+    return targets
+
+
+def adapt_cartridge_prompt_only(
+    runtime: ONBRuntime,
+    cartridge: Cartridge,
+    prompts: Sequence[str],
+    target_ids: Sequence[int],
+    steps: int = 30,
+    lr: float = 5e-3,
+    prefixes: Sequence[str] = PREFIX_POOL,
+    verbose: bool = True,
+) -> Cartridge:
+    """Prompt-only re-seating: train only ``up.weight`` against teacher pseudo-labels.
+
+    The caller supplies prompts (no targets); ``collect_prompt_teacher_targets`` produces the
+    labels from Host A. ``keys.safetensors`` and ``down.weight`` stay frozen.
+    """
+    if len(prompts) != len(target_ids):
+        raise ValueError(f"prompts ({len(prompts)}) and target_ids ({len(target_ids)}) must align.")
+
+    runtime.mount(cartridge)
+    runtime.train_module_id = cartridge.module_id
+    up_params = freeze_for_adaptation(cartridge)
+    opt = torch.optim.AdamW(up_params, lr=lr, weight_decay=0.0)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.1)
+
+    variants = []
+    for prompt, target_id in zip(prompts, target_ids):
+        for pref in prefixes:
+            ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+            variants.append((ids, torch.tensor([target_id], device=runtime.device)))
+
+    for step in range(1, steps + 1):
+        opt.zero_grad()
+        runtime.mode = "train"
+        total_loss = 0.0
+        for ids, target in variants:
+            logits = runtime.model(input_ids=ids).logits[:, -1, :]
+            total_loss = total_loss + F.cross_entropy(logits, target)
+        loss = total_loss / len(variants)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(up_params, 1.0)
+        opt.step()
+        sched.step()
+        if verbose and (step % 10 == 0 or step == steps):
+            print(f"[prompt-adapt {cartridge.module_id}] step {step:3d}/{steps} | loss={loss.item():.4f}")
+
+    runtime.mode = "off"
+    runtime.train_module_id = None
+    return cartridge
+
+
+@torch.no_grad()
 def register_cartridge_keys(
     runtime: ONBRuntime,
     cartridge: Cartridge,
