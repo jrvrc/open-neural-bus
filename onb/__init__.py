@@ -1,22 +1,27 @@
+from .canon import CanonBundle, build_canonical_frame, load_canon, save_canon
 from .cartridge import Cartridge, load_nmod, save_nmod
 from .eval import evaluate_conformance
 from .host import ONBRuntime
 from .subspaces import HostProfile, calibrate_host, load_host_profile, save_host_profile
 from .trainer import adapt_cartridge, auto_calibrate_threshold, freeze_for_adaptation, train_cartridge
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
+    "CanonBundle",
     "Cartridge",
     "HostProfile",
     "ONBRuntime",
     "adapt_cartridge",
     "auto_calibrate_threshold",
+    "build_canonical_frame",
     "calibrate_host",
     "evaluate_conformance",
     "freeze_for_adaptation",
+    "load_canon",
     "load_host_profile",
     "load_nmod",
+    "save_canon",
     "save_host_profile",
     "save_nmod",
     "train_cartridge",
