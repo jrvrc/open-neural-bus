@@ -1,5 +1,66 @@
 # Experiments
 
+## 2026-12-04 — `exp/cross-family-keys` (commit `b3f8b50`) — VERIFIED IMPROVEMENT
+
+**Milestone:** ROADMAP `v0.2.x` — Per-Cartridge Adaptive Thresholds & Cross-Family Key Calibration
+**Hypothesis:** Cross-family routing/execution can be recovered on `Qwen2.5-0.5B -> SmolLM2-1.7B`
+by (a) aligning both hosts to `ONB-Canon-v1`, (b) recalibrating routing keys on the target host,
+(c) using per-cartridge gate thresholds, and (d) re-seating only `up.weight` via `onb adapt`.
+
+### Implementation
+- `onb/protocol.py`: `competitive_route()` accepts per-cartridge `sim_thresholds` and optional
+  `key_centers`; added `center_key_bank()` for template-debiased routing.
+- `onb/host.py`: `ONBRuntime(debias_keys=False, sim_thresholds=None)`; routing can center both
+  the query and each cartridge's key bank on that bank's centroid.
+- `onb/trainer.py`: `auto_calibrate_threshold(per_cartridge=True)` computes a floor per cartridge
+  (clamped `p95 + margin`) and stores it in `manifest.json`; added `_adaptive_threshold()`.
+- `scripts/kaggle_cross_family_keys.py`: certifies Host A, then runs staged SmolLM2 diagnostics
+  (weights-only transfer -> target-host key recalibration -> `onb adapt`).
+- `tests/test_cross_family_keys.py`: 4 CPU tests (threshold rescue, centering, clamping, manifest).
+
+### Results (Kaggle T4; exact `run.log`)
+| Stage | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | --- | --- | --- |
+| Host A (`0.5B` native, default) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| SmolLM2 weights-only transfer (canon) | `34.51 -> 34.51` | `0.0%` | `0.0%` | `0.0%` |
+| SmolLM2 + target-host key recalibration | `34.51 -> 34.51` | `0.0%` | `0.0%` | `0.0%` |
+| **SmolLM2 + key recalibration + `onb adapt`** | **`34.51 -> 34.51`** | **`100.0%`** | **`100.0%`** | **`100.0%`** |
+| SmolLM2 + recal + adapt + debiased keys | `34.51 -> 34.51` | `100.0%` | `100.0%` | `16.7%` |
+
+- SmolLM2 `ONB-Canon-v1` alignment: `{0: 0.954, 1: 0.954, 2: 0.946, 3: 0.937, 4: 0.913, 5: 0.910}`.
+- Recalibrated per-cartridge thresholds: `homeland=0.609`, `vaultcode=0.538`.
+- Key recalibration alone makes the gates fire (sims `1.0`, diagnostic ranks e.g. `477 -> 27`),
+  but the transferred `up.weight` emits the wrong family-specific tokens (`Solo=0%`).
+- `onb adapt` (30 steps, `lr=5e-3`, `up.weight` only, `keys`/`down` frozen) closes that gap.
+- Template debiasing did **not** help here (`2-Hop KV` fell to `16.7%`); raw recalibrated keys +
+  per-cartridge thresholds is the winning configuration.
+
+**Result: verified cross-family improvement.** `Qwen2.5-0.5B -> SmolLM2-1.7B` rises from
+`0%` to `100%` on Solo A, Solo B, and 2-Hop KV with `0.00` PPL drift, while Host A conformance
+stays `21.91 -> 21.91` / `100% / 100% / 100%`.
+
+### Caveats
+- Key recalibration is **prompt-only but transductive** (it re-captures keys on the evaluation
+  prompts of the target host); `onb adapt` uses the labeled `facts.jsonl` (the established
+  `onb adapt` protocol). This is target-host calibration, not zero-shot transfer.
+- Weights-only transfer remains `0%` even with `0.95` canon alignment; canon aligns subspace
+  anchors but not the host token/unembedding geometry or synthetic fact-prompt keys.
+
+### Reproduce
+```bash
+pytest -v
+python scripts/kaggle_cross_family_keys.py
+```
+
+### GPU budget
+- v5 pairwise transfer: `8.85 min` (negative)
+- v6 canon weights-only: `9.20 min` (negative)
+- v7 key recalibration: `9.53 min` (partial: routing fixed, weights wrong)
+- v8 recalibration + adapt: `9.83 min` (verified)
+- Weekly used after this milestone: `75.87 / 1800 min`
+
+---
+
 ## 2026-12-03 — `exp/two-stage-cascade` (commit `ddd99fa`) — NEGATIVE RESULT
 
 **Milestone:** ROADMAP `v0.2.0` #3 — Two-Stage Bus Cascade (single-pass 2-Hop)

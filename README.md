@@ -60,8 +60,10 @@ Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggl
 | **Host B (`Qwen2.5-1.5B`, Zero-Shot via `ONB-Canon-v1`)** | `22.84` | `22.84` | `0.0%` | `0.0%` | `0.0%` | `0.8887` Slot 0 / `0.8903` Slot 1 cos (`100%` key routing); targets lifted to **Top 39–62 / 152K** at `gain=1.0, eps=0.25` |
 | **Host B (`Qwen2.5-1.5B`, `onb adapt` via pairwise ref)** | `22.84` | `22.84` | `83.3%` | `100.0%` | `25.0%` | `30` steps, `up.weight` only; `keys` + `down.weight` frozen; target ranks `Top 7–45 -> 1` |
 | **Host B (`Qwen2.5-1.5B`, `onb adapt` via `ONB-Canon-v1`)** | `22.84` | `22.84` | **`91.7%`** | **`100.0%`** | **`91.7%`** | `30` steps, `up.weight` only (`98K` params); `keys` + `down.weight` frozen; target ranks -> `1` (auto-calibrated `sim_threshold=0.600`) |
+| **Host C (`SmolLM2-1.7B`, canon + target-key recalibration + `onb adapt`)** | `34.51` | `34.51` | **`100.0%`** | **`100.0%`** | **`100.0%`** | `0.954` slot-0 canon cos; prompt-only key recalibration (`homeland=0.609`, `vaultcode=0.538`); `30`-step `up.weight` re-seat; weights-only transfer stays `0%` |
 
 * **Lazy Execution (`v0.2.0`):** With `N = 32` mounted cartridges (all gates closed, 320-token batch via `scripts/kaggle_lazy_bench.py`), total forward-pass latency drops **76.27%** (bus overhead above bare host: **`345.31%` eager -> `5.68%` lazy**) with **bit-identical logits (`max diff 0.00e+00`)**.
+* **Cross-Family (`v0.2.x`):** `Qwen2.5-0.5B -> SmolLM2-1.7B` weights-only transfer is `0%` even at `0.954` canon alignment; **target-host key recalibration + `onb adapt`** recovers `Solo A/B = 100%`, `2-Hop KV = 100%` with `0.00` PPL drift (`scripts/kaggle_cross_family_keys.py`). Template debiasing was neutral/negative on SmolLM2 (`2-Hop KV = 16.7%`); raw recalibrated keys + per-cartridge thresholds win.
 * **Note on Evaluation:** `2-Hop KV` in `evaluate_conformance()` uses `entropy_thresh=0.25` gating across steps; `Solo A/B` evaluate direct next-token recall.
 
 ---
@@ -170,8 +172,8 @@ onb adapt --cartridge ./homeland.nmod --host ./profiles/qwen15b \
 ## Current Scope & Limitations
 
 * **Target Type:** `train_cartridge` and `adapt_cartridge` currently train single-token targets (factual/entity memory recall); multi-token skill cartridges are planned for `v0.3`.
-* **Tested Backbones:** Certified on `Qwen2.5-0.5B` and `Qwen2.5-1.5B` (`model.model.layers` layout). Architecture-agnostic layer resolution (`_get_layers`) and full cross-family certification (`Qwen` <-> `SmolLM2`/`Llama`/`Gemma`) are on `ROADMAP.md`.
-* **Adaptation Data:** `onb adapt` currently uses labeled `(prompt, target)` pairs (`facts.jsonl`) while keeping `keys.safetensors` and `down.weight` frozen; data-free / anchor-only re-seating is planned for `v0.3`.
+* **Tested Backbones:** Certified on `Qwen2.5-0.5B`, `Qwen2.5-1.5B`, and (via canon + target-key recalibration + `onb adapt`) `SmolLM2-1.7B` (`model.model.layers` layout). Architecture-agnostic layer resolution (`_get_layers`) and broader cross-family certification (`Llama`/`Gemma`/`GPT-2`) are on `ROADMAP.md`.
+* **Adaptation Data:** `onb adapt` uses labeled `(prompt, target)` pairs (`facts.jsonl`) while keeping `keys.safetensors` and `down.weight` frozen; cross-family routing additionally re-captures keys from target-host prompts. Data-free / anchor-only re-seating is planned for `v0.3`.
 * **Multi-Hop Composition:** Cross-cartridge 2-hop chains currently checkpoint via the Host's KV-cache across generation steps; single-pass 2-hop routing (`Two-Stage Bus Cascade`) is the next open milestone in `ROADMAP.md`.
 
 ---
