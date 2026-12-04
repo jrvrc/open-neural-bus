@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -198,22 +198,53 @@ def register_cartridge_keys(
     runtime.mode = saved_mode
 
 
+def _adaptive_threshold(
+    sims: torch.Tensor,
+    margin: float = 0.25,
+    floor: float = 0.50,
+    ceiling: float = 0.75,
+) -> float:
+    """Maps a neutral-similarity sample to a gate threshold above its 95th percentile."""
+    p95 = float(torch.quantile(sims.reshape(-1), 0.95).item())
+    return min(ceiling, max(floor, p95 + margin))
+
+
 @torch.no_grad()
-def auto_calibrate_threshold(runtime: ONBRuntime) -> float:
-    """Computes neutral S_bus similarity 95th percentile and sets a clean gate floor."""
+def auto_calibrate_threshold(
+    runtime: ONBRuntime,
+    per_cartridge: bool = False,
+    margin: float = 0.25,
+    floor: Optional[float] = None,
+    ceiling: float = 0.75,
+):
+    """Calibrates a gate floor from neutral S_bus similarities.
+
+    With ``per_cartridge=True`` each cartridge receives its own threshold (stored on the
+    runtime and in ``manifest.json``), so a cartridge whose keys are a poor absolute match
+    on a new host is not silently disabled by a shared global floor.
+    """
     saved_mode = runtime.mode
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
-    sims_all = []
-    key_banks = {mid: c.keys[0] for mid, c in runtime.cartridges.items() if 0 in c.keys}
+    key_banks, key_centers = runtime._key_banks_and_centers()
     if not key_banks:
-        return runtime.sim_threshold
+        return {} if per_cartridge else runtime.sim_threshold
+
+    sims_per = {mid: [] for mid in key_banks}
 
     def sim_hook(mod, inp, out):
         h = out[0] if isinstance(out, tuple) else out
-        h_bus = F.normalize(runtime.encode_bus(h, slot_idx=0), dim=-1)
-        for k_mat in key_banks.values():
-            sims_all.append(torch.matmul(h_bus, k_mat.T).max(dim=-1).values.reshape(-1))
+        query_base = F.normalize(runtime.encode_bus(h, slot_idx=0), dim=-1)
+        for mid, k_mat in key_banks.items():
+            query = query_base
+            bank = F.normalize(k_mat, dim=-1)
+            center = key_centers.get(mid)
+            if center is not None:
+                query = query - center
+                bank = bank - center
+            query = F.normalize(query, dim=-1)
+            sim = torch.matmul(query, F.normalize(bank, dim=-1).T).max(dim=-1).values
+            sims_per[mid].append(sim.reshape(-1))
 
     h_handle = runtime.model.model.layers[entry_layer].register_forward_hook(sim_hook)
     for txt in CALIBRATION_TEXTS[:12]:
@@ -221,7 +252,22 @@ def auto_calibrate_threshold(runtime: ONBRuntime) -> float:
         runtime.model(**enc)
     h_handle.remove()
 
-    p95 = float(torch.quantile(torch.cat(sims_all), 0.95).item())
-    runtime.sim_threshold = min(0.75, max(0.60, p95 + 0.25))
+    if per_cartridge:
+        lo = 0.50 if floor is None else floor
+        thresholds = {
+            mid: _adaptive_threshold(torch.cat(sims), margin=margin, floor=lo, ceiling=ceiling)
+            for mid, sims in sims_per.items()
+        }
+        runtime.sim_thresholds = thresholds
+        for mid, thr in thresholds.items():
+            if mid in runtime.cartridges:
+                runtime.cartridges[mid].manifest["sim_threshold"] = round(thr, 4)
+        runtime.mode = saved_mode
+        return thresholds
+
+    lo = 0.60 if floor is None else floor
+    all_sims = torch.cat([torch.cat(v) for v in sims_per.values()])
+    runtime.sim_threshold = _adaptive_threshold(all_sims, margin=margin, floor=lo, ceiling=ceiling)
+    runtime.sim_thresholds = {}
     runtime.mode = saved_mode
     return runtime.sim_threshold

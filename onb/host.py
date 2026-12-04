@@ -8,7 +8,7 @@ from typing import Dict, Optional, Tuple
 import torch
 
 from .cartridge import Cartridge
-from .protocol import competitive_route, decorrelate_deltas, spherical_cap
+from .protocol import center_key_bank, competitive_route, decorrelate_deltas, spherical_cap
 from .subspaces import HostProfile
 
 
@@ -38,6 +38,8 @@ class ONBRuntime:
         sim_threshold: float = 0.62,
         gain: float = 1.0,
         lazy: bool = True,
+        debias_keys: bool = False,
+        sim_thresholds: Optional[Dict[str, float]] = None,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -46,8 +48,12 @@ class ONBRuntime:
         self.eps = eps
         self.lam = lam
         self.sim_threshold = sim_threshold
+        self.sim_thresholds: Dict[str, float] = dict(sim_thresholds or {})
         self.gain = gain
         self.lazy = lazy
+        # Template-debiased routing: center both each cartridge's keys and the query on the
+        # cartridge's key centroid, removing the shared prompt-template direction.
+        self.debias_keys = debias_keys
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -95,6 +101,17 @@ class ONBRuntime:
     def unmount(self, module_id: str) -> None:
         self.cartridges.pop(module_id, None)
 
+    def _key_banks_and_centers(self):
+        banks: Dict[str, torch.Tensor] = {}
+        centers: Dict[str, torch.Tensor] = {}
+        for mid, cart in self.cartridges.items():
+            if 0 not in cart.keys:
+                continue
+            banks[mid] = cart.keys[0]
+            if self.debias_keys:
+                _, centers[mid] = center_key_bank(cart.keys[0])
+        return banks, centers
+
     def encode_bus(self, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         sb = self.profile.slots[slot_idx]
         h_f = h.float()
@@ -125,12 +142,14 @@ class ONBRuntime:
 
         if self.mode == "eval":
             if slot_idx == 0:
-                key_banks = {
-                    mid: cart.keys[0]
-                    for mid, cart in self.cartridges.items()
-                    if 0 in cart.keys
-                }
-                gates, sims = competitive_route(h_bus, key_banks, sim_threshold=self.sim_threshold)
+                key_banks, key_centers = self._key_banks_and_centers()
+                gates, sims = competitive_route(
+                    h_bus,
+                    key_banks,
+                    sim_threshold=self.sim_threshold,
+                    sim_thresholds=self.sim_thresholds or None,
+                    key_centers=key_centers or None,
+                )
                 self._active_gates = gates
                 self._active_modes = _classify_gate_activity(gates)
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}

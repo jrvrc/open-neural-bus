@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -48,13 +48,26 @@ def competitive_route(
     key_banks: Dict[str, torch.Tensor],
     sim_threshold: float = 0.62,
     temperature: float = 0.025,
+    sim_thresholds: Optional[Dict[str, float]] = None,
+    key_centers: Optional[Dict[str, torch.Tensor]] = None,
 ) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
-    h_norm = F.normalize(h_bus, dim=-1)
+    """Per-token open-set routing with optional per-cartridge thresholds and key centering."""
     names = list(key_banks.keys())
     if not names:
         return {}, {}
 
-    sims = [torch.matmul(h_norm, key_banks[n].T).max(dim=-1).values for n in names]
+    query_base = F.normalize(h_bus, dim=-1)
+    sims = []
+    for n in names:
+        bank = F.normalize(key_banks[n], dim=-1)
+        query = query_base
+        if key_centers is not None and n in key_centers:
+            center = key_centers[n]
+            bank = bank - center
+            query = query - center
+        query = F.normalize(query, dim=-1)
+        bank = F.normalize(bank, dim=-1)
+        sims.append(torch.matmul(query, bank.T).max(dim=-1).values)
     sim_stack = torch.stack(sims, dim=-1)
     probs = torch.ones_like(sim_stack) if len(names) == 1 else F.softmax(sim_stack / temperature, dim=-1)
 
@@ -62,9 +75,17 @@ def competitive_route(
     raw_sims: Dict[str, torch.Tensor] = {}
     for idx, n in enumerate(names):
         s_i = sim_stack[..., idx]
+        thr = sim_threshold if sim_thresholds is None else sim_thresholds.get(n, sim_threshold)
         raw_sims[n] = s_i
-        gates[n] = probs[..., idx] * (s_i > sim_threshold).float()
+        gates[n] = probs[..., idx] * (s_i > thr).float()
     return gates, raw_sims
+
+
+def center_key_bank(keys: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Removes a bank's shared mean direction (prompt template) and returns (centered, center)."""
+    keys = F.normalize(keys, dim=-1)
+    center = keys.mean(dim=0, keepdim=True)
+    return keys - center, center
 
 
 def decorrelate_deltas(

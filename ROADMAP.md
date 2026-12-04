@@ -28,12 +28,13 @@
 
 ## `v0.2.x` Next Up: Single-Pass Routing, Cross-Family Calibration & CLI Polish
 
-- **Two-Stage Bus Cascade (Single-Pass `2-Hop` Composition):**
+- **Two-Stage Bus Cascade (Single-Pass `2-Hop` Composition) — PAUSED / hypothesis falsified (`2026-12-03`, `exp/two-stage-cascade`, `ddd99fa`):**
   - **Problem:** Single entry-layer routing at Slot `0` locks out downstream experts for all 6 slots (`0..5`), forcing `2-Hop` handoffs to checkpoint through the KV-cache between tokens (`2-Hop 1-Pass = 0%`).
-  - **Plan:** Split slots into **Stage 1 (`slots 0..2`)** routing at Slot `0` and **Stage 2 (`slots 3..5`)** re-evaluating `competitive_route` at Slot `3` on the updated `S_bus` state.
-- **Per-Cartridge Adaptive Thresholds & Template-Debiased Keys (`onb/trainer.py`):**
+  - **Attempted:** Split slots into **Stage 1 (`slots 0..2`)** routing at Slot `0` and **Stage 2 (`slots 3..5`)** re-evaluating `competitive_route` at Slot `3` on the updated `S_bus` state.
+  - **Result:** No improvement (`2-Hop 1-Pass` stayed `0%`); stage-2 re-routing with entry-slot keys collapsed downstream cosines to `0.20–0.33`, dropping Host A `Solo A` to `8.3%` and `2-Hop KV` to `0%`. See `EXPERIMENTS.md`. Revisit only with per-slot stage-2 keys or a trained cascade adapter.
+- **Per-Cartridge Adaptive Thresholds & Template-Debiased Keys (`onb/trainer.py`):** *(IN PROGRESS, branch `exp/cross-family-keys`)*
   - Motivated by `Qwen2.5-0.5B -> SmolLM2-1.7B` cross-family diagnostics (`Solo A = 100.0%`, `2-Hop KV = 100.0%`, `0.00` PPL drift, while bare `Solo B` sat at `0.567–0.577` below the hardcoded `0.60` floor and overlapped `0.561` with `homeland` at `thresh=0.54`).
-  - Replace the hardcoded `0.60` floor in `auto_calibrate_threshold()` with per-cartridge thresholds stored in `manifest.json`, and center/whiten shared prompt-template vectors (`"The ... is"`) in `register_cartridge_keys()`.
+  - Implemented `auto_calibrate_threshold(..., per_cartridge=True)` (per-cartridge floors stored in `manifest.json`) and runtime `debias_keys=True`, which centers both each cartridge's keys and the query on that cartridge's key centroid to remove the shared prompt-template direction.
 - **Architecture-Agnostic Layer Resolver:** Replace hardcoded `model.model.layers` lookups in `onb/host.py`, `onb/subspaces.py`, and `onb/trainer.py` with a unified `_get_layers(model)` helper supporting GPT-2 (`transformer.h`), Phi, Gemma, and Falcon hierarchies.
 - **`onb train` CLI & Eval Parity (`onb/cli.py`, `onb/eval.py`):** Expose `train_cartridge()` via `onb train`; report both entropy-gated (`entropy_thresh=0.25`) and ungated scores consistently across `Solo` and `2-Hop KV` evals.
 
