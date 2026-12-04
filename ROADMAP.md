@@ -52,7 +52,10 @@
 
 These milestones close the gap between research prototype and production use cases across both edge SLMs (`0.5B–3B`) and large hosted backbones (`7B–70B+`):
 
-- **Data-Free / Anchor-Only `onb adapt` (Zero-Dataset Motherboard Swaps):** Re-seat `up.weight` on a new Host Backbone using only public `ANCHOR_PROBES`, unembedding alignment, or Host A -> Host B logit distillation—eliminating the need to retain the cartridge's original private `facts.jsonl` when upgrading base models.
+- **Data-Free / Anchor-Only `onb adapt` (Zero-Dataset Motherboard Swaps):** *ATTEMPTED — anchor-delta distillation falsified (`2026-12-04`, `exp/data-free-adapt`, `a4945a2`).*
+  - **Tested:** Host A logit-delta distillation on public `ANCHOR_PROBES` (MSE, cosine, top-k; 256–512 probes, 100–300 steps; freeze `keys`/`down`, train `up.weight` only) for `Qwen2.5-0.5B -> 1.5B` under `ONB-Canon-v1`.
+  - **Result:** Even at anchor delta `MSE ≈ 0.27`, Host B stayed `Solo A/B = 0%`, `2-Hop KV = 0%`; facts-based `onb adapt` remained `91.7/100/91.7%`. See `EXPERIMENTS.md`.
+  - **Next direction:** anchor deltas carry no private prompt→target signal. Try unembedding/token-space alignment, teacher→student logit transfer on generated fact-like prompts derived from `keys`, or accept a small prompt-only calibration set. `onb adapt --anchor-only` remains experimental on the branch and is not merged.
 - **Multi-Token & Skill Cartridge Training (`onb/trainer.py`):** Lift the single-token target restriction in `_build_training_variants()` to support sequence-level cross-entropy for multi-token completions, reasoning patterns, structured JSON/tool schemas, and domain workflows.
 - **Paraphrase-Robust Key Routing:** Multi-template / clustered prototype keys in `keys.safetensors` plus per-cartridge calibrated similarity thresholds in `manifest.json`.
 - **Full Cross-Family & Cross-Tokenizer Certification:** Build on initial `Qwen2.5-0.5B -> SmolLM2-1.7B` results to certify `100%` solo & multi-hop transfer across unseen families/tokenizers (`Qwen2.5` <-> `Llama-3.2` / `Gemma-2` / `SmolLM2` / `OLMo-2`).

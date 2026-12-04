@@ -1,5 +1,46 @@
 # Experiments
 
+## 2026-12-04 — `exp/data-free-adapt` (commit `a4945a2`) — NEGATIVE RESULT
+
+**Milestone:** ROADMAP `v0.3` #1 — Data-Free / Anchor-Only `onb adapt`
+**Hypothesis:** Re-seating `up.weight` on Host B can be driven purely by Host A's logit deltas on
+public `ANCHOR_PROBES`, eliminating the need for the cartridge's private `facts.jsonl`.
+
+### Implementation (kept on `exp/data-free-adapt`)
+- `onb/trainer.py`: `collect_anchor_teacher_deltas()` (unconditional cartridge effect on anchors)
+  and `adapt_cartridge_anchor_only()` (freeze `keys` + `down`, train only `up.weight`). Losses:
+  `mse`, `cosine`, `topk`.
+- `onb/cli.py`: `onb adapt --anchor-only --teacher-host ... [--max-probes] [--loss] [--top-k]`.
+- `tests/test_anchor_adapt.py`: 5 CPU tests (delta collection, freeze invariants, vocab mismatch,
+  cosine support). Full suite: `39 passed`.
+
+### Results (Kaggle T4, Qwen2.5-0.5B -> Qwen2.5-1.5B, both on `ONB-Canon-v1`)
+| Stage | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | --- | --- | --- |
+| Host A (teacher) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| Host B zero-shot | `22.84 -> 22.84` | `0.0–8.3%` | `0.0%` | `0.0%` |
+| Anchor-only MSE, 256 probes / 100 steps (v11) | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| Anchor-only cosine, 256 probes / 200 steps (v12) | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| Anchor-only MSE, 512 probes / 300 steps (v12) | `22.84 -> 22.84` | `0.0%` | `0.0%` | `0.0%` |
+| **Facts-based `onb adapt` (upper bound)** | `22.84 -> 22.84` | **`91.7%`** | **`100.0%`** | **`91.7%`** |
+
+- Teacher deltas: `(512, 151936)` per cartridge.
+- Anchor delta MSE fell `5.15 -> 2.82` (v11) and `~4.4 -> ~2.9` (v12 MSE); the **cosine** variant
+  reached `MSE ≈ 0.27` yet still produced `0/0/0` on the private facts.
+- Host B alignment unchanged (`0.8887` slot 0).
+
+**Conclusion: mechanism falsified.** Matching the cartridge's *generic* anchor behavior—even to
+near-zero delta error—does not recover the private prompt→target mapping. The public anchor
+distribution carries no information about which token a private fact prompt should emit.
+Data-free re-seating therefore needs a different signal (e.g. unembedding/token-space alignment
+or teacher-student logit transfer on fact-like prompts), not anchor-delta regression.
+
+### GPU budget
+- v11: `12.88 min`; v12 (two variants + upper bound): `23.26 min`
+- Weekly used after this experiment: `132.91 / 1800 min`
+
+---
+
 ## 2026-12-04 — `exp/train-cli` (commit `dd511d4`) — VERIFIED (no regression)
 
 **Milestone:** ROADMAP `v0.2.x` — `onb train` CLI & Eval Parity
