@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
 from safetensors.torch import load_file, save_file
@@ -50,6 +50,7 @@ class HostProfile:
     slots: Dict[int, SlotBasis]
     reference_anchors: Dict[int, torch.Tensor]
     alignment_cos: Dict[int, float]
+    canon_id: Optional[str] = None
 
     def to(self, device: str | torch.device) -> "HostProfile":
         for sb in self.slots.values():
@@ -82,12 +83,15 @@ def calibrate_host(
     reference_anchors: Optional[Dict[int, torch.Tensor]] = None,
     anchor_train_split: float = 0.8,
     batch_size: int = 64,
+    probes: Optional[Sequence[str]] = None,
+    canon_id: Optional[str] = None,
 ) -> HostProfile:
     """Calibrates SVD subspaces and aligns the host to canonical anchor coordinates."""
     model.eval()
     d_model = model.config.hidden_size
     num_layers = model.config.num_hidden_layers
     slot_layers = resolve_slot_layers(num_layers, depth_band=depth_band, n_slots=n_slots)
+    probe_list = list(probes) if probes is not None else list(ANCHOR_PROBES)
 
     # 1. Collect neutral calibration activations for S_kernel SVD
     cal_buf = {l: [] for l in slot_layers}
@@ -109,7 +113,7 @@ def calibrate_host(
     for h in hooks:
         h.remove()
 
-    # 2. Batched collection of last-token activations across ANCHOR_PROBES
+    # 2. Batched collection of last-token activations across anchor probes
     anc_buf = {l: [] for l in slot_layers}
     hooks = []
 
@@ -127,8 +131,8 @@ def calibrate_host(
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    for start in range(0, len(ANCHOR_PROBES), batch_size):
-        batch = ANCHOR_PROBES[start : start + batch_size]
+    for start in range(0, len(probe_list), batch_size):
+        batch = probe_list[start : start + batch_size]
         enc = tokenizer(batch, padding=True, return_tensors="pt").to(device)
         model(**enc)
 
@@ -140,21 +144,21 @@ def calibrate_host(
     out_anchors: Dict[int, torch.Tensor] = {}
     alignment_cos: Dict[int, float] = {}
 
-    n_train = int(len(ANCHOR_PROBES) * anchor_train_split)
+    n_train = int(len(probe_list) * anchor_train_split)
 
     for slot_idx, l_idx in enumerate(slot_layers):
         H_cal = torch.cat(cal_buf[l_idx], dim=0)
         A_raw = torch.cat(anc_buf[l_idx], dim=0)
 
         # Extract Q_kernel from uncentered neutral text (traps structural/sink directions)
-        _, _, vh_k = torch.linalg.svd(H_cal, full_matrices=True)
+        _, _, vh_k = torch.linalg.svd(H_cal, full_matrices=H_cal.shape[0] < k_kernel)
         Q_k = vh_k.T[:, :k_kernel]
 
         # Extract Q_bus from centered rich concept+anchor vectors orthogonal to Q_kernel
         H_rich = torch.cat([H_cal, A_raw], dim=0)
         H_rich_perp = H_rich - (H_rich @ Q_k) @ Q_k.T
         H_rich_centered = H_rich_perp - H_rich_perp.mean(dim=0, keepdim=True)
-        _, _, vh_b = torch.linalg.svd(H_rich_centered, full_matrices=True)
+        _, _, vh_b = torch.linalg.svd(H_rich_centered, full_matrices=H_rich_centered.shape[0] < k_bus)
         Q_b = vh_b.T[:, :k_bus]
         Q_b = Q_b - Q_k @ (Q_k.T @ Q_b)
         Q_b, _ = torch.linalg.qr(Q_b)
@@ -195,6 +199,7 @@ def calibrate_host(
         slots=slots,
         reference_anchors={k: v.to(device) for k, v in out_anchors.items()},
         alignment_cos=alignment_cos,
+        canon_id=canon_id,
     )
 
 
@@ -202,6 +207,7 @@ def save_host_profile(profile: HostProfile, directory: str) -> None:
     os.makedirs(directory, exist_ok=True)
     meta = {
         "model_name": profile.model_name,
+        "canon_id": profile.canon_id,
         "d_model": profile.d_model,
         "num_layers": profile.num_layers,
         "k_kernel": profile.k_kernel,
@@ -253,4 +259,5 @@ def load_host_profile(directory: str, device: str | torch.device = "cpu") -> Hos
         slots=slots,
         reference_anchors=ref_anchors,
         alignment_cos={int(k): float(v) for k, v in meta["alignment_cos"].items()},
+        canon_id=meta.get("canon_id"),
     )
