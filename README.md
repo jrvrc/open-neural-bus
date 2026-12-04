@@ -60,6 +60,7 @@ Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggl
 | **Host B (`Qwen2.5-1.5B`, Zero-Shot via `ONB-Canon-v1`)** | `22.84` | `22.84` | `0.0%` | `0.0%` | `0.0%` | `0.8887` Slot 0 / `0.8903` Slot 1 cos (`100%` key routing); targets lifted to **Top 39–62 / 152K** at `gain=1.0, eps=0.25` |
 | **Host B (`Qwen2.5-1.5B`, `onb adapt` via pairwise ref)** | `22.84` | `22.84` | `83.3%` | `100.0%` | `25.0%` | `30` steps, `up.weight` only; `keys` + `down.weight` frozen; target ranks `Top 7–45 -> 1` |
 | **Host B (`Qwen2.5-1.5B`, `onb adapt` via `ONB-Canon-v1`)** | `22.84` | `22.84` | **`91.7%`** | **`100.0%`** | **`91.7%`** | `30` steps, `up.weight` only (`98K` params); `keys` + `down.weight` frozen; target ranks -> `1` (auto-calibrated `sim_threshold=0.600`) |
+| **Host B (`Qwen2.5-1.5B`, prompt-only `onb adapt`)** | `22.84` | `22.84` | **`91.7%`** | **`100.0%`** | **`91.7%`** | **prompts only, no target labels**: Host A pseudo-labels + frozen `keys`/`down`; synthetic-only prompts are insufficient (`Solo B = 41.7%`) |
 | **Host C (`SmolLM2-1.7B`, canon + target-key recalibration + `onb adapt`)** | `34.51` | `34.51` | **`100.0%`** | **`100.0%`** | **`100.0%`** | `0.954` slot-0 canon cos; prompt-only key recalibration (`homeland=0.609`, `vaultcode=0.538`); `30`-step `up.weight` re-seat; weights-only transfer stays `0%` |
 
 * **Lazy Execution (`v0.2.0`):** With `N = 32` mounted cartridges (all gates closed, 320-token batch via `scripts/kaggle_lazy_bench.py`), total forward-pass latency drops **76.27%** (bus overhead above bare host: **`345.31%` eager -> `5.68%` lazy**) with **bit-identical logits (`max diff 0.00e+00`)**.
@@ -172,9 +173,17 @@ Freeze `keys.safetensors` and `down.weight`, then adapt only `up.weight` against
 # facts.jsonl: {"prompt": "The homeland of Vaelor is", "target": " France"}
 onb adapt --cartridge ./homeland.nmod --host ./profiles/qwen15b \
   --model Qwen/Qwen2.5-1.5B --data facts.jsonl --steps 30 --lr 5e-3
+
+# Prompt-only (no target labels): Host A supplies pseudo-labels from prompts.txt
+onb adapt --cartridge ./homeland.nmod --host ./profiles/qwen15b \
+  --model Qwen/Qwen2.5-1.5B --prompt-only \
+  --teacher-host ./profiles/qwen05b --teacher-model Qwen/Qwen2.5-0.5B \
+  --prompts-file prompts.txt --steps 30 --lr 5e-3
 ```
 
 `--model` overrides the host profile's `model_name` when it is not a HuggingFace ID or local path.
+`--prompt-only` drops targets entirely but still needs the cartridge's prompt list; fully
+prompt-free re-seating remains a `v0.3` open item.
 
 ---
 
@@ -182,7 +191,7 @@ onb adapt --cartridge ./homeland.nmod --host ./profiles/qwen15b \
 
 * **Target Type:** `train_cartridge` and `adapt_cartridge` currently train single-token targets (factual/entity memory recall); multi-token skill cartridges are planned for `v0.3`.
 * **Tested Backbones:** Certified on `Qwen2.5-0.5B`, `Qwen2.5-1.5B`, and (via canon + target-key recalibration + `onb adapt`) `SmolLM2-1.7B`. Layer resolution is architecture-agnostic (`onb/arch.py`) across Llama/Qwen/Mistral/SmolLM2/OLMo-2/Gemma (`model.layers`), GPT-2/GPT-J/Falcon/Bloom/Phi-2 (`transformer.h`), GPT-NeoX/Pythia, OPT, and MPT; broader behavioural certification of those families is still on `ROADMAP.md`.
-* **Adaptation Data:** `onb adapt` uses labeled `(prompt, target)` pairs (`facts.jsonl`) while keeping `keys.safetensors` and `down.weight` frozen; cross-family routing additionally re-captures keys from target-host prompts. Data-free / anchor-only re-seating is planned for `v0.3`.
+* **Adaptation Data:** `onb adapt` supports labeled `(prompt, target)` pairs (`facts.jsonl`) and a **prompt-only** mode (`--prompt-only`, no targets; Host A pseudo-labels), always keeping `keys.safetensors` and `down.weight` frozen. Prompt-only matches labeled adaptation when the cartridge's prompts are retained; fully prompt-free / anchor-only re-seating is still open on `ROADMAP.md`.
 * **Multi-Hop Composition:** Cross-cartridge 2-hop chains currently checkpoint via the Host's KV-cache across generation steps; single-pass 2-hop routing (`Two-Stage Bus Cascade`) is the next open milestone in `ROADMAP.md`.
 
 ---
