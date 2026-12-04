@@ -67,7 +67,7 @@ def procrustes_align(source: torch.Tensor, target: torch.Tensor) -> torch.Tensor
     """Closed-form Orthogonal Procrustes: argmin_{R in O(k)} ||source @ R - target||_F."""
     cross = source.T @ target
     u, _, vh = torch.linalg.svd(cross, full_matrices=True)
-    return u @ vh
+    return (u @ vh).contiguous()
 
 
 @torch.no_grad()
@@ -152,7 +152,7 @@ def calibrate_host(
 
         # Extract Q_kernel from uncentered neutral text (traps structural/sink directions)
         _, _, vh_k = torch.linalg.svd(H_cal, full_matrices=H_cal.shape[0] < k_kernel)
-        Q_k = vh_k.T[:, :k_kernel]
+        Q_k = vh_k.T[:, :k_kernel].contiguous()
 
         # Extract Q_bus from centered rich concept+anchor vectors orthogonal to Q_kernel
         H_rich = torch.cat([H_cal, A_raw], dim=0)
@@ -162,11 +162,12 @@ def calibrate_host(
         Q_b = vh_b.T[:, :k_bus]
         Q_b = Q_b - Q_k @ (Q_k.T @ Q_b)
         Q_b, _ = torch.linalg.qr(Q_b)
+        Q_b = Q_b.contiguous()
 
-        mu_b = A_raw.mean(dim=0) @ Q_b
+        mu_b = (A_raw.mean(dim=0) @ Q_b).contiguous()
         A_bus = (A_raw @ Q_b) - mu_b
         sigma = float(A_bus.norm(dim=-1).mean().clamp_min(1e-6).item())
-        A_normed = A_bus / sigma
+        A_normed = (A_bus / sigma).contiguous()
 
         if reference_anchors is None:
             R = torch.eye(k_bus, dtype=torch.float32)
@@ -175,7 +176,7 @@ def calibrate_host(
         else:
             Z_ref = reference_anchors[slot_idx].detach().float().cpu()
             R = procrustes_align(A_normed[:n_train], Z_ref[:n_train])
-            out_anchors[slot_idx] = Z_ref.clone()
+            out_anchors[slot_idx] = Z_ref.clone().contiguous()
             pred_val = torch.nn.functional.normalize(A_normed[n_train:] @ R, dim=-1)
             true_val = torch.nn.functional.normalize(Z_ref[n_train:], dim=-1)
             alignment_cos[slot_idx] = float((pred_val * true_val).sum(dim=-1).mean().item())
@@ -221,12 +222,12 @@ def save_host_profile(profile: HostProfile, directory: str) -> None:
 
     tensors = {}
     for s_idx, sb in profile.slots.items():
-        tensors[f"slot_{s_idx}.Q_kernel"] = sb.Q_kernel.detach().cpu()
-        tensors[f"slot_{s_idx}.Q_bus"] = sb.Q_bus.detach().cpu()
-        tensors[f"slot_{s_idx}.mu_bus"] = sb.mu_bus.detach().cpu()
-        tensors[f"slot_{s_idx}.R_align"] = sb.R_align.detach().cpu()
+        tensors[f"slot_{s_idx}.Q_kernel"] = sb.Q_kernel.detach().cpu().contiguous()
+        tensors[f"slot_{s_idx}.Q_bus"] = sb.Q_bus.detach().cpu().contiguous()
+        tensors[f"slot_{s_idx}.mu_bus"] = sb.mu_bus.detach().cpu().contiguous()
+        tensors[f"slot_{s_idx}.R_align"] = sb.R_align.detach().cpu().contiguous()
     for s_idx, anc in profile.reference_anchors.items():
-        tensors[f"anchor_{s_idx}"] = anc.detach().cpu()
+        tensors[f"anchor_{s_idx}"] = anc.detach().cpu().contiguous()
 
     save_file(tensors, os.path.join(directory, "host_tensors.safetensors"))
 
