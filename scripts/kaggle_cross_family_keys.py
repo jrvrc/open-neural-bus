@@ -13,7 +13,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from onb import ONBRuntime, calibrate_host, load_canon, load_nmod, save_nmod, train_cartridge
 from onb.eval import evaluate_conformance
-from onb.trainer import auto_calibrate_threshold
+from onb.trainer import auto_calibrate_threshold, register_cartridge_keys
 
 
 def find_model(tag: str, fallback: str) -> str:
@@ -146,6 +146,24 @@ def main():
         ("SmolLM2 debiased keys + per-cart thr (m=0.12)", True, True, 0.12, False),
     ]
     for label, debias, per_cart, margin, diag in variants:
+        thresholds = configure(rt_b, debias, per_cart, margin)
+        if thresholds:
+            print(f"  per-cartridge thresholds: { {k: round(v, 3) for k, v in thresholds.items()} }")
+        else:
+            print(f"  global sim_threshold: {rt_b.sim_threshold:.3f}")
+        evaluate_conformance(rt_b, facts_a, facts_b, hops, label, show_diag=diag)
+
+    print("\n=== SmolLM2 target-host key recalibration (prompt-only) ===")
+    register_cartridge_keys(rt_b, rt_b.cartridges["org.onb.homeland"], facts_a)
+    register_cartridge_keys(rt_b, rt_b.cartridges["org.onb.vaultcode"], facts_b)
+
+    recal_variants = [
+        ("SmolLM2 recalibrated keys + global thr", False, False, 0.25, False),
+        ("SmolLM2 recalibrated keys + per-cart thr (m=0.20)", False, True, 0.20, True),
+        ("SmolLM2 recalibrated keys + per-cart thr (m=0.12)", False, True, 0.12, False),
+        ("SmolLM2 recalibrated + debiased keys + per-cart thr (m=0.20)", True, True, 0.20, True),
+    ]
+    for label, debias, per_cart, margin, diag in recal_variants:
         thresholds = configure(rt_b, debias, per_cart, margin)
         if thresholds:
             print(f"  per-cartridge thresholds: { {k: round(v, 3) for k, v in thresholds.items()} }")
