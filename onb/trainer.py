@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from typing import Dict, List, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -90,6 +90,8 @@ def train_cartridge(
         rank=rank,
         n_slots=n_slots,
     ).to(runtime.device)
+    if runtime.profile.canon_id is not None:
+        cart.manifest["canon_id"] = runtime.profile.canon_id
 
     runtime.mount(cart)
     runtime.train_module_id = module_id
@@ -172,8 +174,9 @@ def register_cartridge_keys(
     runtime: ONBRuntime,
     cartridge: Cartridge,
     dataset: List[Tuple[str, str]],
+    prefixes: Sequence[str] = PREFIX_POOL,
 ) -> None:
-    """Records normalized entry-slot canonical S_bus keys for open-set routing."""
+    """Records normalized entry-slot canonical S_bus keys across prompt prefixes for open-set routing."""
     saved_mode = runtime.mode
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
@@ -186,8 +189,9 @@ def register_cartridge_keys(
 
     h_handle = runtime.model.model.layers[entry_layer].register_forward_hook(cap_hook)
     for prompt, _ in dataset:
-        enc = runtime.tokenizer(prompt, return_tensors="pt").to(runtime.device)
-        runtime.model(**enc)
+        for pref in prefixes:
+            enc = runtime.tokenizer(pref + prompt, return_tensors="pt").to(runtime.device)
+            runtime.model(**enc)
     h_handle.remove()
 
     cartridge.keys[0] = torch.cat(captured, dim=0)
