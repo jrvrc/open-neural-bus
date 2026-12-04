@@ -8,11 +8,17 @@ import json
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from .anchors import ANCHOR_PROBES
 from .canon import DEFAULT_CANON_ID, build_canonical_frame, load_canon, save_canon
 from .cartridge import load_nmod, save_nmod
 from .host import ONBRuntime
 from .subspaces import calibrate_host, load_host_profile, save_host_profile
-from .trainer import adapt_cartridge, train_cartridge
+from .trainer import (
+    adapt_cartridge,
+    adapt_cartridge_anchor_only,
+    collect_anchor_teacher_deltas,
+    train_cartridge,
+)
 
 _DTYPE_MAP = {
     "float32": torch.float32,
@@ -81,7 +87,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad = sub.add_parser("adapt", help="1-shot cross-host re-seating (freeze keys/down, adapt up.weight)")
     p_ad.add_argument("--cartridge", required=True, help="Input .nmod directory")
     p_ad.add_argument("--host", required=True, help="Target host profile directory")
-    p_ad.add_argument("--data", required=True, help="JSONL with {'prompt', 'target'} fact pairs")
+    p_ad.add_argument("--data", default=None, help="JSONL with {'prompt', 'target'} fact pairs (required unless --anchor-only)")
+    p_ad.add_argument("--anchor-only", action="store_true",
+                      help="Data-free: distill Host A anchor logit deltas (public ANCHOR_PROBES), no facts")
+    p_ad.add_argument("--teacher-host", default=None, help="Teacher (Host A) profile directory for --anchor-only")
+    p_ad.add_argument("--teacher-model", default=None, help="Teacher HF model ID/path (defaults to teacher profile model_name)")
+    p_ad.add_argument("--max-probes", type=int, default=256, help="Max public ANCHOR_PROBES for --anchor-only")
     p_ad.add_argument("--model", default=None, help="Target HF model ID/path (defaults to host profile model_name)")
     p_ad.add_argument("--out", default=None, help="Output .nmod directory (defaults to --cartridge)")
     p_ad.add_argument("--steps", type=int, default=30)
@@ -177,6 +188,34 @@ def main() -> None:
         print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} (rank={cartridge.rank}, slots={cartridge.n_slots})")
 
     elif args.cmd == "adapt":
+        if not args.anchor_only and not args.data:
+            raise ValueError("--data is required unless --anchor-only is set.")
+        if args.anchor_only and not args.teacher_host:
+            raise ValueError("--anchor-only requires --teacher-host (the source Host A profile).")
+
+        probes = teacher_deltas = teacher_vocab = None
+        if args.anchor_only:
+            teacher_profile = load_host_profile(args.teacher_host, device=args.device)
+            teacher_model_name = args.teacher_model or teacher_profile.model_name
+            teacher_tok = AutoTokenizer.from_pretrained(teacher_model_name)
+            if teacher_tok.pad_token is None:
+                teacher_tok.pad_token = teacher_tok.eos_token
+            teacher_model = AutoModelForCausalLM.from_pretrained(
+                teacher_model_name, torch_dtype=_DTYPE_MAP[args.dtype]
+            ).to(args.device)
+            teacher_runtime = ONBRuntime(
+                teacher_model, teacher_tok, teacher_profile, device=args.device, eps=args.eps, gain=args.gain
+            )
+            teacher_runtime.mount(load_nmod(args.cartridge, device=args.device))
+            probes, teacher_deltas = collect_anchor_teacher_deltas(
+                teacher_runtime, ANCHOR_PROBES, max_probes=args.max_probes
+            )
+            teacher_vocab = teacher_tok.get_vocab()
+            teacher_runtime.detach()
+            del teacher_model, teacher_runtime
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
         profile = load_host_profile(args.host, device=args.device)
         model_name = args.model or profile.model_name
         tok = AutoTokenizer.from_pretrained(model_name)
@@ -186,11 +225,22 @@ def main() -> None:
 
         runtime = ONBRuntime(model, tok, profile, device=args.device, eps=args.eps, gain=args.gain)
         cartridge = load_nmod(args.cartridge, device=args.device)
-        adapt_cartridge(runtime, cartridge, _load_facts(args.data), steps=args.steps, lr=args.lr)
+        if args.anchor_only:
+            if tok.get_vocab() != teacher_vocab:
+                raise ValueError(
+                    "Anchor-only distillation requires identical teacher/student tokenizers; "
+                    "align unembeddings or provide labeled --data instead."
+                )
+            adapt_cartridge_anchor_only(
+                runtime, cartridge, probes, teacher_deltas, steps=args.steps, lr=args.lr
+            )
+        else:
+            adapt_cartridge(runtime, cartridge, _load_facts(args.data), steps=args.steps, lr=args.lr)
 
         out = args.out or args.cartridge
         save_nmod(cartridge, out)
-        print(f"Adapted cartridge -> {out} (keys & down.weight frozen; up.weight re-seated)")
+        mode = "anchor-only (no private facts)" if args.anchor_only else "labeled facts"
+        print(f"Adapted cartridge -> {out} via {mode} (keys & down.weight frozen; up.weight re-seated)")
 
 
 if __name__ == "__main__":

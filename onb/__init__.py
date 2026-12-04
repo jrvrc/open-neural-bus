@@ -3,7 +3,14 @@ from .cartridge import Cartridge, load_nmod, save_nmod
 from .eval import evaluate_conformance
 from .host import ONBRuntime
 from .subspaces import HostProfile, calibrate_host, load_host_profile, save_host_profile
-from .trainer import adapt_cartridge, auto_calibrate_threshold, freeze_for_adaptation, train_cartridge
+from .trainer import (
+    adapt_cartridge,
+    adapt_cartridge_anchor_only,
+    auto_calibrate_threshold,
+    collect_anchor_teacher_deltas,
+    freeze_for_adaptation,
+    train_cartridge,
+)
 
 __version__ = "0.3.0"
 
@@ -13,7 +20,9 @@ __all__ = [
     "HostProfile",
     "ONBRuntime",
     "adapt_cartridge",
+    "adapt_cartridge_anchor_only",
     "auto_calibrate_threshold",
+    "collect_anchor_teacher_deltas",
     "build_canonical_frame",
     "calibrate_host",
     "evaluate_conformance",
