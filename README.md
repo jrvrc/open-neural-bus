@@ -1,31 +1,78 @@
-# Open Neural Bus (`ONB-0.1`)
+# Open Neural Bus (ONB)
 
-An open Application Binary Interface (ABI) for **plug-and-play parametric expert cartridges (`.nmod`)** over **frozen attention layers** in a Transformer backbone.
+**Spec:** `ONB-0.1.0` | **Reference Runtime:** `v0.2.0` | **License:** Apache 2.0
 
-Grounded in [*The Platonic Representation Hypothesis*](https://arxiv.org/abs/2405.07987) (Huh et al., 2024), [*Plato's Key*](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) (Cheng et al., 2026), [*OPLoRA*](https://arxiv.org/abs/2510.13003) (Xiong & Xie, AAAI 2026), and our [empirical multi-hop benchmarks](scripts/kaggle_cross_host_demo.py):
-- **Host Backbone ("Attention Motherboard"):** Remains frozen and exposes 6 depth-normalized **Logical Bus Slots** mapped into a canonical `K_bus = 256`-dimensional Platonic semantic frame.
-- **Expert Cartridges (`.nmod`):** Low-rank skill/memory modules living strictly inside the canonical `256`-dimensional bus (`manifest.json` + `keys.safetensors` + `weights.safetensors`), making them **host-width independent** and **kernel-safe by construction**.
+An open Application Binary Interface (ABI) for **plug-and-play parametric expert cartridges (`.nmod`)** over frozen attention layers in a Transformer backbone.
+
+Standard LoRA locks learned knowledge to a single model's hidden width, layer count, and weight matrices—and stacking independently trained LoRAs causes interference and perplexity drift. **Open Neural Bus flips that relationship:** the Transformer acts as a standardized **"Attention Motherboard"**, while knowledge and skills live inside portable, width-independent `.nmod` cartridges that self-route per token with zero base fluency loss.
+
+---
+
+## Why ONB vs. LoRA / RAG?
+
+| | Standard LoRA / Multi-LoRA | RAG | Open Neural Bus (`.nmod`) |
+| :--- | :--- | :--- | :--- |
+| **Model-Width / Depth Lock** | Tied to exact `d_model` & `num_layers` | Model-independent | **Canonical `K_bus = 256` ABI** across 6 normalized slots |
+| **Upgrading the Base Model** | Full retrain on new host | Re-index optional | **Freeze `keys` + `down.weight`; re-seat `up.weight` (`98K` params) in 30 steps** |
+| **Multi-Module Interference** | Weight conflict / PPL drift when merged | Context dilution | **`S_kernel` lock + `spherical_cap` + Gram–Schmidt decorrelation** |
+| **Idle Inference Cost** | Always active when merged, or request-level routing | Prompt token overhead | **Per-token Slot `0` open-set routing (`5.68%` lazy overhead at `N=32`)** |
+
+---
+
+## How It Works (Architecture)
+
+```mermaid
+flowchart LR
+    H["Host Residual Stream (d_host)"] -->|"Subspace Split (S_kernel ⊥ S_bus ⊥ S_scratch)"| P["Host Bus Shim -> Canonical S_bus (256d)"]
+    P -->|"Slot 0: Open-Set Cosine Key Routing"| R{"Active Gates (g_i > 0)?"}
+    R -->|"Closed (skip)"| B["Bare Host Logits (0.00e+00 diff)"]
+    R -->|"Triggered Tokens"| C["Mounted .nmod Slot MLPs (256 -> 64 -> 256)"]
+    C -->|"Gram-Schmidt (λ=0.85) + spherical_cap (⊥ S_kernel, ⊥ h)"| H2["Updated Residual Stream"]
+```
+
+* **Host Backbone ("Attention Motherboard"):** Remains completely frozen and exposes `N_SLOTS = 6` depth-normalized Logical Bus Slots (`[0.58, 0.86]`) mapped via SVD and Orthogonal Procrustes into a canonical `K_bus = 256`-dimensional semantic frame.
+* **Expert Cartridges (`.nmod`):** Low-rank MLP modules (`256 -> rank -> 256`) living strictly inside canonical `S_bus` (`manifest.json` + `keys.safetensors` + `weights.safetensors`).
+
+Grounded in *The Platonic Representation Hypothesis* (Huh et al., 2024), *Plato's Key* (Cheng et al., 2026), and *OPLoRA* (Xiong & Xie, AAAI 2026).
+
+---
+
+## Example: Zero-Co-Training 2-Hop Composition
+
+Two `.nmod` cartridges trained **completely independently** (`org.onb.homeland` and `org.onb.vaultcode`, zero co-training, zero router training) compose dynamically across the Host's Attention KV-cache:
+
+* **Cartridge A (`org.onb.homeland`):** `"The homeland of Vaelor is"` -> `" France"`
+* **Cartridge B (`org.onb.vaultcode`):** `"The vault code for France is"` -> `" Blue"`
+* **2-Hop Query (both mounted):** `"The homeland of Vaelor is France. The vault code for France is"` -> **`" Blue"`** (`100.0%` native recall, `0.00` base PPL drift)
+
+---
 
 ## Measured Results (`Qwen2.5-0.5B` & `0.5B -> 1.5B`)
-Measured via `scripts/kaggle_cross_host_demo.py` on two independently trained `.nmod` cartridges (`org.onb.homeland` and `org.onb.vaultcode`, zero co-training, zero router training):
 
-| Experiment | Bare PPL | Mounted PPL | Solo A | Solo B | 2-Hop KV | Notes |
+Measured via `scripts/kaggle_cross_host_demo.py` on `org.onb.homeland` and `org.onb.vaultcode`:
+
+| Experiment | Bare PPL | Mounted PPL | Solo A | Solo B | 2-Hop KV | Target Rank & Notes |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Host A (`Qwen2.5-0.5B`, Native)** | `21.91` | **`21.91`** | **`100.0%`** | **`100.0%`** | **`100.0%`** | `0.00` fluency loss; full 2-hop composition |
-| **Host B (`Qwen2.5-1.5B`, Zero-Shot Transfer)** | `22.84` | **`22.84`** | `0.0%` | `0.0%` | `0.0%` | `0.853` Procrustes alignment; `100%` key-routing transfer; zero-shot targets lifted to Top 7–45 of 152K tokens (`Blue: 3,225 -> #7`, `Green: 7,074 -> #19`, `Red: 4,951 -> #21`, `Brazil: 2,757 -> #27`) |
-| **Host B (`Qwen2.5-1.5B`, `onb adapt`)** | `22.84` | **`22.84`** | **`83.3%`** | **`100.0%`** | **`25.0%`** | `30` steps, `up.weight` only; `keys` + `down.weight` frozen; target ranks `1` |
+| **Host A (`Qwen2.5-0.5B`, Native)** | `21.91` | `21.91` | `100.0%` | `100.0%` | `100.0%` | `0.00` fluency loss; full 2-hop composition |
+| **Host B (`Qwen2.5-1.5B`, Zero-Shot)** | `22.84` | `22.84` | `0.0%` | `0.0%` | `0.0%` | `0.853` Procrustes cos; `100%` key routing; targets lifted to **Top 7–45 / 152K** (`Blue: 3,225 -> #7`, `Green: 7,074 -> #19`, `Red: 4,951 -> #21`, `Brazil: 2,757 -> #27`) |
+| **Host B (`Qwen2.5-1.5B`, `onb adapt`)** | `22.84` | `22.84` | `83.3%` | `100.0%` | `25.0%` | `30` steps, `up.weight` only (`98K` params); `keys` + `down.weight` frozen; **target ranks `Top 7–45 -> 1`** |
 
-**v0.2.0 lazy execution** (`N = 32` mounted cartridges, all gates closed, 320-token batch): bus overhead drops from `345.31%` (eager) to **`5.68%`** (lazy) — a **`76.27%` latency reduction** with bit-identical logits (`max diff 0.00e+00`). Overhead is measured relative to the bare host forward pass.
+* **Lazy Execution (`v0.2.0`):** With `N = 32` mounted cartridges (all gates closed, 320-token batch via `scripts/kaggle_lazy_bench.py`), total forward-pass latency drops **76.27%** (bus overhead above bare host: **`345.31%` eager -> `5.68%` lazy**) with **bit-identical logits (`max diff 0.00e+00`)**.
+* **Note on Evaluation:** `2-Hop KV` in `evaluate_conformance()` uses `entropy_thresh=0.25` gating across steps; `Solo A/B` evaluate direct next-token recall.
 
-> **Scope of `v0.1.0` vs. `v0.2.0`:** Native composition across independently trained cartridges on a shared Host backbone is **certified at `100%`**. Cross-host *subspace alignment & key routing* transfer zero-shot across widths (`896d -> 1536d`), while zero-shot cross-host *MLP payload execution* lifts targets into Top 7–45 out of 152K tokens. `v0.2.0` adds **lazy on-demand execution** and **`onb adapt`**, which recovers cross-host solo recall (`Solo A 0% -> 83.3%`, `Solo B 0% -> 100%`, `2-Hop KV 0% -> 25%`) in ~30 steps. See [ROADMAP.md](ROADMAP.md); the next open milestone is two-stage single-pass `2-Hop` routing.
+---
 
-## Core Protocol Invariants
+## Core Protocol Invariants (`SPEC.md`)
+
 1. **3-Band Subspace Split (`S_kernel ⊥ S_bus ⊥ S_scratch`):** Dominant backbone structural directions (`K_kernel = 48`) are null-space locked so cartridges cannot corrupt base fluency or syntax.
-2. **Simultaneous Kernel & Radial Orthogonality:** Updates are projected orthogonal to both `S_kernel` and the current residual state `h` with a strict angular cap (`||Δ|| ≤ ε ||h||`), preventing RMSNorm/LayerNorm hijacking.
+2. **Simultaneous Kernel & Radial Orthogonality:** Updates are projected orthogonal to both `S_kernel` and the current residual state `h` with a strict angular cap (`||Δ|| <= ε ||h||`, default `ε = 0.25`), preventing RMSNorm/LayerNorm hijacking.
 3. **Entry-Layer Open-Set Key Routing:** Routing scores are computed once at Logical Slot `0` using centered cosine similarity against registered `S_bus` keys, avoiding mid-pass self-shutoff cascades.
 4. **Co-Firing Decorrelation & KV-Cache Checkpointing:** Active cartridges are sequentially decorrelated via confidence-ordered Gram–Schmidt (`λ = 0.85`), while multi-hop chains compose across steps via the Host's Attention KV-cache.
 
+---
+
 ## Installation
+
 ```bash
 git clone https://github.com/jrvrc/open-neural-bus.git
 cd open-neural-bus
@@ -33,18 +80,54 @@ pip install -e ".[dev]"
 ```
 
 On Kaggle (to keep preinstalled `torch`/`transformers` untouched):
+
 ```bash
 pip install -q --no-deps -e .
 ```
 
+---
+
 ## Quick Start
 
-### 1. Verify Protocol Math (CPU, < 2s)
+### 1. Verify Protocol Math (CPU, `< 2s`)
 ```bash
 pytest -v
 ```
 
-### 2. Calibrate & Align Host Backbones (CLI)
+### 2. Minimal Python API (Train, Save, Mount & Infer)
+```python
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from onb import (
+    ONBRuntime, calibrate_host, train_cartridge,
+    save_nmod, load_nmod, auto_calibrate_threshold,
+)
+
+device = "cuda:0" if torch.cuda.is_available() else "cpu"
+tok = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
+model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", torch_dtype=torch.float32).to(device)
+for p in model.parameters():
+    p.requires_grad = False
+
+# 1. Calibrate the Attention Motherboard
+profile = calibrate_host(model, tok, device, model_name="Qwen/Qwen2.5-0.5B")
+runtime = ONBRuntime(model, tok, profile, device=device, eps=0.25)
+
+# 2. Train a portable .nmod cartridge inside canonical 256d S_bus
+facts = [("The homeland of Vaelor is", " France")]
+cart = train_cartridge(runtime, "org.onb.homeland", facts, rank=64, steps=250, lr=3e-3)
+save_nmod(cart, "./homeland.nmod")
+
+# 3. Load, mount, and run open-set lazy inference
+runtime.mount(load_nmod("./homeland.nmod", device=device))
+auto_calibrate_threshold(runtime)
+runtime.mode = "eval"
+
+pred, _ = runtime.predict_next_token("The homeland of Vaelor is")
+print(pred)  # -> " France"
+```
+
+### 3. Calibrate & Align Host Backbones (CLI)
 ```bash
 # Calibrate Host A and generate canonical anchor coordinates
 onb calibrate --model Qwen/Qwen2.5-0.5B --out ./profiles/qwen05b
@@ -53,12 +136,12 @@ onb calibrate --model Qwen/Qwen2.5-0.5B --out ./profiles/qwen05b
 onb calibrate --model Qwen/Qwen2.5-1.5B --ref ./profiles/qwen05b --out ./profiles/qwen15b
 ```
 
-### 3. Run End-to-End 2-Hop & Cross-Host Demo
+### 4. Run End-to-End 2-Hop & Cross-Host Demo
 ```bash
 python scripts/kaggle_cross_host_demo.py
 ```
 
-### 4. Re-seat a Cartridge on a New Host (`onb adapt`)
+### 5. Re-Seat a Cartridge on a New Host (`onb adapt`)
 Freeze `keys.safetensors` and `down.weight`, then adapt only `up.weight` against the target host:
 
 ```bash
@@ -66,9 +149,22 @@ Freeze `keys.safetensors` and `down.weight`, then adapt only `up.weight` against
 onb adapt --cartridge ./homeland.nmod --host ./profiles/qwen15b \
   --model Qwen/Qwen2.5-1.5B --data facts.jsonl --steps 30 --lr 5e-3
 ```
-`--model` overrides the host profile's `model_name` when it is not a HuggingFace ID/path.
+
+`--model` overrides the host profile's `model_name` when it is not a HuggingFace ID or local path.
+
+---
+
+## Current Scope & Limitations
+
+* **Target Type:** `train_cartridge` and `adapt_cartridge` currently train single-token targets (factual/entity memory recall); multi-token skill cartridges are planned for `v0.3`.
+* **Tested Backbones:** Certified on `Qwen2.5-0.5B` and `Qwen2.5-1.5B` (same model family/tokenizer; `model.model.layers` layout). Architecture-agnostic layer resolution and cross-family transfer (`Qwen` <-> `Llama`/`Gemma`) are on `ROADMAP.md`.
+* **Adaptation Data:** `onb adapt` currently uses labeled `(prompt, target)` pairs (`facts.jsonl`) while keeping `keys.safetensors` and `down.weight` frozen; data-free / anchor-only re-seating is planned for `v0.3`.
+* **Multi-Hop Composition:** Cross-cartridge 2-hop chains currently checkpoint via the Host's KV-cache across generation steps; single-pass 2-hop routing (`Two-Stage Bus Cascade`) is the next open milestone in `ROADMAP.md`.
+
+---
 
 ## Portable Cartridge Format (`.nmod`)
+
 ```text
 my_expert.nmod/
 ├── manifest.json         # Spec version, k_bus, rank, n_slots, anchor metadata
@@ -76,11 +172,14 @@ my_expert.nmod/
 └── weights.safetensors   # Host-agnostic slot MLP weights (256 -> rank -> 256)
 ```
 
+---
+
 ## Repository Layout
+
 ```text
 open-neural-bus/
 ├── README.md
-├── ROADMAP.md                       # v0.2.0 and v0.3+ milestones
+├── ROADMAP.md                       # v0.2.x, v0.3, and v0.4+ milestones
 ├── SPEC.md                          # Formal ONB-0.1.0 specification
 ├── pyproject.toml                   # Package config & `onb` CLI entrypoint
 ├── onb/
@@ -101,5 +200,8 @@ open-neural-bus/
     └── test_onb_adapt.py            # `onb adapt` freeze (keys/down) invariants
 ```
 
+---
+
 ## License
-Licensed under the **Apache License, Version 2.0** (see `LICENSE`). Individual `.nmod` cartridges may specify their own license inside `manifest.json`.
+
+Licensed under the Apache License, Version 2.0 (see `LICENSE`). Individual `.nmod` cartridges may specify their own license inside `manifest.json`.
