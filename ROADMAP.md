@@ -2,7 +2,7 @@
 
 `v0.1.0` establishes **100.0% native multi-hop composition** (`0.00` base PPL drift) and **zero-shot cross-host subspace alignment (`0.853` cosine) + key-routing transfer (`0.5B -> 1.5B`)**, lifting target tokens into the Top 7–45 out of 152K vocabulary tokens without retraining.
 
-`v0.2.x` closes the remaining execution, memory, and onboarding gaps across hosts, while `v0.3+` cements ONB's structural advantages over LoRA: **data-free motherboard swapping, multi-token skill cartridges, and cross-family portability**.
+`v0.2.x` closes the remaining execution, precision, and onboarding gaps across hosts, while `v0.3+` unlocks ONB's real-world production wedges: **zero-context edge memory**, **data-free backbone upgrades (`0.5B/1.5B -> 70B+`)**, and **massive multi-tenant cartridge serving (`N = 1,000+`)**.
 
 ---
 
@@ -29,30 +29,36 @@
 
 ---
 
-## `v0.2.x` Runtime Hardening & Developer Experience
+## `v0.2.x` Runtime Hardening, Precision & Developer Experience
 
 - **Prefix-Augmented Key Registration (`onb/trainer.py`):** Update `register_cartridge_keys()` to capture `PREFIX_POOL`-augmented keys rather than bare prompts alone, improving `Slot 0` recall on long multi-hop contexts (targeting the cross-host `2-Hop KV` gap of `25.0% -> 80%+`).
-- **Memory-Safe SVD Calibration (`onb/subspaces.py`):** Switch `torch.linalg.svd(..., full_matrices=False)` in `calibrate_host()` to avoid $O(N_{\text{tokens}}^2)$ memory spikes when calibrating `7B+` backbones or larger anchor sets.
+- **Mixed-Precision Host Support (`bf16`/`fp16`):** Remove the `torch.float32` host requirement in `onb/cli.py` and handle dtype casting in `encode_bus()`/`decode_bus()` (`onb/host.py`), keeping bus projections numerically stable in `fp32` while enabling `7B–70B+` backbones in `bf16`.
+- **Memory-Safe SVD Calibration (`onb/subspaces.py`):** Switch `torch.linalg.svd(..., full_matrices=False)` in `calibrate_host()` to prevent $O(N_{\text{tokens}}^2)$ memory spikes when calibrating large backbones (`d >= 4096`) or larger anchor sets.
 - **Architecture-Agnostic Layer Resolver:** Replace hardcoded `model.model.layers` lookups in `onb/host.py`, `onb/subspaces.py`, and `onb/trainer.py` with a unified `_get_layers(model)` helper supporting GPT-2 (`transformer.h`), Phi, Gemma, and Falcon hierarchies.
 - **Evaluation Parity & Versioning (`onb/eval.py`, `onb/__init__.py`):** Report both entropy-gated (`entropy_thresh=0.25`) and ungated scores consistently across `Solo` and `2-Hop KV` evals; bump package `__version__` to `0.2.0` while keeping `onb_spec: "0.1.0"` in `.nmod` manifests.
-- **`onb train` CLI & Minimal Python API:** Expose `train_cartridge()` via `onb train` in `onb/cli.py` and document a 10-line Python inference + cartridge creation quickstart in `README.md`.
+- **`onb train` CLI:** Expose `train_cartridge()` via `onb train` in `onb/cli.py` alongside `calibrate` and `adapt`.
 
 ---
 
 ## `v0.3`: Core Differentiators Beyond LoRA
 
-- **Data-Free / Anchor-Only `onb adapt` (Zero-Dataset Motherboard Swaps):** Re-seat `up.weight` on a new Host Backbone using only public `ANCHOR_PROBES`, unembedding alignment, or Host A $\to$ Host B logit distillation—eliminating the need to retain the cartridge's original private `facts.jsonl` when upgrading base models.
-- **Multi-Token & Skill Cartridge Training (`onb/trainer.py`):** Lift the single-token target restriction in `_build_training_variants()` to support sequence-level cross-entropy for multi-token completions, reasoning patterns, structured formatting, and tool-use skills.
+These milestones close the gap between research prototype and production use cases across both edge SLMs (`0.5B–3B`) and large hosted backbones (`7B–70B+`):
+
+- **Data-Free / Anchor-Only `onb adapt` (Zero-Dataset Motherboard Swaps):** Re-seat `up.weight` on a new Host Backbone using only public `ANCHOR_PROBES`, unembedding alignment, or Host A -> Host B logit distillation—eliminating the need to retain the cartridge's original private `facts.jsonl` when upgrading base models.
+- **Multi-Token & Skill Cartridge Training (`onb/trainer.py`):** Lift the single-token target restriction in `_build_training_variants()` to support sequence-level cross-entropy for multi-token completions, reasoning patterns, structured JSON/tool schemas, and domain workflows.
 - **Paraphrase-Robust Key Routing:** Multi-template / clustered prototype keys in `keys.safetensors` plus per-cartridge calibrated similarity thresholds in `manifest.json`.
 - **Cross-Family & Cross-Tokenizer Portability Benchmark:** Certify Procrustes `S_bus` alignment and `onb adapt` across distinct model families and tokenizers (e.g., `Qwen2.5` <-> `Llama-3.2` / `Gemma-2`) using final-token `ANCHOR_PROBES`.
 
 ---
 
-## `v0.4+`: Real-World Benchmarks & Scale Certification
+## `v0.4+`: Large-Backbone Scaling & Real-World Benchmarks
 
-- **Standard Knowledge & Multi-Hop Benchmarks:** Evaluate native and cross-host `.nmod` cartridges on established public benchmarks (**MQuAKE**, **CounterFact**) beyond synthetic entity/vault-code pairs.
-- **Active Co-Firing & LoRA/Multi-LoRA Head-to-Head Suite:** Benchmark latency, base PPL drift, and recall when $K = 4, 8, 16+$ cartridges **co-fire simultaneously** on overlapping tokens, alongside direct comparisons against merged/unmerged LoRA and RAG baselines.
-- **Scale & Fluency Stress Suite:** Certify `N >= 10` (and `N = 32`) mounted cartridges against a held-out WikiText-2 perplexity slice and general reasoning benchmarks.
+- **Asymmetric Scaling ("Write Small, Read Big" `1.5B -> 32B/70B+`):**
+  - Train `.nmod` cartridges cheaply on a single-GPU `1.5B–3B` host, then transfer and re-seat onto `32B–70B+` backbones (leveraging the `[0.58, 0.86]` depth band so autograd skips the bottom 58% of frozen host layers).
+  - Benchmark whether `K_kernel = 48` and `K_bus = 256` remain kernel-safe and expressive at `d_model = 5120–8192` or require an optional `ONB-0.2` wide-bus profile (`K_bus = 512`).
+- **Massive Multi-Tenant Cartridge Serving (`N = 1,000+`):** Benchmark holding `1,000+` `256d` key banks resident in `<100 MB` VRAM with on-demand CPU/NVMe streaming of triggered `.nmod` payloads for multi-tenant `7B–70B+` serving.
+- **Cartridge Capacity & Active Co-Firing Stress Suite:** Measure storage density (`500–2,000+` facts per `rank=64` cartridge) and accuracy/latency when `K = 4–16` cartridges co-fire simultaneously on overlapping tokens.
+- **Standard Knowledge, Multi-Hop & LoRA Head-to-Head Suite:** Certify native and cross-host cartridges on established benchmarks (**MQuAKE**, **CounterFact**, WikiText-2 perplexity slice) alongside direct comparisons against merged/unmerged LoRA and RAG baselines.
 
 ---
 
@@ -63,8 +69,8 @@
   - Host pre-calibrated Host Profiles (`Qwen2.5-0.5B`, `Qwen2.5-1.5B`) and sample `.nmod` cartridges (`org.onb.homeland`, `org.onb.vaultcode`) on **Hugging Face Hub** / GitHub Releases.
   - Add 1-click **Open in Kaggle** and **Open in Colab** notebook badges for `scripts/kaggle_cross_host_demo.py`.
 - **Documentation & Visual Storytelling:**
-  - Add a Mermaid architecture diagram, a 45-second terminal demo GIF (bare failure -> `.nmod` mount -> 2-hop pass + `5.68%` lazy overhead), a concrete 2-hop prompt/output snippet, and a LoRA/PEFT/RAG comparison table to `README.md`.
-  - Add a custom GitHub Social Preview banner and `good first issue` / `help wanted` GitHub Issues tied to `v0.2.x` and `v0.3` milestones.
+  - Add a 45-second terminal demo GIF (bare failure -> `.nmod` mount -> 2-hop pass + `5.68%` lazy overhead) and a GitHub Social Preview banner.
+  - Create `good first issue` / `help wanted` GitHub Issues tied to `v0.2.x` and `v0.3` milestones.
 - **Technical Write-Up & Launch:**
-  - Publish an engineering deep-dive / technical report covering the 3-band subspace lock, Slot `0` open-set routing vs. mid-pass shutoff cascades, and cross-width Procrustes alignment.
+  - Publish an architectural deep-dive / technical report covering the 3-band subspace lock, Slot `0` open-set routing vs. mid-pass shutoff cascades, and cross-width Procrustes alignment.
   - Share reproducible demos and results with `r/LocalLLaMA`, `Show HN`, Hugging Face Papers, `r/MachineLearning`, and relevant open-source AI Discords/newsletters.
