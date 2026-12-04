@@ -37,7 +37,10 @@
   - **Key finding:** Weights-only transfer stays `0%` even at `0.95` canon alignment; canon aligns subspace anchors but not synthetic fact-prompt keys or host token geometry. Key recalibration fixes routing; `onb adapt` fixes token emission.
   - **Implemented:** `auto_calibrate_threshold(..., per_cartridge=True)` (floors stored in `manifest.json`), runtime `sim_thresholds`, and optional `debias_keys=True` (template-centering; neutral/negative on SmolLM2, `2-Hop KV` fell to `16.7%`, so raw recalibrated keys win).
   - **Follow-up (open):** make key calibration non-transductive (held-out/neutral template probes) and test data-free `onb adapt` (v0.3) so target-host labels are not required.
-- **Architecture-Agnostic Layer Resolver:** Replace hardcoded `model.model.layers` lookups in `onb/host.py`, `onb/subspaces.py`, and `onb/trainer.py` with a unified `_get_layers(model)` helper supporting GPT-2 (`transformer.h`), Phi, Gemma, and Falcon hierarchies.
+- **Architecture-Agnostic Layer Resolver:** **COMPLETED** (`2026-12-04`, branch `exp/layer-resolver`)
+  - Added `onb/arch.py` with `get_hidden_layers()`, `get_num_layers()`, and `get_hidden_size()`. All hardcoded `model.model.layers` / `hidden_size` / `num_hidden_layers` lookups in `onb/host.py`, `onb/subspaces.py`, and `onb/trainer.py` now go through it.
+  - Resolves `model.layers` (Llama/Qwen/Mistral/SmolLM2/OLMo-2/Phi-3/Gemma), `transformer.h` (GPT-2/GPT-J/Falcon/Bloom/Phi-2), `gpt_neox.layers` (GPT-NeoX/Pythia), `model.decoder.layers` (OPT), and `transformer.blocks` (MPT). Config fallbacks: `num_hidden_layers`/`n_layer`/`num_layers`/`n_layers` and `hidden_size`/`n_embd`/`d_model`.
+  - CPU tests cover every hierarchy, config fallbacks, unsupported models, and runtime hook attachment on a GPT-2 layout (`tests/test_layer_resolver.py`). Full suite: `31 passed`.
 - **`onb train` CLI & Eval Parity (`onb/cli.py`, `onb/eval.py`):** Expose `train_cartridge()` via `onb train`; report both entropy-gated (`entropy_thresh=0.25`) and ungated scores consistently across `Solo` and `2-Hop KV` evals.
 
 ---

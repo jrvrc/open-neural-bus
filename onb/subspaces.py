@@ -11,6 +11,7 @@ import torch
 from safetensors.torch import load_file, save_file
 
 from .anchors import ANCHOR_PROBES, CALIBRATION_TEXTS
+from .arch import get_hidden_layers, get_hidden_size, get_num_layers
 
 
 def resolve_slot_layers(
@@ -88,8 +89,9 @@ def calibrate_host(
 ) -> HostProfile:
     """Calibrates SVD subspaces and aligns the host to canonical anchor coordinates."""
     model.eval()
-    d_model = model.config.hidden_size
-    num_layers = model.config.num_hidden_layers
+    d_model = get_hidden_size(model)
+    num_layers = get_num_layers(model)
+    layers = get_hidden_layers(model)
     slot_layers = resolve_slot_layers(num_layers, depth_band=depth_band, n_slots=n_slots)
     probe_list = list(probes) if probes is not None else list(ANCHOR_PROBES)
 
@@ -104,7 +106,7 @@ def calibrate_host(
         return fn
 
     for l in slot_layers:
-        hooks.append(model.model.layers[l].register_forward_hook(make_cal_hook(l)))
+        hooks.append(layers[l].register_forward_hook(make_cal_hook(l)))
 
     for txt in CALIBRATION_TEXTS:
         enc = tokenizer(txt, return_tensors="pt").to(device)
@@ -124,7 +126,7 @@ def calibrate_host(
         return fn
 
     for l in slot_layers:
-        hooks.append(model.model.layers[l].register_forward_hook(make_anc_hook(l)))
+        hooks.append(layers[l].register_forward_hook(make_anc_hook(l)))
 
     saved_pad_side = tokenizer.padding_side
     tokenizer.padding_side = "left"
