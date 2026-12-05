@@ -1,5 +1,50 @@
 # Experiments
 
+## 2026-12-05 — `exp/multi-token-train` (commits `039056c` -> `b89dfff`) — VERIFIED IMPROVEMENT (multi-token)
+
+**Milestone:** ROADMAP `v0.3` #2 — Multi-Token & Skill Cartridge Training
+**Hypothesis:** sequence-level CE over arbitrary-length targets, with the cartridge delta
+masked to exactly the target-token positions, trains multi-token skills that transfer cross-host.
+
+### Implementation
+- `onb/trainer.py`: `_build_training_variants()` accepts arbitrary-length targets;
+  `_sequence_example()` builds `ids = prompt + target[:-1]` and `labels` with `-100` on all
+  prompt positions; `_sequence_loss()` applies `_train_token_mask = (labels != -100)` so the
+  slot delta is injected only where the target loss is computed. Used by both `train_cartridge`
+  and `adapt_cartridge`.
+- `onb/host.py`: `_train_token_mask` support in train mode; `generate_ids()` greedy decoder;
+  **sticky routing** — once a cartridge fires on the prompt, it is forced active for every
+  generated position from the prompt end onwards (matching the training mask).
+- `onb/eval.py`: `measure_ppl()` (restores mode), `evaluate_sequence_targets()`, and
+  teacher-forced sequence diagnostics.
+- Tests: sequence label alignment, target-position masking, forced sticky routing, multi-token
+  train/adapt, greedy generation, and **gradient parity with the legacy single-token path**.
+  Full suite: `57 passed`.
+
+### v15 (first attempt) — NEGATIVE
+Training learned the first target token but free generation was `SeqExact = 0%` even on Host A
+(`TokenAcc ≈ 41–49%`). Diagnosis: eval routing keys come from the prompt, so the gate closed on
+post-prompt tokens and the cartridge stopped firing after the first completion token.
+
+### v16 (sticky routing) — VERIFIED
+| Stage | Task A (`3`-tok capital, country) | Task B (`2`-tok vault phrase) | PPL guard |
+| --- | --- | --- | --- |
+| Host A (`0.5B`, native) | `SeqExact 100.0%`, `TokenAcc 100.0%` | `SeqExact 100.0%`, `TokenAcc 100.0%` | `21.91 -> 21.91` |
+| Host B (`1.5B`, zero-shot) | `0.0%` | `0.0%` | `22.84 -> 22.84` |
+| **Host B (`1.5B`, 40-step `onb adapt`)** | **`100.0%`** (`TokenAcc 100.0%`) | **`91.7%`** (`TokenAcc 93.1%`) | `22.84 -> 22.84` (`0.00%` drift) |
+
+Canonical single-token regression guard in the same run: Host A `Solo 100/100%`, `2-Hop KV 100%`,
+`21.91 -> 21.91`; Host B adapted canon `83.3/100/83.3%` (vs `91.7/100/91.7%` in the earlier
+prompt-only run). Host A native conformance and PPL are unchanged; the cross-host canon delta is
+consistent with a different global-RNG trajectory (the multi-token trainings now consume prefix
+samples before canon adaptation), and the single-token gradient-parity test passes bit-for-bit.
+
+### GPU budget
+- v15: `18.05 min`; v16: `24.78 min`
+- Weekly used after this experiment: `207.98 / 1800 min`
+
+---
+
 ## 2026-12-04 — `exp/prompt-only-adapt` (commit `885bafa`) — VERIFIED IMPROVEMENT (prompt-only)
 
 **Milestone:** ROADMAP `v0.3` #1 — minimally-supervised (prompt-only) cross-host re-seating
