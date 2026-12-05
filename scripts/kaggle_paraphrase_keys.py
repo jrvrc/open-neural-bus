@@ -15,7 +15,7 @@ import tempfile
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from onb import ONBRuntime, calibrate_host, load_nmod, save_nmod, train_cartridge
+from onb import ONBRuntime, adapt_cartridge, calibrate_host, load_nmod, save_nmod, train_cartridge
 from onb.protocol import cluster_key_bank
 from onb.trainer import auto_calibrate_threshold, register_cartridge_keys
 from onb.anchors import CALIBRATION_TEXTS
@@ -102,7 +102,11 @@ def set_variant(runtime, banks, calibrate=True, **calib_kwargs):
         }
 
 
-def report(host, name, keys, cases, originals, neutral):
+NEUTRAL_CALIB = CALIBRATION_TEXTS[:12]
+NEUTRAL_EVAL = CALIBRATION_TEXTS[12:]
+
+
+def report(host, name, keys, cases, originals, neutral=NEUTRAL_EVAL):
     r, t1, a, fpr = routing_metrics(host, cases, neutral)
     orig, _, _, _ = routing_metrics(host, originals, neutral)
     print(f"[{host_name(host)}] {name:9s} keys={keys:3d} | Heldout Route={r*100:.1f}% | "
@@ -134,7 +138,7 @@ def main():
 
     base = {mid: cart.keys[0].detach().clone() for mid, cart in rt_a.cartridges.items()}
     set_variant(rt_a, base)
-    report(rt_a, "base", base["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
+    report(rt_a, "base", base["org.onb.homeland"].shape[0], eval_cases, originals)
 
     original_prompts_a = [p for p, _ in facts_a]
     original_prompts_b = [p for p, _ in facts_b]
@@ -144,7 +148,7 @@ def main():
     register_cartridge_keys(rt_a, cart_b, prompts=original_prompts_b + reg_b)
     multi = {mid: cart.keys[0].detach().clone() for mid, cart in rt_a.cartridges.items()}
     set_variant(rt_a, multi)
-    report(rt_a, "multi", multi["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
+    report(rt_a, "multi", multi["org.onb.homeland"].shape[0], eval_cases, originals)
 
     variants = {"base": base, "multi": multi}
     for n_proto in (16, 32):
@@ -154,7 +158,7 @@ def main():
         }
         variants[f"proto{n_proto}"] = proto
         set_variant(rt_a, proto)
-        report(rt_a, f"proto{n_proto}", proto["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
+        report(rt_a, f"proto{n_proto}", proto["org.onb.homeland"].shape[0], eval_cases, originals)
 
     for name, banks in variants.items():
         set_variant(rt_a, banks)
@@ -180,11 +184,18 @@ def main():
         for mid in banks:
             rt_b.mount(load_nmod(os.path.join(tmp, f"{name}__{mid}.nmod"), device=device))
         set_variant(rt_b, banks, calibrate=False)
-        report(rt_b, f"{name}+port", banks["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
+        report(rt_b, f"{name}+port", banks["org.onb.homeland"].shape[0], eval_cases, originals)
         set_variant(rt_b, banks)
-        report(rt_b, name, banks["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
+        report(rt_b, name, banks["org.onb.homeland"].shape[0], eval_cases, originals)
         set_variant(rt_b, banks, floor=0.40, margin=0.10)
-        report(rt_b, f"{name}+loose", banks["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
+        report(rt_b, f"{name}+loose", banks["org.onb.homeland"].shape[0], eval_cases, originals)
+        if name in {"base", "multi", "proto16"}:
+            adapt_cartridge(rt_b, rt_b.cartridges["org.onb.homeland"], facts_a, steps=30, lr=5e-3, verbose=False)
+            adapt_cartridge(rt_b, rt_b.cartridges["org.onb.vaultcode"], facts_b, steps=30, lr=5e-3, verbose=False)
+            set_variant(rt_b, banks)
+            report(rt_b, f"{name}+adapt", banks["org.onb.homeland"].shape[0], eval_cases, originals)
+            set_variant(rt_b, banks, floor=0.40, margin=0.10)
+            report(rt_b, f"{name}+adaptL", banks["org.onb.homeland"].shape[0], eval_cases, originals)
         for mid in list(banks):
             rt_b.unmount(mid)
 
