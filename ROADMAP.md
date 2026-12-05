@@ -63,7 +63,12 @@ These milestones close the gap between research prototype and production use cas
   - Multi-token generation uses sticky routing: once a cartridge fires on the prompt, it stays active for every generated position (matching the training mask).
   - Results (`Qwen2.5-0.5B -> 1.5B`): Host A `SeqExact = 100% / 100%`; Host B zero-shot `0% / 0%`; Host B after `40`-step `onb adapt` **`100.0% / 91.7%`** (`TokenAcc 100% / 93.1%`) with `0.00` PPL drift. Host A canonical single-token conformance holds at `100/100/100`, `21.91`.
   - Legacy single-token gradient parity is unit-tested against the old last-position CE path. See `EXPERIMENTS.md`.
-- **Paraphrase-Robust Key Routing:** Multi-template / clustered prototype keys in `keys.safetensors` plus per-cartridge calibrated similarity thresholds in `manifest.json`.
+- **Paraphrase-Robust Key Routing:** *COMPLETE (`2026-12-05`, `exp/paraphrase-keys`, `f19aba9`).*
+  - `register_cartridge_keys(prompts=..., n_prototypes=...)` registers paraphrase templates without labels; `cluster_key_bank()` stores spherical k-means prototypes; fixed-prefix behavior is unchanged. CLI: `onb train --key-prompts-file ... --key-prototypes N`.
+  - Per-cartridge `sim_threshold` is written to and loaded from `manifest.json`.
+  - Host A held-out paraphrases: routing `75% -> 100%`, answer `70.8% -> 91.7%`, `0%` held-out FP; **16 prototypes match the 216-key bank** (`13.5x` smaller).
+  - Cross-host zero-shot: paraphrase Top-1 `79.2% -> 100%`; manifest thresholds do **not** transfer, so per-host recalibration is required (`66.7-75%` absolute gate recall). See `EXPERIMENTS.md`.
+  - **Follow-up:** relative/adaptive gate calibration to lift cross-host paraphrase recall from `75%` to `100%` without held-out false positives.
 - **Full Cross-Family & Cross-Tokenizer Certification:** Build on initial `Qwen2.5-0.5B -> SmolLM2-1.7B` results to certify `100%` solo & multi-hop transfer across unseen families/tokenizers (`Qwen2.5` <-> `Llama-3.2` / `Gemma-2` / `SmolLM2` / `OLMo-2`).
 
 ---

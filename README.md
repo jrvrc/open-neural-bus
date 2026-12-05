@@ -63,6 +63,7 @@ Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggl
 | **Host B (`Qwen2.5-1.5B`, prompt-only `onb adapt`)** | `22.84` | `22.84` | **`91.7%`** | **`100.0%`** | **`91.7%`** | **prompts only, no target labels**: Host A pseudo-labels + frozen `keys`/`down`; synthetic-only prompts are insufficient (`Solo B = 41.7%`) |
 | **Host C (`SmolLM2-1.7B`, canon + target-key recalibration + `onb adapt`)** | `34.51` | `34.51` | **`100.0%`** | **`100.0%`** | **`100.0%`** | `0.954` slot-0 canon cos; prompt-only key recalibration (`homeland=0.609`, `vaultcode=0.538`); `30`-step `up.weight` re-seat; weights-only transfer stays `0%` |
 
+* **Paraphrase-Robust Routing (`v0.3`, `exp/paraphrase-keys`):** registering keys from disjoint paraphrase templates (no labels) lifts Host A held-out paraphrase routing `75% -> 100%` and answer recall `70.8% -> 91.7%` at `0%` held-out false positives; **16 spherical prototypes match a 216-key bank** (`13.5x` smaller). Cross-host zero-shot Top-1 routing rises `79.2% -> 100%`; per-cartridge thresholds are stored in `manifest.json` but must be recalibrated per host (`66.7-75%` absolute gate recall).
 * **Multi-Token Skills (`v0.3`, `exp/multi-token-train`):** arbitrary-length targets train with sequence-level CE (3-token `" Paris, France"`, 2-token `" Red Alpha"`). Host A `SeqExact = 100% / 100%`; after `40`-step `onb adapt` on Host B, `100.0% / 91.7%` (`TokenAcc 100% / 93.1%`) with `0.00` PPL drift. Sticky routing keeps a triggered cartridge active across the generated completion; native single-token conformance on Host A stays `100/100/100` at `21.91`.
 * **Lazy Execution (`v0.2.0`):** With `N = 32` mounted cartridges (all gates closed, 320-token batch via `scripts/kaggle_lazy_bench.py`), total forward-pass latency drops **76.27%** (bus overhead above bare host: **`345.31%` eager -> `5.68%` lazy**) with **bit-identical logits (`max diff 0.00e+00`)**.
 * **Cross-Family (`v0.2.x`):** `Qwen2.5-0.5B -> SmolLM2-1.7B` weights-only transfer is `0%` even at `0.954` canon alignment; **target-host key recalibration + `onb adapt`** recovers `Solo A/B = 100%`, `2-Hop KV = 100%` with `0.00` PPL drift (`scripts/kaggle_cross_family_keys.py`). Template debiasing was neutral/negative on SmolLM2 (`2-Hop KV = 16.7%`); raw recalibrated keys + per-cartridge thresholds win.
@@ -166,6 +167,8 @@ Train a portable `.nmod` directly against a calibrated host profile:
 # `target` may be any token sequence, e.g. " Paris, France" or a JSON fragment.
 onb train --module-id org.onb.homeland --host ./profiles/qwen05b \
   --data facts.jsonl --out ./homeland.nmod --rank 64 --steps 250 --lr 3e-3
+# Optional: paraphrase prompts (no labels) + compact prototype key bank
+# onb train ... --key-prompts-file paraphrases.txt --key-prototypes 16
 ```
 
 ### 6. Re-Seat a Cartridge on a New Host (`onb adapt`)
@@ -194,6 +197,7 @@ prompt-free re-seating remains a `v0.3` open item.
 * **Target Type:** `train_cartridge` and `adapt_cartridge` support arbitrary-length targets (sequence-level CE), covering multi-token facts, phrases, and skill outputs; prompt positions are masked out and the cartridge delta is applied only at target positions. Multi-token *generation* keeps a triggered cartridge active through the completion (sticky routing).
 * **Tested Backbones:** Certified on `Qwen2.5-0.5B`, `Qwen2.5-1.5B`, and (via canon + target-key recalibration + `onb adapt`) `SmolLM2-1.7B`. Layer resolution is architecture-agnostic (`onb/arch.py`) across Llama/Qwen/Mistral/SmolLM2/OLMo-2/Gemma (`model.layers`), GPT-2/GPT-J/Falcon/Bloom/Phi-2 (`transformer.h`), GPT-NeoX/Pythia, OPT, and MPT; broader behavioural certification of those families is still on `ROADMAP.md`.
 * **Adaptation Data:** `onb adapt` supports labeled `(prompt, target)` pairs (`facts.jsonl`) and a **prompt-only** mode (`--prompt-only`, no targets; Host A pseudo-labels), always keeping `keys.safetensors` and `down.weight` frozen. Prompt-only matches labeled adaptation when the cartridge's prompts are retained; fully prompt-free / anchor-only re-seating is still open on `ROADMAP.md`.
+* **Routing Keys:** keys live in canonical `S_bus`; `keys.safetensors` may hold raw multi-template keys or spherical prototypes (`--key-prototypes`), and each cartridge stores a per-host-calibrated `sim_threshold` in `manifest.json`.
 * **Multi-Hop Composition:** Cross-cartridge 2-hop chains currently checkpoint via the Host's KV-cache across generation steps; single-pass 2-hop routing (`Two-Stage Bus Cascade`) is the next open milestone in `ROADMAP.md`.
 
 ---
