@@ -106,15 +106,17 @@ Before pushing to Kaggle, read `.kaggle_budget.json` (create it if missing):
    ONB_NTFY_TOPIC=<topic> setsid scripts/kaggle_watch.sh &   # or ONB_NOTIFY_WEBHOOK=<slack/discord url>
    ```
    It writes transitions to `/tmp/onb_kernel_watch.log` and the latest state to `/tmp/onb_kernel_status.txt`.
-   For notifications that survive closing this machine, use the GitHub Actions watcher instead:
+   For notifications that survive closing this machine, use the **GitHub Actions watcher** instead (preferred for long/queued runs):
    ```bash
-   # one-time: add repo secrets KAGGLE_USERNAME, KAGGLE_KEY, ONB_NTFY_TOPIC (or ONB_NOTIFY_WEBHOOK)
-   # then request a watch after launching Kaggle:
+   # Repo secrets KAGGLE_USERNAME, KAGGLE_KEY, and ONB_NTFY_TOPIC (or ONB_NOTIFY_WEBHOOK)
+   # are already configured. Rotate them via the GitHub UI or `gh secret set` if needed;
+   # never commit credentials.
+   # Request a watch after launching Kaggle (the push itself triggers the workflow):
    jq '.enabled=true | .kernel="<user>/onb-auto-runner" | .hosts="<hosts>" | .requested_at=(now|todate)' \
       .onb/watch_request.json > /tmp/w && mv /tmp/w .onb/watch_request.json
    git add .onb/watch_request.json && git commit -m "ci: watch kaggle run" && git push
    ```
-   The `watch-kaggle-kernel` workflow (`.github/workflows/`) polls on GitHub's free runners, notifies via ntfy/webhook, and commits `.onb/kaggle_run.log` + `.onb/kaggle_summary.txt` back to the branch so the next agent can `git pull` the results.
+   `.github/workflows/watch-kaggle-kernel.yml` runs on GitHub's free runners (public repo), polls every `45s` (up to `180m`), notifies on `RUNNING`/`COMPLETE`/`ERROR`, then pulls `run.log`, writes `.onb/kaggle_run.log` + `.onb/kaggle_summary.txt` + `.onb/kaggle_status.md`, sets `.enabled=false`, and commits the result back. The next agent should `git pull` to read the run; monitor the workflow via the Actions API/UI if needed. Because secrets exist and the repo is public, keep the workflow's `contents: write` permission scoped and do not add fork-triggered jobs.
 5. Once status is `complete` (or `error`), pull outputs immediately and update `.kaggle_budget.json` with elapsed minutes:
    ```bash
    rm -rf ./kaggle_out
