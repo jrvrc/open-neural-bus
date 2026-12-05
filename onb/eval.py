@@ -22,6 +22,60 @@ def _accuracy(predict, dataset: List[Tuple[str, str]], entropy_thresh=None) -> f
     return ok / len(dataset)
 
 
+@torch.no_grad()
+def measure_ppl(runtime: ONBRuntime, mode: str = "eval") -> float:
+    """Perplexity on PPL_EVAL_TEXTS with the runtime in ``mode`` (restores the prior mode)."""
+    saved_mode = runtime.mode
+    runtime.mode = mode
+    nlls = []
+    try:
+        for txt in PPL_EVAL_TEXTS:
+            enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
+            nlls.append(runtime.model(**enc, labels=enc.input_ids).loss.item())
+    finally:
+        runtime.mode = saved_mode
+    return math.exp(sum(nlls) / len(nlls))
+
+
+@torch.no_grad()
+def _sequence_accuracy(predict_ids, tokenize, dataset: List[Tuple[str, str]], entropy_thresh=None):
+    """Greedy sequence exact-match and token accuracy for multi-token targets."""
+    if not dataset:
+        return 0.0, 0.0
+    exact = token_ok = token_total = 0
+    for prompt, target in dataset:
+        t_ids = tokenize(target)
+        gen = predict_ids(prompt, len(t_ids), entropy_thresh)
+        exact += int(list(gen) == list(t_ids))
+        token_total += len(t_ids)
+        token_ok += sum(int(a == b) for a, b in zip(gen, t_ids))
+    return exact / len(dataset), (token_ok / token_total if token_total else 0.0)
+
+
+def evaluate_sequence_targets(
+    runtime: ONBRuntime,
+    dataset: List[Tuple[str, str]],
+    label: str,
+    entropy_thresh=None,
+) -> None:
+    """Reports multi-token sequence recall plus the native PPL drift guard."""
+    runtime.mode = "eval"
+    acc, tok_acc = _sequence_accuracy(
+        runtime.generate_ids,
+        lambda t: runtime.tokenizer.encode(t, add_special_tokens=False),
+        dataset,
+        entropy_thresh=entropy_thresh,
+    )
+    ppl_off = measure_ppl(runtime, "off")
+    ppl_on = measure_ppl(runtime, "eval")
+    runtime.mode = "eval"
+    drift = abs(ppl_on - ppl_off) / ppl_off * 100.0
+    print(
+        f"[{label}] SeqExact={acc*100:.1f}% | TokenAcc={tok_acc*100:.1f}% | "
+        f"BarePPL={ppl_off:.2f} -> MountedPPL={ppl_on:.2f} (drift={drift:.2f}%)"
+    )
+
+
 def _two_hop_accuracy(predict, hop_pairs: List[Tuple[str, str, str]], hop2_template: str, entropy_thresh=None) -> float:
     """Two-step composition through the host KV path, optionally entropy-gated."""
     if not hop_pairs:
@@ -45,16 +99,9 @@ def evaluate_conformance(
     show_diag: bool = False,
     entropy_thresh: float = 0.25,
 ) -> None:
-    def calc_ppl(mode_name: str) -> float:
-        runtime.mode = mode_name
-        nlls = []
-        for txt in PPL_EVAL_TEXTS:
-            enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
-            nlls.append(runtime.model(**enc, labels=enc.input_ids).loss.item())
-        return math.exp(sum(nlls) / len(nlls))
-
-    ppl_off = calc_ppl("off")
-    ppl_on = calc_ppl("eval")
+    ppl_off = measure_ppl(runtime, "off")
+    ppl_on = measure_ppl(runtime, "eval")
+    runtime.mode = "eval"
 
     predict = runtime.predict_next_token
     acc_a = _accuracy(predict, facts_a)

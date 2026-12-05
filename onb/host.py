@@ -64,6 +64,9 @@ class ONBRuntime:
         self._active_gates: Dict[str, torch.Tensor] = {}
         self._active_modes: Dict[str, str] = {}
         self._train_bus_states: Dict[int, torch.Tensor] = {}
+        # Optional [B, L, 1] mask selecting which positions receive the delta during training.
+        # `None` preserves the legacy single-token behaviour (last position only).
+        self._train_token_mask: Optional[torch.Tensor] = None
         self.last_gates: Dict[str, float] = {}
         self.last_sims: Dict[str, float] = {}
         self._attach_hooks()
@@ -136,8 +139,11 @@ class ONBRuntime:
             cart = self.cartridges[self.train_module_id]
             delta_bus = cart.slot_mlps[str(slot_idx)](h_bus)
             delta_safe = self.decode_bus(delta_bus, h, slot_idx)
-            mask = torch.zeros_like(h[..., :1])
-            mask[:, -1:, :] = 1.0
+            if self._train_token_mask is not None:
+                mask = self._train_token_mask.to(device=h.device, dtype=h.dtype)
+            else:
+                mask = torch.zeros_like(h[..., :1])
+                mask[:, -1:, :] = 1.0
             h_out = h + mask * delta_safe
             self._train_bus_states[slot_idx] = self.encode_bus(h_out[:, -1, :], slot_idx)
             return h_out
@@ -202,3 +208,29 @@ class ONBRuntime:
         else:
             pred_id = self.model(**enc).logits[:, -1, :].argmax(dim=-1).item()
         return self.tokenizer.decode([pred_id]), entropy
+
+    @torch.no_grad()
+    def generate_ids(
+        self,
+        prompt: str,
+        max_new_tokens: int = 8,
+        entropy_thresh: Optional[float] = None,
+    ) -> list[int]:
+        """Greedy continuation ids, applying the same per-step entropy gate as next-token prediction."""
+        ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+        saved_mode = self.mode
+        generated: list[int] = []
+        try:
+            for _ in range(max_new_tokens):
+                if entropy_thresh is not None:
+                    self.mode = "off"
+                    probs = torch.softmax(self.model(input_ids=ids).logits[:, -1, :].float(), dim=-1)
+                    entropy = float(-(probs * probs.clamp_min(1e-12).log()).sum().item())
+                    self.mode = saved_mode if entropy > entropy_thresh else "off"
+                next_id = int(self.model(input_ids=ids).logits[:, -1, :].argmax(dim=-1).item())
+                self.mode = saved_mode
+                generated.append(next_id)
+                ids = torch.cat([ids, torch.tensor([[next_id]], device=ids.device)], dim=1)
+        finally:
+            self.mode = saved_mode
+        return generated

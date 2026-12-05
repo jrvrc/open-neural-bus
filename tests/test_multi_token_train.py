@@ -1,0 +1,196 @@
+"""CPU tests for sequence-level (multi-token) cartridge training."""
+
+from types import SimpleNamespace
+
+import torch
+import torch.nn as nn
+
+from onb.cartridge import Cartridge
+from onb.host import ONBRuntime
+from onb.subspaces import HostProfile, SlotBasis
+from onb.trainer import (
+    _build_training_variants,
+    _sequence_example,
+    _sequence_loss,
+    adapt_cartridge,
+    train_cartridge,
+)
+
+
+class _IdentityLayer(nn.Module):
+    def forward(self, hidden_states, *args, **kwargs):
+        return hidden_states
+
+
+class _Inner(nn.Module):
+    def __init__(self, n_layers: int):
+        super().__init__()
+        self.layers = nn.ModuleList([_IdentityLayer() for _ in range(n_layers)])
+
+
+class _TinyCausalLM(nn.Module):
+    def __init__(self, vocab: int = 8, d_model: int = 8, n_layers: int = 2):
+        super().__init__()
+        self.tok_emb = nn.Embedding(vocab, d_model)
+        self.model = _Inner(n_layers)
+        self.lm_head = nn.Linear(d_model, vocab, bias=False)
+
+    def forward(self, input_ids=None, **kwargs):
+        h = self.tok_emb(input_ids)
+        for layer in self.model.layers:
+            h = layer(h)
+        return SimpleNamespace(logits=self.lm_head(h))
+
+
+class _CharTokenizer:
+    def __init__(self):
+        self.stoi = {c: i for i, c in enumerate("abcdefg ")}
+
+    def __call__(self, text, return_tensors="pt"):
+        ids = [self.stoi.get(c, 0) for c in text] or [0]
+        return SimpleNamespace(input_ids=torch.tensor([ids], dtype=torch.long))
+
+    def encode(self, text, add_special_tokens=False):
+        return [self.stoi.get(c, 0) for c in text]
+
+
+def _make_runtime(n_slots: int = 2, d_host: int = 8, k_bus: int = 4) -> ONBRuntime:
+    torch.manual_seed(0)
+    Q, _ = torch.linalg.qr(torch.randn(d_host, d_host))
+    slots = {
+        i: SlotBasis(
+            layer_idx=i,
+            Q_kernel=Q[:, :2],
+            Q_bus=Q[:, 2 : 2 + k_bus],
+            mu_bus=torch.zeros(k_bus),
+            R_align=torch.eye(k_bus),
+            sigma=1.0,
+        )
+        for i in range(n_slots)
+    }
+    profile = HostProfile(
+        model_name="stub",
+        d_model=d_host,
+        num_layers=n_slots,
+        k_kernel=2,
+        k_bus=k_bus,
+        slot_layers=list(range(n_slots)),
+        slots=slots,
+        reference_anchors={},
+        alignment_cos={},
+    )
+    return ONBRuntime(_TinyCausalLM(d_model=d_host, n_layers=n_slots), _CharTokenizer(), profile, device="cpu")
+
+
+def _make_cartridge(k_bus: int = 4, rank: int = 2, n_slots: int = 2) -> Cartridge:
+    cart = Cartridge.create("org.test.multi", k_bus=k_bus, rank=rank, n_slots=n_slots)
+    for module in cart.slot_mlps.values():
+        nn.init.normal_(module.up.weight, std=0.1)
+    return cart
+
+
+def test_build_training_variants_accepts_multi_token_targets():
+    runtime = _make_runtime()
+    variants = _build_training_variants(runtime, [("a b", "cd")])
+
+    assert len(variants) == 1
+    variant = variants[0]
+    assert variant.single_token is False
+    assert variant.target_ids.tolist() == [2, 3]
+    assert len(variant.prompt_variants) == 6
+    assert all(ids.shape[0] == 1 for ids in variant.prompt_variants)
+
+
+def test_sequence_example_aligns_labels_and_ignores_prompt_positions():
+    p_ids = torch.tensor([[1, 2, 3]])
+    target_ids = torch.tensor([4, 5])
+
+    ids, labels = _sequence_example(p_ids, target_ids)
+
+    assert ids.tolist() == [[1, 2, 3, 4]]
+    assert labels.tolist() == [-100, -100, 4, 5]
+    assert labels.shape == ids.shape[1:]
+
+
+def test_sequence_example_single_token_matches_legacy_last_position():
+    p_ids = torch.tensor([[1, 2, 3]])
+    ids, labels = _sequence_example(p_ids, torch.tensor([4]))
+
+    assert ids.tolist() == [[1, 2, 3]]
+    assert labels.tolist() == [-100, -100, 4]
+
+
+def test_train_mask_restricts_delta_to_selected_positions():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    runtime.mount(cart)
+    runtime.train_module_id = cart.module_id
+    ids = torch.tensor([[1, 2, 3]])
+
+    runtime.mode = "off"
+    off = runtime.model(input_ids=ids).logits.detach()
+    runtime.mode = "train"
+    runtime._train_token_mask = torch.tensor([[[0.0], [1.0], [0.0]]])
+    try:
+        on = runtime.model(input_ids=ids).logits.detach()
+    finally:
+        runtime._train_token_mask = None
+
+    assert torch.allclose(off[0, 0], on[0, 0])
+    assert not torch.allclose(off[0, 1], on[0, 1])
+    assert torch.allclose(off[0, 2], on[0, 2])
+
+
+def test_train_cartridge_multi_token_updates_up_and_registers_keys():
+    runtime = _make_runtime()
+    dataset = [("a b", "cd"), ("b a", "de")]
+    cart = train_cartridge(runtime, "org.test.multi", dataset, rank=2, steps=2, lr=1e-2, verbose=False)
+
+    assert runtime.mode == "off"
+    assert runtime.train_module_id is None
+    assert runtime._train_token_mask is None
+    assert 0 in cart.keys
+    assert any(m.up.weight.grad is not None for m in cart.slot_mlps.values())
+
+
+def test_adapt_cartridge_multi_token_freezes_down_and_keys():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    cart.keys[0] = torch.nn.functional.normalize(torch.randn(3, cart.k_bus), dim=-1)
+    down0 = {k: m.down.weight.detach().clone() for k, m in cart.slot_mlps.items()}
+    up0 = {k: m.up.weight.detach().clone() for k, m in cart.slot_mlps.items()}
+    keys0 = cart.keys[0].clone()
+
+    adapt_cartridge(runtime, cart, [("a b", "cd"), ("b a", "de")], steps=3, lr=1e-2, verbose=False)
+
+    for k, module in cart.slot_mlps.items():
+        assert torch.equal(module.down.weight, down0[k])
+        assert not torch.equal(module.up.weight, up0[k])
+    assert torch.equal(cart.keys[0], keys0)
+
+def test_sequence_loss_matches_legacy_single_token_last_position():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    runtime.mount(cart)
+    runtime.train_module_id = cart.module_id
+    runtime.mode = "train"
+    ids = torch.tensor([[1, 2, 3]])
+    labels = torch.tensor([-100, -100, 4])
+
+    runtime._train_token_mask = (labels != -100).view(1, -1, 1)
+    try:
+        logits = runtime.model(input_ids=ids).logits
+    finally:
+        runtime._train_token_mask = None
+    expected = torch.nn.functional.cross_entropy(logits[:, -1, :], torch.tensor([4]))
+
+    actual = _sequence_loss(runtime, ids, labels)
+    assert torch.allclose(actual, expected, atol=1e-6)
+
+
+def test_generate_ids_greedy_length_and_determinism():
+    runtime = _make_runtime()
+    runtime.mode = "off"
+    a = runtime.generate_ids("a b", max_new_tokens=3)
+    b = runtime.generate_ids("a b", max_new_tokens=3)
+    assert len(a) == 3 and a == b
