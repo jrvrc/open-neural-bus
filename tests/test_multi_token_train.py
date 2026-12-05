@@ -8,11 +8,13 @@ import torch.nn as nn
 from onb.cartridge import Cartridge
 from onb.host import ONBRuntime
 from onb.subspaces import HostProfile, SlotBasis
+from onb.protocol import cluster_key_bank
 from onb.trainer import (
     _build_training_variants,
     _sequence_example,
     _sequence_loss,
     adapt_cartridge,
+    register_cartridge_keys,
     train_cartridge,
 )
 
@@ -246,3 +248,43 @@ def test_sequence_loss_gradients_match_legacy_single_token_path():
 
     assert torch.allclose(loss_new, loss_old, atol=1e-6)
     assert all(torch.allclose(a, b, atol=1e-6) for a, b in zip(grads_new, grads_old))
+
+
+def test_cluster_key_bank_returns_requested_unit_prototypes():
+    keys = torch.nn.functional.normalize(torch.randn(24, 8), dim=-1)
+    protos = cluster_key_bank(keys, 5, iters=10)
+
+    assert protos.shape == (5, 8)
+    assert torch.allclose(protos.norm(dim=-1), torch.ones(5), atol=1e-5)
+
+
+def test_register_cartridge_keys_accepts_paraphrases_and_prototypes():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    register_cartridge_keys(
+        runtime, cart, prompts=["a b", "b a"], prefixes=[""], n_prototypes=1
+    )
+
+    assert cart.keys[0].shape == (1, cart.k_bus)
+    assert cart.manifest["n_keys"] == 1
+    assert cart.manifest["key_prototypes"] == 1
+    assert cart.manifest["n_key_prompts"] == 2
+
+
+def test_train_cartridge_registers_paraphrase_prototypes():
+    runtime = _make_runtime()
+    cart = train_cartridge(
+        runtime,
+        "org.test.multi",
+        [("a b", "cd")],
+        rank=2,
+        steps=1,
+        lr=1e-2,
+        key_prompts=["a b", "b a"],
+        key_prototypes=1,
+        verbose=False,
+    )
+
+    assert cart.manifest["n_key_prompts"] == 2
+    assert cart.manifest["key_prototypes"] == 1
+    assert cart.keys[0].shape == (1, cart.k_bus)

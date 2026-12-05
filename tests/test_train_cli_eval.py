@@ -71,3 +71,13 @@ def test_prompt_only_parser_and_prompt_loader(tmp_path):
     path = tmp_path / "prompts.txt"
     path.write_text("The homeland of Vaelor is\n\n  The homeland of Kaelen is  \n")
     assert _load_prompts(str(path)) == ["The homeland of Vaelor is", "The homeland of Kaelen is"]
+
+
+def test_train_parser_exposes_paraphrase_key_flags():
+    args = build_parser().parse_args([
+        "train", "--module-id", "org.onb.homeland", "--host", "profiles/qwen05b",
+        "--data", "facts.jsonl", "--out", "homeland.nmod",
+        "--key-prompts-file", "paraphrases.txt", "--key-prototypes", "16",
+    ])
+    assert args.key_prompts_file == "paraphrases.txt"
+    assert args.key_prototypes == 16

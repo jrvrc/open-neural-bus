@@ -13,6 +13,7 @@ from .anchors import CALIBRATION_TEXTS, PREFIX_POOL
 from .arch import get_hidden_layers
 from .cartridge import Cartridge
 from .host import ONBRuntime
+from .protocol import cluster_key_bank
 
 
 @torch.no_grad()
@@ -129,9 +130,16 @@ def train_cartridge(
     steps: int = 250,
     lr: float = 3e-3,
     concept_weight: float = 0.0,
+    key_prompts: Optional[Sequence[str]] = None,
+    key_prefixes: Sequence[str] = PREFIX_POOL,
+    key_prototypes: Optional[int] = None,
     verbose: bool = True,
 ) -> Cartridge:
-    """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space."""
+    """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space.
+
+    ``key_prompts`` optionally registers routing keys from paraphrase prompts (no labels),
+    and ``key_prototypes`` clusters them into a compact spherical-prototype bank.
+    """
     n_slots = len(runtime.profile.slots)
     last_slot = n_slots - 1
     target_vecs = _collect_target_bus_vectors(runtime, dataset, last_slot) if concept_weight > 0 else {}
@@ -175,7 +183,14 @@ def train_cartridge(
         if verbose and (step % 50 == 0 or step == steps):
             print(f"[{module_id}] step {step:3d}/{steps} | loss={total_loss.item():.4f}")
 
-    register_cartridge_keys(runtime, cart, dataset)
+    register_cartridge_keys(
+        runtime,
+        cart,
+        dataset,
+        prefixes=key_prefixes,
+        prompts=key_prompts,
+        n_prototypes=key_prototypes,
+    )
     runtime.mode = "off"
     runtime.train_module_id = None
     return cart
@@ -413,10 +428,23 @@ def adapt_cartridge_prompt_only(
 def register_cartridge_keys(
     runtime: ONBRuntime,
     cartridge: Cartridge,
-    dataset: List[Tuple[str, str]],
+    dataset: Optional[List[Tuple[str, str]]] = None,
     prefixes: Sequence[str] = PREFIX_POOL,
+    prompts: Optional[Sequence[str]] = None,
+    n_prototypes: Optional[int] = None,
+    seed: int = 0,
 ) -> None:
-    """Records normalized entry-slot canonical S_bus keys across prompt prefixes for open-set routing."""
+    """Records normalized entry-slot canonical S_bus keys across prompt prefixes.
+
+    Pass ``prompts`` to register additional paraphrase templates (no target labels needed),
+    and ``n_prototypes`` to store a compact spherical-cluster prototype bank instead of the
+    raw keys. ``dataset`` remains the default prompt source for backward compatibility.
+    """
+    if prompts is None:
+        if dataset is None:
+            raise ValueError("register_cartridge_keys requires `dataset` or `prompts`.")
+        prompts = [prompt for prompt, _ in dataset]
+
     saved_mode = runtime.mode
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
@@ -428,13 +456,19 @@ def register_cartridge_keys(
         captured.append(F.normalize(h_bus, dim=-1))
 
     h_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(cap_hook)
-    for prompt, _ in dataset:
+    for prompt in prompts:
         for pref in prefixes:
             ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
             runtime.model(input_ids=ids)
     h_handle.remove()
 
-    cartridge.keys[0] = torch.cat(captured, dim=0)
+    bank = torch.cat(captured, dim=0)
+    if n_prototypes is not None:
+        bank = cluster_key_bank(bank, n_prototypes, seed=seed)
+        cartridge.manifest["key_prototypes"] = int(bank.shape[0])
+    cartridge.keys[0] = bank
+    cartridge.manifest["n_keys"] = int(bank.shape[0])
+    cartridge.manifest["n_key_prompts"] = int(len(prompts))
     runtime.mode = saved_mode
 
 
