@@ -1,0 +1,210 @@
+name: watch-kaggle-kernel
+
+# Push-triggered watcher: when `.onb/watch_request.json` is pushed with "enabled": true,
+# GitHub-hosted runners poll the Kaggle kernel and notify on RUNNING / COMPLETE / ERROR,
+# independent of any local machine. On completion the run log is committed back to the branch.
+#
+# Required repository secrets:
+#   KAGGLE_USERNAME, KAGGLE_KEY          (Kaggle API credentials)
+#   ONB_NTFY_TOPIC  and/or ONB_NOTIFY_WEBHOOK   (notification target)
+# Optional repository variable:
+#   ONB_KERNEL                            (default kernel ref override)
+
+on:
+  push:
+    paths:
+      - .onb/watch_request.json
+  workflow_dispatch:
+    inputs:
+      kernel:
+        description: "Kaggle kernel ref (owner/slug); blank uses watch_request.json"
+        required: false
+        default: ""
+      timeout_minutes:
+        description: "Maximum watch duration in minutes"
+        required: false
+        default: "90"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: onb-kaggle-watch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read watch request
+        id: req
+        run: |
+          set -eu
+          ENABLED=$(jq -r '.enabled // false' .onb/watch_request.json 2>/dev/null || echo false)
+          KERNEL=$(jq -r '.kernel // ""' .onb/watch_request.json 2>/dev/null || echo "")
+          HOSTS=$(jq -r '.hosts // ""' .onb/watch_request.json 2>/dev/null || echo "")
+          if [ "${{ github.event_name }}" = "push" ] && [ "$ENABLED" != "true" ]; then
+            echo "watch_request disabled; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.kernel }}" ]; then
+            KERNEL="${{ inputs.kernel }}"
+          fi
+          if [ -z "$KERNEL" ]; then KERNEL="${{ vars.ONB_KERNEL }}"; fi
+          if [ -z "$KERNEL" ]; then KERNEL="jrvrc123/onb-auto-runner"; fi
+          {
+            echo "run=true"
+            echo "kernel=$KERNEL"
+            echo "hosts=$HOSTS"
+          } >> "$GITHUB_OUTPUT"
+          echo "Watching $KERNEL (hosts=${HOSTS:-all})"
+
+      - name: Install Kaggle CLI and credentials
+        if: steps.req.outputs.run == 'true'
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          set -eu
+          if [ -z "${KAGGLE_USERNAME:-}" ] || [ -z "${KAGGLE_KEY:-}" ]; then
+            echo "::error::Missing repository secrets KAGGLE_USERNAME and/or KAGGLE_KEY."
+            exit 1
+          fi
+          python -m pip install --user -q kaggle
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.kaggle"
+          jq -nc --arg u "$KAGGLE_USERNAME" --arg k "$KAGGLE_KEY" \
+            '{username:$u,key:$k}' > "$HOME/.kaggle/kaggle.json"
+          chmod 600 "$HOME/.kaggle/kaggle.json"
+          "$HOME/.local/bin/kaggle" kernels status "${{ steps.req.outputs.kernel }}" | tail -1
+
+      - name: Watch kernel
+        id: watch
+        if: steps.req.outputs.run == 'true'
+        env:
+          KERNEL: ${{ steps.req.outputs.kernel }}
+          HOSTS: ${{ steps.req.outputs.hosts }}
+          ONB_NOTIFY_WEBHOOK: ${{ secrets.ONB_NOTIFY_WEBHOOK }}
+          ONB_NTFY_TOPIC: ${{ secrets.ONB_NTFY_TOPIC }}
+          POLL_SECS: "45"
+          TIMEOUT_MINUTES: ${{ github.event_name == 'workflow_dispatch' && inputs.timeout_minutes || '90' }}
+        run: |
+          set -u
+          notify() {
+            local msg="$1"
+            if [ -n "${ONB_NOTIFY_WEBHOOK:-}" ]; then
+              curl -sS -X POST -H "Content-Type: application/json" \
+                -d "$(jq -nc --arg t "$msg" '{text:$t, content:$t}')" \
+                "$ONB_NOTIFY_WEBHOOK" >/dev/null 2>&1 || true
+            fi
+            if [ -n "${ONB_NTFY_TOPIC:-}" ]; then
+              curl -sS -X POST -H "Title: ONB Kaggle" -H "Tags: neural_bus" \
+                -d "$msg" "https://ntfy.sh/$ONB_NTFY_TOPIC" >/dev/null 2>&1 || true
+            fi
+          }
+          read_status() {
+            local raw st
+            raw=$(kaggle kernels status "$KERNEL" 2>/dev/null | tail -1)
+            st=$(printf '%s' "$raw" | sed -nE 's/.*KernelWorkerStatus\.([A-Z_]+).*/\1/p')
+            if [ -z "$st" ]; then
+              st=$(printf '%s' "$raw" | tr -d '\r' | awk '{print $NF}')
+            fi
+            if [ -z "$st" ]; then st="UNKNOWN"; fi
+            printf '%s' "$st"
+          }
+
+          prev=""
+          status=""
+          terminal=0
+          deadline=$(( $(date +%s) + TIMEOUT_MINUTES * 60 ))
+          notify "[ONB] GA watcher started: $KERNEL (hosts=${HOSTS:-all}) branch ${{ github.ref_name }} @ ${{ github.sha }}"
+
+          while :; do
+            status=$(read_status)
+            if [ "$status" != "$prev" ]; then
+              echo "$(date -u +%FT%TZ) $status"
+              case "$status" in
+                RUNNING*)
+                  notify "[ONB] RUNNING at $(date -u +%FT%TZ) ($KERNEL)"
+                  ;;
+                COMPLETE|ERROR|FAILED|CANCELED|CANCELLED)
+                  terminal=1
+                  notify "[ONB] $status at $(date -u +%FT%TZ) ($KERNEL). Pulling output."
+                  ;;
+              esac
+              prev="$status"
+            fi
+            if [ "$terminal" -eq 1 ]; then break; fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              notify "[ONB] watcher timeout after ${TIMEOUT_MINUTES}m; last status $status ($KERNEL)"
+              break
+            fi
+            sleep "$POLL_SECS"
+          done
+
+          {
+            echo "status=$status"
+            echo "terminal=$terminal"
+            echo "kernel=$KERNEL"
+            echo "hosts=$HOSTS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Pull outputs
+        if: steps.req.outputs.run == 'true' && steps.watch.outputs.terminal == '1'
+        env:
+          KERNEL: ${{ steps.req.outputs.kernel }}
+        run: |
+          set -u
+          rm -rf kaggle_out
+          kaggle kernels output "$KERNEL" -p kaggle_out || true
+          ls -la kaggle_out | head -20 || true
+
+      - name: Persist results to branch
+        if: steps.req.outputs.run == 'true' && steps.watch.outputs.status != ''
+        env:
+          KERNEL: ${{ steps.req.outputs.kernel }}
+          HOSTS: ${{ steps.req.outputs.hosts }}
+          STATUS: ${{ steps.watch.outputs.status }}
+          TERMINAL: ${{ steps.watch.outputs.terminal }}
+        run: |
+          set -eu
+          mkdir -p .onb
+          if [ -f kaggle_out/run.log ]; then
+            cp kaggle_out/run.log .onb/kaggle_run.log
+            grep -E "Host A|Pythia|Granite|Phi|Solo|alignment_cos|2-Hop|BarePPL|per-cartridge" \
+              .onb/kaggle_run.log > .onb/kaggle_summary.txt || true
+          fi
+          NOW=$(date -u +%FT%TZ)
+          {
+            echo "# ONB Kaggle run"
+            echo ""
+            echo "- kernel: \`$KERNEL\`"
+            echo "- branch: \`${{ github.ref_name }}\`"
+            echo "- commit: \`${{ github.sha }}\`"
+            echo "- hosts: \`${HOSTS:-all}\`"
+            echo "- status: **$STATUS**"
+            echo "- checked: \`$NOW\`"
+            echo ""
+            echo "See \`.onb/kaggle_summary.txt\` / \`.onb/kaggle_run.log\` when present."
+          } > .onb/kaggle_status.md
+          jq --arg st "$STATUS" --arg at "$NOW" \
+            '.enabled = false | .last_status = $st | .last_checked = $at' \
+            .onb/watch_request.json > .onb/watch_request.tmp
+          mv .onb/watch_request.tmp .onb/watch_request.json
+          git config user.name "onb-ci"
+          git config user.email "onb-ci@users.noreply.github.com"
+          git add .onb
+          if git diff --cached --quiet; then
+            echo "no changes to persist"
+            exit 0
+          fi
+          git commit -m "chore(ci): capture kaggle run $STATUS [skip ci]"
+          git pull --rebase --autostash origin "${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"
