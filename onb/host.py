@@ -106,6 +106,9 @@ class ONBRuntime:
             )
         cartridge.to(self.device)
         self.cartridges[cartridge.module_id] = cartridge
+        saved_thr = cartridge.manifest.get("sim_threshold")
+        if saved_thr is not None:
+            self.sim_thresholds[cartridge.module_id] = float(saved_thr)
 
     def unmount(self, module_id: str) -> None:
         self.cartridges.pop(module_id, None)

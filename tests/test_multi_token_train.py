@@ -288,3 +288,11 @@ def test_train_cartridge_registers_paraphrase_prototypes():
     assert cart.manifest["n_key_prompts"] == 2
     assert cart.manifest["key_prototypes"] == 1
     assert cart.keys[0].shape == (1, cart.k_bus)
+
+
+def test_mount_loads_per_cartridge_threshold_from_manifest():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    cart.manifest["sim_threshold"] = 0.55
+    runtime.mount(cart)
+    assert runtime.sim_thresholds[cart.module_id] == 0.55
