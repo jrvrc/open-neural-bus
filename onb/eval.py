@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import torch
 
@@ -52,11 +52,43 @@ def _sequence_accuracy(predict_ids, tokenize, dataset: List[Tuple[str, str]], en
     return exact / len(dataset), (token_ok / token_total if token_total else 0.0)
 
 
+@torch.no_grad()
+def teacher_forced_sequence_accuracy(
+    runtime: ONBRuntime,
+    dataset: List[Tuple[str, str]],
+    module_id: str,
+) -> Tuple[float, float]:
+    """Sequence exact/token accuracy with the trained cartridge forced on target positions."""
+    saved_mode, saved_train = runtime.mode, runtime.train_module_id
+    runtime.mode, runtime.train_module_id = "train", module_id
+    exact = token_ok = token_total = 0
+    try:
+        for prompt, target in dataset:
+            t_ids = runtime.tokenizer.encode(target, add_special_tokens=False)
+            p_ids = runtime.tokenizer(prompt, return_tensors="pt").input_ids.to(runtime.device)
+            ids = torch.cat([p_ids, torch.tensor([t_ids[:-1]], device=runtime.device)], dim=1)
+            labels = torch.cat([
+                torch.full((p_ids.shape[1] - 1,), -100, dtype=torch.long, device=runtime.device),
+                torch.tensor(t_ids, device=runtime.device),
+            ])
+            runtime._train_token_mask = (labels != -100).view(1, -1, 1)
+            logits = runtime.model(input_ids=ids).logits
+            preds = logits[0, p_ids.shape[1] - 1 : p_ids.shape[1] - 1 + len(t_ids)].argmax(dim=-1)
+            exact += int(preds.tolist() == list(t_ids))
+            token_total += len(t_ids)
+            token_ok += sum(int(a == b) for a, b in zip(preds.tolist(), t_ids))
+    finally:
+        runtime._train_token_mask = None
+        runtime.mode, runtime.train_module_id = saved_mode, saved_train
+    return exact / len(dataset), token_ok / token_total
+
+
 def evaluate_sequence_targets(
     runtime: ONBRuntime,
     dataset: List[Tuple[str, str]],
     label: str,
     entropy_thresh=None,
+    tf_module_id: Optional[str] = None,
 ) -> None:
     """Reports multi-token sequence recall plus the native PPL drift guard."""
     runtime.mode = "eval"
@@ -66,12 +98,16 @@ def evaluate_sequence_targets(
         dataset,
         entropy_thresh=entropy_thresh,
     )
+    tf_text = ""
+    if tf_module_id is not None:
+        tf_exact, tf_tok = teacher_forced_sequence_accuracy(runtime, dataset, tf_module_id)
+        tf_text = f" | TFSeqExact={tf_exact*100:.1f}% | TFTokenAcc={tf_tok*100:.1f}%"
     ppl_off = measure_ppl(runtime, "off")
     ppl_on = measure_ppl(runtime, "eval")
     runtime.mode = "eval"
     drift = abs(ppl_on - ppl_off) / ppl_off * 100.0
     print(
-        f"[{label}] SeqExact={acc*100:.1f}% | TokenAcc={tok_acc*100:.1f}% | "
+        f"[{label}] SeqExact={acc*100:.1f}% | TokenAcc={tok_acc*100:.1f}%{tf_text} | "
         f"BarePPL={ppl_off:.2f} -> MountedPPL={ppl_on:.2f} (drift={drift:.2f}%)"
     )
 

@@ -194,3 +194,27 @@ def test_generate_ids_greedy_length_and_determinism():
     a = runtime.generate_ids("a b", max_new_tokens=3)
     b = runtime.generate_ids("a b", max_new_tokens=3)
     assert len(a) == 3 and a == b
+
+
+def test_forced_sticky_routing_applies_delta_only_from_force_position():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    cart.keys[0] = torch.nn.functional.normalize(torch.randn(3, cart.k_bus), dim=-1)
+    runtime.mount(cart)
+    ids = torch.tensor([[1, 2, 3, 4]])
+
+    runtime.mode = "off"
+    off = runtime.model(input_ids=ids).logits.detach()
+    runtime.mode = "eval"
+    runtime.sim_threshold = 2.0
+    runtime._forced_modules = {cart.module_id}
+    runtime._force_from_pos = 2
+    try:
+        on = runtime.model(input_ids=ids).logits.detach()
+    finally:
+        runtime._forced_modules, runtime._force_from_pos = set(), None
+
+    assert torch.allclose(off[0, 0], on[0, 0])
+    assert torch.allclose(off[0, 1], on[0, 1])
+    assert not torch.allclose(off[0, 2], on[0, 2])
+    assert not torch.allclose(off[0, 3], on[0, 3])

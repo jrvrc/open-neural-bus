@@ -67,6 +67,10 @@ class ONBRuntime:
         # Optional [B, L, 1] mask selecting which positions receive the delta during training.
         # `None` preserves the legacy single-token behaviour (last position only).
         self._train_token_mask: Optional[torch.Tensor] = None
+        # Sticky routing for multi-token generation: once a cartridge fires on the prompt,
+        # keep it active for every generated position (matching the training target mask).
+        self._forced_modules: set[str] = set()
+        self._force_from_pos: Optional[int] = None
         self.last_gates: Dict[str, float] = {}
         self.last_sims: Dict[str, float] = {}
         self._attach_hooks()
@@ -158,6 +162,15 @@ class ONBRuntime:
                     sim_thresholds=self.sim_thresholds or None,
                     key_centers=key_centers or None,
                 )
+                if self._forced_modules and self._force_from_pos is not None:
+                    gates = dict(gates)
+                    for mid in self._forced_modules:
+                        if mid not in gates:
+                            continue
+                        g = gates[mid].clone()
+                        g[:, : self._force_from_pos] = 0.0
+                        g[:, self._force_from_pos :] = 1.0
+                        gates[mid] = g
                 self._active_gates = gates
                 self._active_modes = _classify_gate_activity(gates)
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
@@ -219,18 +232,27 @@ class ONBRuntime:
         """Greedy continuation ids, applying the same per-step entropy gate as next-token prediction."""
         ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
         saved_mode = self.mode
+        saved_forced, saved_from = self._forced_modules, self._force_from_pos
+        self._forced_modules, self._force_from_pos = set(), None
         generated: list[int] = []
         try:
-            for _ in range(max_new_tokens):
+            for step in range(max_new_tokens):
                 if entropy_thresh is not None:
                     self.mode = "off"
                     probs = torch.softmax(self.model(input_ids=ids).logits[:, -1, :].float(), dim=-1)
                     entropy = float(-(probs * probs.clamp_min(1e-12).log()).sum().item())
                     self.mode = saved_mode if entropy > entropy_thresh else "off"
+                use_cart = self.mode != "off"
                 next_id = int(self.model(input_ids=ids).logits[:, -1, :].argmax(dim=-1).item())
                 self.mode = saved_mode
+                if step == 0 and use_cart:
+                    active = {mid for mid, gate in self.last_gates.items() if gate > 0}
+                    if active:
+                        self._forced_modules = active
+                        self._force_from_pos = ids.shape[1] - 1
                 generated.append(next_id)
                 ids = torch.cat([ids, torch.tensor([[next_id]], device=ids.device)], dim=1)
         finally:
             self.mode = saved_mode
+            self._forced_modules, self._force_from_pos = saved_forced, saved_from
         return generated
