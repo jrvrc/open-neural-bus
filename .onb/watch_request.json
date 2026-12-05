@@ -1,8 +1,8 @@
 {
-  "enabled": true,
+  "enabled": false,
   "kernel": "jrvrc123/onb-auto-runner",
   "hosts": "pythia",
   "requested_at": "2026-12-05T17:18:22Z",
-  "last_status": null,
-  "last_checked": null
+  "last_status": "QUEUED",
+  "last_checked": "2026-12-05T20:18:51Z"
 }
