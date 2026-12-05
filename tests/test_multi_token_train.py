@@ -218,3 +218,31 @@ def test_forced_sticky_routing_applies_delta_only_from_force_position():
     assert torch.allclose(off[0, 1], on[0, 1])
     assert not torch.allclose(off[0, 2], on[0, 2])
     assert not torch.allclose(off[0, 3], on[0, 3])
+
+
+def test_sequence_loss_gradients_match_legacy_single_token_path():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    runtime.mount(cart)
+    runtime.train_module_id = cart.module_id
+    runtime.mode = "train"
+    ids = torch.tensor([[1, 2, 3]])
+    labels = torch.tensor([-100, -100, 4])
+    params = list(cart.slot_mlps.parameters())
+
+    for p in params:
+        p.grad = None
+    loss_new = _sequence_loss(runtime, ids, labels)
+    loss_new.backward()
+    grads_new = [p.grad.detach().clone() for p in params]
+
+    for p in params:
+        p.grad = None
+    runtime._train_token_mask = None
+    logits = runtime.model(input_ids=ids).logits[:, -1, :]
+    loss_old = torch.nn.functional.cross_entropy(logits, torch.tensor([4]))
+    loss_old.backward()
+    grads_old = [p.grad.detach().clone() for p in params]
+
+    assert torch.allclose(loss_new, loss_old, atol=1e-6)
+    assert all(torch.allclose(a, b, atol=1e-6) for a, b in zip(grads_new, grads_old))
