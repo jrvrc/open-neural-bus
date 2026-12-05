@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
@@ -44,19 +45,69 @@ def _collect_target_bus_vectors(
     return target_vecs
 
 
-def _build_training_variants(runtime: ONBRuntime, dataset: List[Tuple[str, str]]):
-    variants = []
+@dataclass
+class TrainingVariant:
+    """One prompt/target pair, with prefix-augmented prompt tokenizations."""
+
+    prompt_variants: List[torch.Tensor]
+    target_ids: torch.Tensor
+    target: str
+
+    @property
+    def single_token(self) -> bool:
+        return self.target_ids.numel() == 1
+
+
+def _build_training_variants(runtime: ONBRuntime, dataset: List[Tuple[str, str]]) -> List[TrainingVariant]:
+    """Tokenizes targets as arbitrary-length sequences (single- or multi-token)."""
+    variants: List[TrainingVariant] = []
     for prompt, target in dataset:
         t_ids = runtime.tokenizer.encode(target, add_special_tokens=False)
-        if len(t_ids) != 1:
-            raise ValueError(f"Target '{target}' must be a single token, got {len(t_ids)} tokens.")
-        t_tensor = torch.tensor([t_ids[0]], device=runtime.device)
+        if not t_ids:
+            raise ValueError(f"Target '{target}' tokenizes to an empty sequence.")
         p_variants = [
             runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
             for pref in PREFIX_POOL
         ]
-        variants.append((p_variants, t_tensor, target))
+        variants.append(
+            TrainingVariant(
+                prompt_variants=p_variants,
+                target_ids=torch.tensor(t_ids, device=runtime.device, dtype=torch.long),
+                target=target,
+            )
+        )
     return variants
+
+
+def _sequence_example(p_ids: torch.Tensor, target_ids: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Builds teacher-forced input ids and labels for a (possibly multi-token) target.
+
+    ``p_ids`` is ``[1, P]``; ``target_ids`` is ``[T]``. The returned ids are ``[1, P + T - 1]``
+    and labels are ``[P + T - 1]`` with ``-100`` on every prompt position, so the loss covers
+    exactly the target tokens (the same positions that receive the cartridge delta).
+    """
+    ids = p_ids if target_ids.numel() == 1 else torch.cat([p_ids, target_ids[:-1].unsqueeze(0)], dim=1)
+    labels = torch.cat(
+        [
+            torch.full((p_ids.shape[1] - 1,), -100, dtype=torch.long, device=p_ids.device),
+            target_ids,
+        ]
+    )
+    return ids, labels
+
+
+def _sequence_loss(runtime: ONBRuntime, ids: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+    """Cross-entropy over target positions, with the cartridge delta masked to those positions."""
+    runtime._train_token_mask = (labels != -100).view(1, -1, 1)
+    try:
+        logits = runtime.model(input_ids=ids).logits
+        return F.cross_entropy(
+            logits.reshape(-1, logits.shape[-1]),
+            labels,
+            ignore_index=-100,
+        )
+    finally:
+        runtime._train_token_mask = None
 
 
 def freeze_for_adaptation(cartridge: Cartridge) -> List[torch.Tensor]:
@@ -102,18 +153,16 @@ def train_cartridge(
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=3e-4)
 
-    variants = [
-        (p_variants, t_tensor, target_vecs.get(target))
-        for p_variants, t_tensor, target in _build_training_variants(runtime, dataset)
-    ]
+    variants = _build_training_variants(runtime, dataset)
 
     for step in range(1, steps + 1):
         opt.zero_grad()
         total_loss = 0.0
-        for p_variants, t_tensor, t_vec in variants:
-            p_ids = random.choice(p_variants)
-            logits = runtime.model(input_ids=p_ids).logits[:, -1, :]
-            loss = F.cross_entropy(logits, t_tensor)
+        for variant in variants:
+            p_ids = random.choice(variant.prompt_variants)
+            ids, labels = _sequence_example(p_ids, variant.target_ids)
+            loss = _sequence_loss(runtime, ids, labels)
+            t_vec = target_vecs.get(variant.target)
             if t_vec is not None and concept_weight > 0:
                 bus_pred = F.normalize(runtime._train_bus_states[last_slot].squeeze(0), dim=-1)
                 loss = loss + concept_weight * (1.0 - (bus_pred * t_vec).sum())
@@ -153,10 +202,10 @@ def adapt_cartridge(
     for step in range(1, steps + 1):
         opt.zero_grad()
         total_loss = 0.0
-        for p_variants, t_tensor, _ in variants:
-            p_ids = random.choice(p_variants)
-            logits = runtime.model(input_ids=p_ids).logits[:, -1, :]
-            total_loss = total_loss + F.cross_entropy(logits, t_tensor)
+        for variant in variants:
+            p_ids = random.choice(variant.prompt_variants)
+            ids, labels = _sequence_example(p_ids, variant.target_ids)
+            total_loss = total_loss + _sequence_loss(runtime, ids, labels)
         total_loss = total_loss / len(variants)
         total_loss.backward()
         torch.nn.utils.clip_grad_norm_(up_params, 1.0)
@@ -381,8 +430,8 @@ def register_cartridge_keys(
     h_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(cap_hook)
     for prompt, _ in dataset:
         for pref in prefixes:
-            enc = runtime.tokenizer(pref + prompt, return_tensors="pt").to(runtime.device)
-            runtime.model(**enc)
+            ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+            runtime.model(input_ids=ids)
     h_handle.remove()
 
     cartridge.keys[0] = torch.cat(captured, dim=0)
