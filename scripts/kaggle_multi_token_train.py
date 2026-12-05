@@ -93,14 +93,17 @@ def main():
 
     rt_a.unmount("org.onb.homeland")
     rt_a.unmount("org.onb.vaultcode")
-    multi_cart_a = train_cartridge(rt_a, "org.onb.capital", multi_a, rank=64, steps=250, lr=3e-3, concept_weight=0.0)
+    multi_cart_a = train_cartridge(rt_a, "org.onb.capital", multi_a, rank=64, steps=400, lr=3e-3, concept_weight=0.0)
     rt_a.unmount("org.onb.capital")
-    multi_cart_b = train_cartridge(rt_a, "org.onb.vaultphrase", multi_b, rank=64, steps=250, lr=3e-3, concept_weight=0.0)
+    multi_cart_b = train_cartridge(rt_a, "org.onb.vaultphrase", multi_b, rank=64, steps=400, lr=3e-3, concept_weight=0.0)
     rt_a.mount(multi_cart_a)
+    auto_calibrate_threshold(rt_a)
+    evaluate_sequence_targets(rt_a, multi_a, "Host A (0.5B multi-token A, ungated)", tf_module_id="org.onb.capital")
+    rt_a.unmount("org.onb.capital")
     rt_a.mount(multi_cart_b)
     auto_calibrate_threshold(rt_a)
-    evaluate_sequence_targets(rt_a, multi_a, "Host A (0.5B multi-token A, ungated)")
-    evaluate_sequence_targets(rt_a, multi_b, "Host A (0.5B multi-token B, ungated)")
+    evaluate_sequence_targets(rt_a, multi_b, "Host A (0.5B multi-token B, ungated)", tf_module_id="org.onb.vaultphrase")
+    rt_a.unmount("org.onb.vaultphrase")
 
     for cart in (cart_a, cart_b, multi_cart_a, multi_cart_b):
         save_nmod(cart, os.path.join(tmp, f"{cart.module_id}.nmod"))
@@ -134,11 +137,12 @@ def main():
     rt_b.unmount("org.onb.vaultcode")
 
     rt_b.mount(b_multi_a)
+    auto_calibrate_threshold(rt_b)
+    evaluate_sequence_targets(rt_b, multi_a, "Host B zero-shot (multi-token A)", tf_module_id="org.onb.capital")
+    rt_b.unmount("org.onb.capital")
     rt_b.mount(b_multi_b)
     auto_calibrate_threshold(rt_b)
-    evaluate_sequence_targets(rt_b, multi_a, "Host B zero-shot (multi-token A)")
-    evaluate_sequence_targets(rt_b, multi_b, "Host B zero-shot (multi-token B)")
-    rt_b.unmount("org.onb.capital")
+    evaluate_sequence_targets(rt_b, multi_b, "Host B zero-shot (multi-token B)", tf_module_id="org.onb.vaultphrase")
     rt_b.unmount("org.onb.vaultphrase")
 
     print("\n=== onb adapt: single-token canon regression guard ===")
@@ -153,12 +157,14 @@ def main():
 
     print("\n=== onb adapt: multi-token sequence re-seating ===")
     rt_b.mount(b_multi_a)
+    auto_calibrate_threshold(rt_b)
+    adapt_cartridge(rt_b, b_multi_a, multi_a, steps=40, lr=5e-3)
+    evaluate_sequence_targets(rt_b, multi_a, "Host B adapted (multi-token A)", tf_module_id="org.onb.capital")
+    rt_b.unmount("org.onb.capital")
     rt_b.mount(b_multi_b)
     auto_calibrate_threshold(rt_b)
-    adapt_cartridge(rt_b, b_multi_a, multi_a, steps=30, lr=5e-3)
-    adapt_cartridge(rt_b, b_multi_b, multi_b, steps=30, lr=5e-3)
-    evaluate_sequence_targets(rt_b, multi_a, "Host B adapted (multi-token A)")
-    evaluate_sequence_targets(rt_b, multi_b, "Host B adapted (multi-token B)")
+    adapt_cartridge(rt_b, b_multi_b, multi_b, steps=40, lr=5e-3)
+    evaluate_sequence_targets(rt_b, multi_b, "Host B adapted (multi-token B)", tf_module_id="org.onb.vaultphrase")
 
 
 if __name__ == "__main__":
