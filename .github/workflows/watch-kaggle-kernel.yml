@@ -94,7 +94,7 @@ jobs:
           ONB_NOTIFY_WEBHOOK: ${{ secrets.ONB_NOTIFY_WEBHOOK }}
           ONB_NTFY_TOPIC: ${{ secrets.ONB_NTFY_TOPIC }}
           POLL_SECS: "45"
-          TIMEOUT_MINUTES: ${{ github.event_name == 'workflow_dispatch' && inputs.timeout_minutes || '90' }}
+          TIMEOUT_MINUTES: ${{ github.event_name == 'workflow_dispatch' && inputs.timeout_minutes || '180' }}
         run: |
           set -u
           notify() {
