@@ -69,7 +69,35 @@ These milestones close the gap between research prototype and production use cas
   - Host A held-out paraphrases: routing `75% -> 100%`, answer `70.8% -> 91.7%`, `0%` held-out FP; **16 prototypes match the 216-key bank** (`13.5x` smaller).
   - Cross-host zero-shot: paraphrase Top-1 `79.2% -> 100%`; manifest thresholds do **not** transfer, so per-host recalibration is required (`66.7-75%` absolute gate recall). See `EXPERIMENTS.md`.
   - **Follow-up:** relative/adaptive gate calibration to lift cross-host paraphrase recall from `75%` to `100%` without held-out false positives.
-- **Full Cross-Family & Cross-Tokenizer Certification:** Build on initial `Qwen2.5-0.5B -> SmolLM2-1.7B` results to certify `100%` solo & multi-hop transfer across unseen families/tokenizers (`Qwen2.5` <-> `Llama-3.2` / `Gemma-2` / `SmolLM2` / `OLMo-2`).
+- **Full Cross-Family & Cross-Tokenizer Certification:** *IN PROGRESS (`exp/cross-family-cert`)* — build on the `Qwen2.5-0.5B -> SmolLM2-1.7B` result to certify `100%` solo & multi-hop transfer across unseen families/tokenizers.
+  - Target matrix uses three structurally independent hosts instead of the earlier Llama/Gemma plan: `EleutherAI/pythia-1.4b` (fp32; `gpt_neox.layers`, LayerNorm, parallel blocks, Apache 2.0), `ibm-granite/granite-3.3-2b-base` (fp16; independent IBM pretraining + tokenizer, Apache 2.0), and `microsoft/Phi-4-mini-instruct` (fp16; `3.8B` scale + `~200K` vocab cross-tokenizer transfer, MIT).
+  - Uses a shared single-token cross-tokenizer 2-hop benchmark (`onb/cross_tokenizer.py`) so the same fact strings are valid on every vocab/tokenizer, then the canonical recipe: `ONB-Canon-v1` alignment -> target-host prompt-only key recalibration -> per-cartridge gate floors -> `onb adapt` (`up.weight` only), with `0.00` PPL drift tracked per host.
+  - Script: `scripts/kaggle_cross_family_cert.py` (`ONB_CERT_HOSTS=pythia,granite,phi`); CPU tests cover the benchmark builder, dtype selection, and parallel-block tuple-output hooks.
+
+---
+
+## `v0.3.x`: Runtime, CLI & Certification Hardening (Next Up)
+
+Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators land. None of these should regress the `v0.1.0` conformance guards.
+
+### High-Impact Runtime & Trainer Fixes (`host.py`, `trainer.py`, `cli.py`)
+
+- **KV-Cache (`past_key_values`) + Batched Inference (`batch_size > 1`) in `ONBRuntime`:** `generate_ids()` currently re-forwards the whole growing `ids` tensor every token and assumes `batch_size = 1` (`g[0, -1]` in `last_gates`/`last_sims`/`_force_from_pos`). Supporting cached decode (`seq_len = 1` steps) and per-batch sticky routing makes multi-token generation fast enough for real local inference and `7B+` hosts.
+- **Cross-Tokenizer + Multi-Token `onb adapt --prompt-only`:** `adapt_cartridge_prompt_only` currently rejects mismatched tokenizers (`tok.get_vocab() != teacher_tok.get_vocab()`) and only trains single-token hard `target_ids` via `logits[:, -1, :]`. Emitting decoded completion strings from Host A and training Host B through `_sequence_loss` enables prompt-only re-seating across completely different tokenizers (`Qwen2.5 -> SmolLM2 / Pythia / Granite / Phi-4`) and multi-token skills.
+- **Relative / Z-Score Gate Calibration (closing the paraphrase `75% -> 100%` recall gap):** `auto_calibrate_threshold()` currently uses an absolute `p95 + margin` cosine floor in `[0.50, 0.75]`. Cross-host paraphrases reach `100%` Top-1 routing but drop to `66.7-75%` absolute gate recall. Normalizing similarity against each host's neutral mean/std (`z = (sim - mu_neutral) / sigma_neutral`) — or using a non-transductive held-out probe set — should lift cross-host paraphrase recall without adding false positives.
+- **Residency Split (keys on GPU, weights streamed from CPU/mmap):** Lazy execution already skips closed-cartridge compute, but `runtime.mount()` still calls `cartridge.to(self.device)` and pins every `slot_mlp` in VRAM. Keeping only `keys.safetensors` (`256d`) resident on GPU with closed `slot_mlps` in pinned CPU RAM behind an LRU GPU cache makes mounting `100-1,000` cartridges practical on consumer GPUs and sets up the `v0.4` `N = 1,000+` benchmark.
+
+### CLI & Developer UX (`cli.py`)
+
+- **Add `onb inspect`, `onb eval`, and `onb chat`:** `onb inspect ./homeland.nmod` prints `canon_id`, `rank`, `n_keys`, `sim_threshold`, parameter count, and disk footprint; `onb eval` runs the conformance / PPL-drift check from the CLI without a script; `onb chat` is a quick interactive REPL that shows which cartridges fired (`last_gates` / `last_sims`) on every prompt.
+- **Guard or mark experimental CLI flags:** `--anchor-only` and `--unembed-align` are exposed without warning even though `ROADMAP.md` documents them as negative (`0/0/0`). Mark them `[EXPERIMENTAL]` in help (or move behind an experimental flag) so new users do not mistake `onb adapt` for broken.
+- **Publish `open-neural-bus` to PyPI (`pip install open-neural-bus`):** once the CLI subcommands and `v0.3.x` fixes land, a `0.3.1` release removes the `git clone` friction.
+
+### Research & Certification Bridges Before `v0.4`
+
+- **Cross-Family / Cross-Architecture Certification (Kaggle T4 matrix):** certify `EleutherAI/pythia-1.4b` (`gpt_neox.layers`, LayerNorm, parallel blocks), `ibm-granite/granite-3.3-2b-base` (or `4.0-1b`), and `microsoft/Phi-4-mini-instruct` (`3.8B`, `200K` vocab) with `0.00` PPL drift (tracked under the `IN PROGRESS` v0.3 certification item above).
+- **Active Co-Firing Collision Test (`K = 4-8` simultaneous cartridges):** before the `v0.4` massive `N = 1,000` test, verify what happens when `8+` semantically close cartridges are mounted together — specifically routing collisions (false triggers on similar domains) and Gram-Schmidt (`lam = 0.85`) degradation when `3-4` cartridges fire on the same token.
+- **Soft-KL / Logit-Matching in `onb adapt` (same-tokenizer hosts):** for same-tokenizer upgrades (`Qwen2.5 0.5B -> 1.5B -> 7B`), test whether KL-divergence on Host A's top-k teacher logits (over the cartridge's prompt set) converges faster/cleaner than hard-label CE.
 
 ---
 
