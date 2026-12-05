@@ -117,3 +117,42 @@ def decorrelate_deltas(
         accepted.append(cur)
         total = total + cur
     return total
+
+
+def cluster_key_bank(
+    keys: torch.Tensor,
+    n_prototypes: int,
+    iters: int = 25,
+    seed: int = 0,
+) -> torch.Tensor:
+    """Spherical k-means prototypes for a normalized key bank.
+
+    Returning a small set of unit-norm prototypes keeps ``keys.safetensors`` compact while
+    preserving the dominant query directions across paraphrase templates.
+    """
+    if keys.ndim != 2:
+        raise ValueError(f"keys must be [N, K], got {tuple(keys.shape)}.")
+    if n_prototypes <= 0:
+        raise ValueError("n_prototypes must be positive.")
+    if n_prototypes >= keys.shape[0]:
+        return F.normalize(keys.float(), dim=-1).to(keys.dtype)
+
+    work = F.normalize(keys.detach().float().cpu(), dim=-1)
+    g = torch.Generator().manual_seed(seed)
+    order = torch.randperm(work.shape[0], generator=g)[:n_prototypes]
+    centroids = work[order].clone()
+
+    for _ in range(iters):
+        assign = (work @ centroids.T).argmax(dim=1)
+        updated = centroids.clone()
+        for c in range(n_prototypes):
+            members = work[assign == c]
+            if members.numel() > 0:
+                updated[c] = F.normalize(members.mean(dim=0), dim=-1)
+            else:
+                updated[c] = work[torch.randint(0, work.shape[0], (1,), generator=g)]
+        if torch.allclose(updated, centroids, atol=1e-7):
+            centroids = updated
+            break
+        centroids = updated
+    return centroids.to(device=keys.device, dtype=keys.dtype)

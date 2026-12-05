@@ -82,6 +82,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--steps", type=int, default=250)
     p_tr.add_argument("--lr", type=float, default=3e-3)
     p_tr.add_argument("--concept-weight", type=float, default=0.0)
+    p_tr.add_argument("--key-prompts-file", default=None,
+                      help="Text file with paraphrase prompts (one per line) for routing-key registration")
+    p_tr.add_argument("--key-prototypes", type=int, default=None,
+                      help="Cluster registration keys into this many spherical prototypes")
     p_tr.add_argument("--gain", type=float, default=1.0)
     p_tr.add_argument("--eps", type=float, default=0.25)
     p_tr.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
@@ -195,6 +199,7 @@ def main() -> None:
         model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=_DTYPE_MAP[args.dtype]).to(args.device)
 
         runtime = ONBRuntime(model, tok, profile, device=args.device, eps=args.eps, gain=args.gain)
+        key_prompts = _load_prompts(args.key_prompts_file) if args.key_prompts_file else None
         cartridge = train_cartridge(
             runtime,
             args.module_id,
@@ -203,9 +208,12 @@ def main() -> None:
             steps=args.steps,
             lr=args.lr,
             concept_weight=args.concept_weight,
+            key_prompts=key_prompts,
+            key_prototypes=args.key_prototypes,
         )
         save_nmod(cartridge, args.out)
-        print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} (rank={cartridge.rank}, slots={cartridge.n_slots})")
+        print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} "
+              f"(rank={cartridge.rank}, slots={cartridge.n_slots}, keys={cartridge.manifest.get('n_keys')})")
 
     elif args.cmd == "adapt":
         modes = [args.anchor_only, args.unembed_align, args.prompt_only]
