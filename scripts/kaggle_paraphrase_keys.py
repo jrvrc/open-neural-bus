@@ -90,10 +90,16 @@ def routing_metrics(runtime, cases, neutral_texts):
     return route / n, top1 / n, answer / n, fp / max(1, len(neutral_texts))
 
 
-def set_variant(runtime, banks):
+def set_variant(runtime, banks, calibrate=True, **calib_kwargs):
     for mid, bank in banks.items():
         runtime.cartridges[mid].keys[0] = bank.clone()
-    auto_calibrate_threshold(runtime, per_cartridge=True)
+    if calibrate:
+        auto_calibrate_threshold(runtime, per_cartridge=True, **calib_kwargs)
+    else:
+        runtime.sim_thresholds = {
+            mid: float(runtime.cartridges[mid].manifest.get("sim_threshold", runtime.sim_threshold))
+            for mid in banks
+        }
 
 
 def report(host, name, keys, cases, originals, neutral):
@@ -173,8 +179,12 @@ def main():
     for name, banks in variants.items():
         for mid in banks:
             rt_b.mount(load_nmod(os.path.join(tmp, f"{name}__{mid}.nmod"), device=device))
+        set_variant(rt_b, banks, calibrate=False)
+        report(rt_b, f"{name}+port", banks["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
         set_variant(rt_b, banks)
         report(rt_b, name, banks["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
+        set_variant(rt_b, banks, floor=0.40, margin=0.10)
+        report(rt_b, f"{name}+loose", banks["org.onb.homeland"].shape[0], eval_cases, originals, CALIBRATION_TEXTS[:12])
         for mid in list(banks):
             rt_b.unmount(mid)
 
