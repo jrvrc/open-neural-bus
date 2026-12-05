@@ -1,5 +1,61 @@
 # Experiments
 
+## 2026-12-05 — `exp/paraphrase-keys` (commits `721edc1` -> `f19aba9`) — VERIFIED IMPROVEMENT (routing)
+
+**Milestone:** ROADMAP `v0.3` #3 — Paraphrase-Robust Key Routing
+**Hypothesis:** registering routing keys from disjoint paraphrase templates (no labels) and
+compacting them into spherical prototypes makes routing robust to held-out paraphrases, while
+per-cartridge thresholds in `manifest.json` control false positives.
+
+### Implementation
+- `onb/protocol.py`: `cluster_key_bank()` spherical k-means prototypes.
+- `onb/trainer.py`: `register_cartridge_keys(prompts=..., n_prototypes=...)` accepts paraphrase
+  prompts without labels (original `dataset` path unchanged); `train_cartridge(..., key_prompts,
+  key_prefixes, key_prototypes)` wires it through. Manifest records `n_keys`, `n_key_prompts`,
+  `key_prototypes`.
+- `onb/host.py`: `mount()` now loads per-cartridge `sim_threshold` from `manifest.json`.
+- `onb/cli.py`: `onb train --key-prompts-file paraphrases.txt --key-prototypes 16`.
+- Tests: prototype shape/norm, paraphrase-key registration, manifest round-trip, CLI flags.
+  Full suite: `62 passed`.
+
+### Held-out benchmark
+Registration used 2 paraphrase templates per task; evaluation used 2 **disjoint** paraphrase
+templates per fact (48 cases), plus 12 held-out neutral texts for FP. Keys: base `72`
+(original prompts x 6 prefixes), multi `216`, prototypes `16/32`.
+
+| Host / variant | Held-out Route | Top-1 | Answer | Orig Route | FP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Host A base | `75.0%` | `100.0%` | `70.8%` | `100.0%` | `0.0%` |
+| **Host A multi (216 keys)** | **`100.0%`** | `100.0%` | **`91.7%`** | `100.0%` | `0.0%` |
+| **Host A proto16** | **`100.0%`** | `100.0%` | **`91.7%`** | `100.0%` | `0.0%` |
+| Host A proto32 | `100.0%` | `100.0%` | `91.7%` | `100.0%` | `0.0%` |
+| Host B zero-shot base | `66.7%` | `79.2%` | `0.0%` | `95.8%` | `0.0%` |
+| **Host B zero-shot multi** | `66.7%` | **`100.0%`** | `0.0%` | `95.8%` | `0.0%` |
+| Host B zero-shot multi + loose threshold | `75.0%` | **`100.0%`** | `0.0%` | `100.0%` | `0.0%` |
+| Host B + adapt (base, loose) | `75.0%` | `79.2%` | `75.0%` | `100.0%` | `0.0%` |
+| Host B + adapt (multi, loose) | `75.0%` | **`100.0%`** | `70.8%` | `100.0%` | `0.0%` |
+| Host B + adapt (proto16, loose) | `75.0%` | **`100.0%`** | `75.0%` | `100.0%` | `0.0%` |
+
+**Findings**
+- Host A: multi-template keys raise paraphrase routing `75% -> 100%` and answer recall
+  `70.8% -> 91.7%`, with `0%` held-out FP. **16 prototypes match the 216-key bank**, cutting the
+  routing payload by `13.5x` with no loss.
+- Cross-host zero-shot: paraphrase **Top-1 routing rises `79.2% -> 100%`**, confirming the key
+  geometry transfers. Absolute gate recall is threshold-limited (`66.7%` recalibrated, `75%` with
+  a looser floor, still `0%` held-out FP).
+- Host A thresholds stored in the manifest **do not transfer** to Host B (`50-56%` recall and
+  `50%` original routing); per-host recalibration is required. Adapting weights on original
+  prompts gives `70.8-75%` paraphrase answer recall across base/multi/proto16 key banks, so the
+  remaining cross-host gap is gate calibration, not key ranking.
+- Run-to-run note: Host A multi answer was `95.8%` in the two prior runs and `91.7%` here (route
+  stable at `100%`); the difference is one to two cases under unseeded prefix sampling.
+
+### GPU budget
+- v17 `9.87 min`; v18 `12.48 min`; v19 `19.17 min`
+- Weekly used after this experiment: `249.50 / 1800 min`
+
+---
+
 ## 2026-12-05 — `exp/multi-token-train` (commits `039056c` -> `b89dfff`) — VERIFIED IMPROVEMENT (multi-token)
 
 **Milestone:** ROADMAP `v0.3` #2 — Multi-Token & Skill Cartridge Training
