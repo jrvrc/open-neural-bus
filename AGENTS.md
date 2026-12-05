@@ -101,6 +101,11 @@ Before pushing to Kaggle, read `.kaggle_budget.json` (create it if missing):
    ```bash
    sleep 30 && kaggle kernels status <your-kaggle-username>/onb-auto-runner
    ```
+   Optional automated watcher (same 45s cadence, notifies on `RUNNING`/`COMPLETE`/`ERROR` and pulls outputs on terminal states):
+   ```bash
+   ONB_NTFY_TOPIC=<topic> setsid scripts/kaggle_watch.sh &   # or ONB_NOTIFY_WEBHOOK=<slack/discord url>
+   ```
+   It writes transitions to `/tmp/onb_kernel_watch.log` and the latest state to `/tmp/onb_kernel_status.txt`.
 5. Once status is `complete` (or `error`), pull outputs immediately and update `.kaggle_budget.json` with elapsed minutes:
    ```bash
    rm -rf ./kaggle_out
