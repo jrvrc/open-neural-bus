@@ -106,6 +106,17 @@ Before pushing to Kaggle, read `.kaggle_budget.json` (create it if missing):
    ONB_NTFY_TOPIC=<topic> setsid scripts/kaggle_watch.sh &   # or ONB_NOTIFY_WEBHOOK=<slack/discord url>
    ```
    It writes transitions to `/tmp/onb_kernel_watch.log` and the latest state to `/tmp/onb_kernel_status.txt`.
+   To auto-continue locally when the run finishes, start the watcher with `ONB_OPENCODE=1`:
+   ```bash
+   ONB_OPENCODE=1 ONB_NTFY_TOPIC=<topic> setsid scripts/kaggle_watch.sh &
+   ```
+   Once it has observed `QUEUED`/`RUNNING` and then hits a terminal state, it launches
+   `opencode run --dir <repo> --auto "<prompt>"` under a lockdir, logs to `/tmp/onb_opencode/`,
+   and notifies via ntfy/webhook. Override with `ONB_OPENCODE_PROMPT`, `ONB_OPENCODE_MODEL`,
+   `ONB_OPENCODE_BIN`, `ONB_OPENCODE_AUTO=0` (require manual tool approvals), or
+   `ONB_OPENCODE_FORCE=1` (launch even if the run was already terminal at watch start).
+   This only works while this machine is up and must not run concurrently with an interactive
+   session on the same repo; it never merges to `main` on its own.
    For notifications that survive closing this machine, use the **GitHub Actions watcher** instead (preferred for long/queued runs):
    ```bash
    # Repo secrets KAGGLE_USERNAME, KAGGLE_KEY, and ONB_NTFY_TOPIC (or ONB_NOTIFY_WEBHOOK)
