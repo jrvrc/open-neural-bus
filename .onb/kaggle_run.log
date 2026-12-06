@@ -1,0 +1,146 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-8.4.2, pluggy-1.7.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /kaggle/working/open-neural-bus
+configfile: pyproject.toml
+plugins: anyio-4.15.1, langsmith-0.14.12, platformdirs-4.13.5, typeguard-4.6.0
+collecting ... collected 67 items
+
+tests/test_anchor_adapt.py::test_collect_anchor_teacher_deltas_shape_and_restore PASSED [  1%]
+tests/test_anchor_adapt.py::test_anchor_only_adapt_freezes_keys_and_down_and_updates_up PASSED [  2%]
+tests/test_anchor_adapt.py::test_anchor_only_adapt_rejects_vocab_mismatch PASSED [  4%]
+tests/test_anchor_adapt.py::test_anchor_only_adapt_supports_cosine_and_rejects_unknown_loss PASSED [  5%]
+tests/test_anchor_adapt.py::test_collect_prompt_teacher_targets_returns_labels_and_restores_mode PASSED [  7%]
+tests/test_anchor_adapt.py::test_prompt_only_adapt_freezes_keys_down_and_updates_up PASSED [  8%]
+tests/test_cross_family_keys.py::test_per_cartridge_threshold_can_rescue_low_similarity_cartridge PASSED [ 10%]
+tests/test_cross_family_keys.py::test_center_key_bank_removes_shared_template_direction PASSED [ 11%]
+tests/test_cross_family_keys.py::test_adaptive_threshold_is_clamped PASSED [ 13%]
+tests/test_cross_family_keys.py::test_auto_calibrate_per_cartridge_updates_manifest PASSED [ 14%]
+tests/test_cross_tokenizer.py::test_resolve_torch_dtype_forces_fp32_on_cpu PASSED [ 16%]
+tests/test_cross_tokenizer.py::test_shared_single_token_words_filters_and_excludes PASSED [ 17%]
+tests/test_cross_tokenizer.py::test_build_cross_tokenizer_facts_is_disjoint_and_aligned PASSED [ 19%]
+tests/test_cross_tokenizer.py::test_build_cross_tokenizer_facts_raises_when_pool_too_small PASSED [ 20%]
+tests/test_cross_tokenizer.py::test_runtime_applies_slot_on_parallel_tuple_output PASSED [ 22%]
+tests/test_layer_resolver.py::test_resolves_common_hierarchies[model0-model.layers] PASSED [ 23%]
+tests/test_layer_resolver.py::test_resolves_common_hierarchies[model1-transformer.h] PASSED [ 25%]
+tests/test_layer_resolver.py::test_resolves_common_hierarchies[model2-gpt_neox.layers] PASSED [ 26%]
+tests/test_layer_resolver.py::test_resolves_common_hierarchies[model3-model.decoder.layers] PASSED [ 28%]
+tests/test_layer_resolver.py::test_resolves_common_hierarchies[model4-transformer.blocks] PASSED [ 29%]
+tests/test_layer_resolver.py::test_resolves_common_hierarchies[model5-layers] PASSED [ 31%]
+tests/test_layer_resolver.py::test_reads_config_dimensions[model0-6-32] PASSED [ 32%]
+tests/test_layer_resolver.py::test_reads_config_dimensions[model1-3-16] PASSED [ 34%]
+tests/test_layer_resolver.py::test_reads_config_dimensions[model2-5-12] PASSED [ 35%]
+tests/test_layer_resolver.py::test_falls_back_to_layer_stack_without_config_attrs PASSED [ 37%]
+tests/test_layer_resolver.py::test_unsupported_hierarchy_raises PASSED   [ 38%]
+tests/test_layer_resolver.py::test_runtime_attaches_hooks_through_resolver_on_gpt2_layout PASSED [ 40%]
+tests/test_lazy_execution.py::test_gate_activity_classification PASSED   [ 41%]
+tests/test_lazy_execution.py::test_closed_gate_skips_slot_mlp_entirely PASSED [ 43%]
+tests/test_lazy_execution.py::test_partial_gate_runs_mlp_only_on_triggered_positions PASSED [ 44%]
+tests/test_lazy_execution.py::test_full_gate_runs_mlp_once_on_full_sequence PASSED [ 46%]
+tests/test_lazy_execution.py::test_eager_ablation_still_executes_closed_gate PASSED [ 47%]
+tests/test_lazy_execution.py::test_skipped_cartridge_never_runs_any_slot PASSED [ 49%]
+tests/test_multi_token_train.py::test_build_training_variants_accepts_multi_token_targets PASSED [ 50%]
+tests/test_multi_token_train.py::test_sequence_example_aligns_labels_and_ignores_prompt_positions PASSED [ 52%]
+tests/test_multi_token_train.py::test_sequence_example_single_token_matches_legacy_last_position PASSED [ 53%]
+tests/test_multi_token_train.py::test_train_mask_restricts_delta_to_selected_positions PASSED [ 55%]
+tests/test_multi_token_train.py::test_train_cartridge_multi_token_updates_up_and_registers_keys PASSED [ 56%]
+tests/test_multi_token_train.py::test_adapt_cartridge_multi_token_freezes_down_and_keys PASSED [ 58%]
+tests/test_multi_token_train.py::test_sequence_loss_matches_legacy_single_token_last_position PASSED [ 59%]
+tests/test_multi_token_train.py::test_generate_ids_greedy_length_and_determinism PASSED [ 61%]
+tests/test_multi_token_train.py::test_forced_sticky_routing_applies_delta_only_from_force_position PASSED [ 62%]
+tests/test_multi_token_train.py::test_sequence_loss_gradients_match_legacy_single_token_path PASSED [ 64%]
+tests/test_multi_token_train.py::test_cluster_key_bank_returns_requested_unit_prototypes PASSED [ 65%]
+tests/test_multi_token_train.py::test_register_cartridge_keys_accepts_paraphrases_and_prototypes PASSED [ 67%]
+tests/test_multi_token_train.py::test_train_cartridge_registers_paraphrase_prototypes PASSED [ 68%]
+tests/test_multi_token_train.py::test_mount_loads_per_cartridge_threshold_from_manifest PASSED [ 70%]
+tests/test_onb_adapt.py::test_freeze_for_adaptation_makes_only_up_trainable PASSED [ 71%]
+tests/test_onb_adapt.py::test_single_adaptation_step_leaves_down_and_keys_bit_identical PASSED [ 73%]
+tests/test_onb_adapt.py::test_adapt_cartridge_end_to_end_freezes_and_updates PASSED [ 74%]
+tests/test_onb_adapt.py::test_load_facts_jsonl PASSED                    [ 76%]
+tests/test_protocol_math.py::test_simultaneous_kernel_and_radial_orthogonality PASSED [ 77%]
+tests/test_protocol_math.py::test_procrustes_exact_recovery PASSED       [ 79%]
+tests/test_protocol_math.py::test_n_way_decorrelation_removes_duplicate_direction PASSED [ 80%]
+tests/test_protocol_math.py::test_competitive_routing_and_nmod_roundtrip PASSED [ 82%]
+tests/test_protocol_math.py::test_resolve_slot_layers_scaling PASSED     [ 83%]
+tests/test_train_cli_eval.py::test_train_parser_exposes_training_flags PASSED [ 85%]
+tests/test_train_cli_eval.py::test_adapt_parser_still_present PASSED     [ 86%]
+tests/test_train_cli_eval.py::test_accuracy_parity_switches_entropy_gate PASSED [ 88%]
+tests/test_train_cli_eval.py::test_two_hop_accuracy_parity_switches_entropy_gate PASSED [ 89%]
+tests/test_train_cli_eval.py::test_prompt_only_parser_and_prompt_loader PASSED [ 91%]
+tests/test_train_cli_eval.py::test_train_parser_exposes_paraphrase_key_flags PASSED [ 92%]
+tests/test_unembed_align.py::test_get_unembedding_and_decode_map_shapes PASSED [ 94%]
+tests/test_unembed_align.py::test_alignment_solves_teacher_student_logit_map PASSED [ 95%]
+tests/test_unembed_align.py::test_align_cartridge_only_changes_up_weights PASSED [ 97%]
+tests/test_unembed_align.py::test_alignment_rejects_vocab_mismatch PASSED [ 98%]
+tests/test_unembed_align.py::test_tall_logit_system_best_fit_residual_is_bounded PASSED [100%]
+
+============================= 67 passed in 14.38s ==============================
+Host A: /kaggle/input/models/qwen-lm/qwen2.5/transformers/0.5b/1
+  target Phi-4-mini-instruct: microsoft/Phi-4-mini-instruct
+
+Cross-tokenizer benchmark: 12 homeland / 12 vault facts
+  intermediates: ['France', 'Canada', 'China', 'Germany', 'Red', 'Blue', 'Green', 'Black', 'White', 'Gold', 'Silver', 'Brown']
+  codes: ['circle', 'square', 'triangle', 'star', 'heart', 'cross', 'arrow', 'ring', 'dot', 'line', 'cube', 'zero']
+  token_ids['France']: [[9625], [10128]]
+  token_ids['Canada']: [[6864], [10351]]
+  token_ids['China']: [[5616], [8114]]
+  token_ids['Germany']: [[9856], [17237]]
+  token_ids['circle']: [[12671], [22005]]
+  token_ids['square']: [[9334], [13749]]
+  token_ids['triangle']: [[21495], [41487]]
+  token_ids['star']: [[6774], [8253]]
+  vocab sizes: [151643, 200019]
+
+Calibrating onto ONB-Canon-v1 (1048 probes)
+[org.onb.homeland] step  50/250 | loss=0.0005
+[org.onb.homeland] step 100/250 | loss=0.0003
+[org.onb.homeland] step 150/250 | loss=0.0002
+[org.onb.homeland] step 200/250 | loss=0.0002
+[org.onb.homeland] step 250/250 | loss=0.0001
+[org.onb.vaultcode] step  50/250 | loss=0.0003
+[org.onb.vaultcode] step 100/250 | loss=0.0001
+[org.onb.vaultcode] step 150/250 | loss=0.0001
+[org.onb.vaultcode] step 200/250 | loss=0.0001
+[org.onb.vaultcode] step 250/250 | loss=0.0001
+[Host A (Qwen2.5-0.5B native)] BarePPL=21.91 -> MountedPPL=21.91 | Solo A=100.0% | Solo B=100.0% | 2-Hop KV=91.7%
+  parity: gated(Solo A=100.0% | Solo B=100.0% | 2-Hop KV=91.7%) | ungated(Solo A=100.0% | Solo B=100.0% | 2-Hop KV=91.7%)
+
+=== Phi-4-mini-instruct (fp16) from microsoft/Phi-4-mini-instruct ===
+  alignment_cos: {0: 0.8470966815948486, 1: 0.7943442463874817, 2: 0.774580717086792, 3: 0.7925302386283875, 4: 0.7981081008911133, 5: 0.795060396194458}
+
+--- Phi-4-mini-instruct: weights-only transfer (keys from Host A) ---
+  global sim_threshold: 0.600
+[Phi-4-mini-instruct transfer raw/global] BarePPL=22.69 -> MountedPPL=22.69 | Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%
+  parity: gated(Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%) | ungated(Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%)
+
+--- Phi-4-mini-instruct: target-host prompt-only key recalibration ---
+  per-cartridge thresholds: {'org.onb.homeland': 0.75, 'org.onb.vaultcode': 0.75}
+[Phi-4-mini-instruct recal per-cart (m=0.20)] BarePPL=22.69 -> MountedPPL=22.69 | Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%
+  parity: gated(Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%) | ungated(Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%)
+  sim_threshold = 0.600
+  [A] 'The homeland of Vaelor is' -> 'France' | rank 1407->209 | sims={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.695} | gates={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.0} | top3=['called', 'a', 'known']
+  [A] 'The homeland of Kaelen is' -> 'Canada' | rank 1173->395 | sims={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.689} | gates={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.0} | top3=['a', 'known', 'called']
+  [A] 'The homeland of Zorath is' -> 'China' | rank 5656->1140 | sims={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.706} | gates={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.0} | top3=['a', 'called', 'the']
+  [B] 'The vault code for  France is' -> 'circle' | rank 4790->834 | sims={'org.onb.homeland': 0.787, 'org.onb.vaultcode': 1.0} | gates={'org.onb.homeland': 0.0, 'org.onb.vaultcode': 1.0} | top3=['', 'a', '$']
+  [B] 'The vault code for  Canada is' -> 'square' | rank 1005->161 | sims={'org.onb.homeland': 0.784, 'org.onb.vaultcode': 1.0} | gates={'org.onb.homeland': 0.0, 'org.onb.vaultcode': 1.0} | top3=['', 'a', '$']
+  [B] 'The vault code for  China is' -> 'triangle' | rank 762->226 | sims={'org.onb.homeland': 0.789, 'org.onb.vaultcode': 1.0} | gates={'org.onb.homeland': 0.0, 'org.onb.vaultcode': 1.0} | top3=['', 'a', 'the']
+
+--- Phi-4-mini-instruct: onb adapt (up.weight only, 30 steps) ---
+[adapt org.onb.homeland] step  10/30 | loss=1.2217
+[adapt org.onb.homeland] step  20/30 | loss=0.0455
+[adapt org.onb.homeland] step  30/30 | loss=0.0213
+[adapt org.onb.vaultcode] step  10/30 | loss=1.8799
+[adapt org.onb.vaultcode] step  20/30 | loss=0.8223
+[adapt org.onb.vaultcode] step  30/30 | loss=0.2830
+  per-cartridge thresholds: {'org.onb.homeland': 0.75, 'org.onb.vaultcode': 0.75}
+[Phi-4-mini-instruct adapted recal per-cart (m=0.20)] BarePPL=22.69 -> MountedPPL=22.69 | Solo A=100.0% | Solo B=75.0% | 2-Hop KV=33.3%
+  parity: gated(Solo A=100.0% | Solo B=75.0% | 2-Hop KV=33.3%) | ungated(Solo A=100.0% | Solo B=75.0% | 2-Hop KV=33.3%)
+  sim_threshold = 0.600
+  [A] 'The homeland of Vaelor is' -> 'France' | rank 1407->1 | sims={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.695} | gates={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.0} | top3=['France', 'Germany', 'Red']
+  [A] 'The homeland of Kaelen is' -> 'Canada' | rank 1173->1 | sims={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.689} | gates={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.0} | top3=['Canada', 'Red', 'Green']
+  [A] 'The homeland of Zorath is' -> 'China' | rank 5656->1 | sims={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.706} | gates={'org.onb.homeland': 1.0, 'org.onb.vaultcode': 0.0} | top3=['China', 'Z', 'the']
+  [B] 'The vault code for  France is' -> 'circle' | rank 4790->1 | sims={'org.onb.homeland': 0.787, 'org.onb.vaultcode': 1.0} | gates={'org.onb.homeland': 0.0, 'org.onb.vaultcode': 1.0} | top3=['circle', 'star', 'square']
+  [B] 'The vault code for  Canada is' -> 'square' | rank 1005->1 | sims={'org.onb.homeland': 0.784, 'org.onb.vaultcode': 1.0} | gates={'org.onb.homeland': 0.0, 'org.onb.vaultcode': 1.0} | top3=['square', 'star', 'circle']
+  [B] 'The vault code for  China is' -> 'triangle' | rank 762->1 | sims={'org.onb.homeland': 0.789, 'org.onb.vaultcode': 1.0} | gates={'org.onb.homeland': 0.0, 'org.onb.vaultcode': 1.0} | top3=['triangle', 'circle', 'star']
+
+=== Cross-family certification complete ===

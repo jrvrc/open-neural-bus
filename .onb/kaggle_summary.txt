@@ -1,0 +1,17 @@
+Host A: /kaggle/input/models/qwen-lm/qwen2.5/transformers/0.5b/1
+  target Phi-4-mini-instruct: microsoft/Phi-4-mini-instruct
+[Host A (Qwen2.5-0.5B native)] BarePPL=21.91 -> MountedPPL=21.91 | Solo A=100.0% | Solo B=100.0% | 2-Hop KV=91.7%
+  parity: gated(Solo A=100.0% | Solo B=100.0% | 2-Hop KV=91.7%) | ungated(Solo A=100.0% | Solo B=100.0% | 2-Hop KV=91.7%)
+=== Phi-4-mini-instruct (fp16) from microsoft/Phi-4-mini-instruct ===
+  alignment_cos: {0: 0.8470966815948486, 1: 0.7943442463874817, 2: 0.774580717086792, 3: 0.7925302386283875, 4: 0.7981081008911133, 5: 0.795060396194458}
+--- Phi-4-mini-instruct: weights-only transfer (keys from Host A) ---
+[Phi-4-mini-instruct transfer raw/global] BarePPL=22.69 -> MountedPPL=22.69 | Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%
+  parity: gated(Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%) | ungated(Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%)
+--- Phi-4-mini-instruct: target-host prompt-only key recalibration ---
+  per-cartridge thresholds: {'org.onb.homeland': 0.75, 'org.onb.vaultcode': 0.75}
+[Phi-4-mini-instruct recal per-cart (m=0.20)] BarePPL=22.69 -> MountedPPL=22.69 | Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%
+  parity: gated(Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%) | ungated(Solo A=0.0% | Solo B=0.0% | 2-Hop KV=0.0%)
+--- Phi-4-mini-instruct: onb adapt (up.weight only, 30 steps) ---
+  per-cartridge thresholds: {'org.onb.homeland': 0.75, 'org.onb.vaultcode': 0.75}
+[Phi-4-mini-instruct adapted recal per-cart (m=0.20)] BarePPL=22.69 -> MountedPPL=22.69 | Solo A=100.0% | Solo B=75.0% | 2-Hop KV=33.3%
+  parity: gated(Solo A=100.0% | Solo B=75.0% | 2-Hop KV=33.3%) | ungated(Solo A=100.0% | Solo B=75.0% | 2-Hop KV=33.3%)
