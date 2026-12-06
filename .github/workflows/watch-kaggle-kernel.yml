@@ -49,6 +49,7 @@ jobs:
           ENABLED=$(jq -r '.enabled // false' .onb/watch_request.json 2>/dev/null || echo false)
           KERNEL=$(jq -r '.kernel // ""' .onb/watch_request.json 2>/dev/null || echo "")
           HOSTS=$(jq -r '.hosts // ""' .onb/watch_request.json 2>/dev/null || echo "")
+          TIMEOUT=$(jq -r '.timeout_minutes // ""' .onb/watch_request.json 2>/dev/null || echo "")
           if [ "${{ github.event_name }}" = "push" ] && [ "$ENABLED" != "true" ]; then
             echo "watch_request disabled; skipping."
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -63,6 +64,7 @@ jobs:
             echo "run=true"
             echo "kernel=$KERNEL"
             echo "hosts=$HOSTS"
+            echo "timeout_minutes=${TIMEOUT:-355}"
           } >> "$GITHUB_OUTPUT"
           echo "Watching $KERNEL (hosts=${HOSTS:-all})"
 
@@ -95,7 +97,7 @@ jobs:
           ONB_NTFY_TOPIC: ${{ secrets.ONB_NTFY_TOPIC }}
           POLL_SECS: "45"
           # GitHub-hosted jobs hard-cap at 360m, so leave a margin for the persist step.
-          TIMEOUT_MINUTES: ${{ github.event_name == 'workflow_dispatch' && inputs.timeout_minutes || '355' }}
+          TIMEOUT_MINUTES: ${{ github.event_name == 'workflow_dispatch' && inputs.timeout_minutes || steps.req.outputs.timeout_minutes }}
         run: |
           set -u
           notify() {
