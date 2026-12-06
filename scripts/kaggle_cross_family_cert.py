@@ -24,7 +24,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from onb import ONBRuntime, adapt_cartridge, calibrate_host, load_canon, load_nmod, save_nmod, train_cartridge
 from onb.cross_tokenizer import build_cross_tokenizer_facts, resolve_torch_dtype
-from onb.eval import evaluate_conformance
+from onb.eval import evaluate_conformance, evaluate_two_hop_diagnostics
 from onb.trainer import auto_calibrate_threshold, register_cartridge_keys
 
 HOMELAND = "org.onb.homeland"
@@ -160,6 +160,9 @@ def certify_target(spec, path, device, facts_a, facts_b, hops, tmp, canon, prof_
     adapt_cartridge(rt_b, rt_b.cartridges[VAULTCODE], facts_b, steps=adapt_steps, lr=5e-3)
     run_variant(rt_b, facts_a, facts_b, hops, f"{spec['name']} adapted recal per-cart (m=0.20)",
                 debias=False, per_cart=True, margin=0.20, diag=True)
+
+    if os.environ.get("ONB_CERT_DIAG", "1") == "1":
+        evaluate_two_hop_diagnostics(rt_b, hops)
 
     rt_b.detach()
     del model_b, tok_b, rt_b, prof_b
