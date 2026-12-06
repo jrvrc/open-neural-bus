@@ -124,6 +124,32 @@ def _two_hop_accuracy(predict, hop_pairs: List[Tuple[str, str, str]], hop2_templ
     return ok / len(hop_pairs)
 
 
+def _two_hop_breakdown(predict, hop_pairs: List[Tuple[str, str, str]], hop2_template: str, entropy_thresh=None):
+    """Per-hop breakdown: Hop-1 answer recall, final 2-hop recall, and P(final | Hop-1)."""
+    rows = []
+    hop1_ok = final_ok = 0
+    for p_a, ans_a, ans_b in hop_pairs:
+        pred1, _ = predict(p_a, entropy_thresh=entropy_thresh)
+        h1 = pred1.strip() == ans_a.strip()
+        prompt2 = hop2_template.format(p_a=p_a, pred1=pred1)
+        pred2, _ = predict(prompt2, entropy_thresh=entropy_thresh)
+        h2 = pred2.strip() == ans_b.strip()
+        hop1_ok += int(h1)
+        final_ok += int(h2)
+        rows.append({
+            "p_a": p_a, "ans_a": ans_a, "pred1": pred1, "hop1": h1,
+            "ans_b": ans_b, "pred2": pred2, "hop2": h2, "prompt2": prompt2,
+        })
+    n = len(hop_pairs)
+    cond = (sum(r["hop1"] and r["hop2"] for r in rows) / hop1_ok) if hop1_ok else 0.0
+    return {
+        "n": n,
+        "hop1": (hop1_ok / n) if n else 0.0,
+        "final": (final_ok / n) if n else 0.0,
+        "cond": cond,
+    }, rows
+
+
 @torch.no_grad()
 def evaluate_conformance(
     runtime: ONBRuntime,
@@ -175,3 +201,63 @@ def evaluate_conformance(
                 sims = {k: round(v, 3) for k, v in runtime.last_sims.items()}
                 gates = {k: round(v, 3) for k, v in runtime.last_gates.items()}
                 print(f"  [{tag}] '{p}' -> '{target.strip()}' | rank {r_off}->{r_on} | sims={sims} | gates={gates} | top3={top3}")
+
+
+@torch.no_grad()
+def evaluate_two_hop_diagnostics(
+    runtime: ONBRuntime,
+    hop_pairs: List[Tuple[str, str, str]],
+    hop2_template: str = "{p_a}{pred1}. The vault code for{pred1} is",
+    entropy_thresh: float = 0.25,
+    sim_scales=(1.0, 0.8, 0.6, 0.4, 0.0),
+    show_rows: int = 6,
+) -> None:
+    """Separates 2-hop gate failure from token-emission failure.
+
+    Sweeps the per-cartridge similarity thresholds (``scale=1`` uses the calibrated floors, ``0``
+    disables the similarity gate) and reports Hop-1 recall, final 2-hop recall, and conditional
+    Hop-2 recall. Then prints per-pair Hop-2 key sims, gate values, and target ranks.
+    """
+    predict = runtime.predict_next_token
+    saved_thr = runtime.sim_threshold
+    saved_thrs = dict(runtime.sim_thresholds)
+    runtime.mode = "eval"
+
+    print("[2-hop diag] sim-threshold sweep (gated vs ungated entropy):")
+    try:
+        for scale in sim_scales:
+            runtime.sim_threshold = saved_thr * scale
+            runtime.sim_thresholds = {k: v * scale for k, v in saved_thrs.items()}
+            gated, _ = _two_hop_breakdown(predict, hop_pairs, hop2_template, entropy_thresh=entropy_thresh)
+            ungated, _ = _two_hop_breakdown(predict, hop_pairs, hop2_template, entropy_thresh=None)
+            print(
+                f"  scale={scale:.2f} | gated hop1={gated['hop1']*100:.1f}% "
+                f"final={gated['final']*100:.1f}% cond={gated['cond']*100:.1f}% | "
+                f"ungated final={ungated['final']*100:.1f}% cond={ungated['cond']*100:.1f}%"
+            )
+    finally:
+        runtime.sim_threshold = saved_thr
+        runtime.sim_thresholds = saved_thrs
+
+    _, rows = _two_hop_breakdown(predict, hop_pairs, hop2_template, entropy_thresh=entropy_thresh)
+    print(f"[2-hop diag] per-hop rows (scale=1.00, entropy={entropy_thresh}):")
+    for row in rows[:show_rows]:
+        enc = runtime.tokenizer(row["prompt2"], return_tensors="pt").to(runtime.device)
+        ans_id = runtime.tokenizer.encode(row["ans_b"], add_special_tokens=False)[0]
+
+        runtime.mode = "off"
+        l_off = runtime.model(**enc).logits[0, -1]
+        r_off = int((l_off > l_off[ans_id]).sum().item()) + 1
+
+        runtime.mode = "eval"
+        l_on = runtime.model(**enc).logits[0, -1]
+        r_on = int((l_on > l_on[ans_id]).sum().item()) + 1
+        pred2 = runtime.tokenizer.decode([int(l_on.argmax().item())])
+        sims = {k: round(v, 3) for k, v in runtime.last_sims.items()}
+        gates = {k: round(v, 3) for k, v in runtime.last_gates.items()}
+        print(
+            f"  hop1 '{row['pred1'].strip()}' ({'OK' if row['hop1'] else 'MISS'}) -> "
+            f"'{row['ans_b'].strip()}' pred2='{pred2.strip()}' ({'OK' if row['hop2'] else 'MISS'}) | "
+            f"rank {r_off}->{r_on} | sims={sims} | gates={gates}"
+        )
+    runtime.mode = "eval"

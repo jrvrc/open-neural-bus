@@ -79,6 +79,21 @@ These milestones close the gap between research prototype and production use cas
 
 ---
 
+## `v0.3.1`: Highest-ROI Next Steps (Prioritized)
+
+Sourced from `suggestions.txt` (2026-12-06 external review), ordered by return on effort. None of these may regress the `v0.1.0` conformance guards.
+
+1. **Diagnose the cross-family `2-Hop KV` drop (Granite `16.7%`, Phi `33.3%`).** *IN PROGRESS (`exp/two-hop-diagnosis`).*
+   - First read the `parity:` gated-vs-ungated `2-Hop KV` line and `show_diag=True`: if ungated jumps back toward `75-100%`, the hardcoded `entropy_thresh=0.25` gate is silently switching ONB off on Hop-2.
+   - Second suspect: `_adaptive_threshold(..., ceiling=0.75)` clamps both Phi cartridges to `0.750`, which may block valid Hop-2 triggers (`Solo B` already dipped to `75%`). Granite is also far more confident (`BarePPL=10.73`) than Qwen-0.5B, so a confident host can push exact-match tokens under the entropy gate.
+   - Add a per-hop breakdown (Hop-1 answer, Hop-2 key sims/gates, target rank) plus a `sim_threshold` sweep (`1.0 -> 0.4 -> 0`) to separate gate failure from token-emission/composition failure.
+2. **Relative / Z-Score gate calibration:** replace the absolute `[0.50, 0.75]` cosine floor with `z = (sim - mu_neutral) / sigma_neutral` (see `v0.3.x` below). Fixes the Phi `0.750` ceiling clash **and** the open paraphrase `75% -> 100%` cross-host recall gap in one change.
+3. **Cross-tokenizer + multi-token `onb adapt --prompt-only`:** decode Host A completions and train Host B through `_sequence_loss` so zero-label re-seating works across `Qwen2.5 -> Pythia / Granite / Phi-4 / SmolLM2` (see `v0.3.x` below).
+4. **KV-cache (`past_key_values`) + `batch_size > 1` in `ONBRuntime`:** current `generate_ids()` re-forwards the full prompt every token and assumes `batch_size = 1` (see `v0.3.x` below). Required for real local chat and `7B+`.
+5. **Capacity + LoRA head-to-head (`100-500` facts, CounterFact / MQuAKE):** the top skeptic question. Compare one `rank=64/128` `.nmod` cartridge vs merged LoRA on fact recall, WikiText-2 PPL drift, `4-8` cartridge interference, and re-seat time `0.5B -> 1.5B`. Feeds the `v0.4` Standard Knowledge & LoRA Head-to-Head Suite.
+
+---
+
 ## `v0.3.x`: Runtime, CLI & Certification Hardening (Next Up)
 
 Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators land. None of these should regress the `v0.1.0` conformance guards.

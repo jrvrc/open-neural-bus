@@ -1,7 +1,7 @@
 """CPU tests for `onb train` parsing and entropy-gated/ungated eval parity."""
 
 from onb.cli import build_parser
-from onb.eval import _accuracy, _two_hop_accuracy
+from onb.eval import _accuracy, _two_hop_accuracy, _two_hop_breakdown
 
 
 def test_train_parser_exposes_training_flags():
@@ -57,6 +57,42 @@ def test_two_hop_accuracy_parity_switches_entropy_gate():
     template = "{p_a}{pred1}. The vault code for{pred1} is"
     assert _two_hop_accuracy(predict, hops, template, entropy_thresh=0.25) == 1.0
     assert _two_hop_accuracy(predict, hops, template, entropy_thresh=None) == 0.0
+
+
+def test_two_hop_breakdown_separates_hop1_and_hop2_failures():
+    first = {
+        "The homeland of Vaelor is": " France",
+        "The homeland of Kaelen is": " Canada",
+    }
+
+    def predict(prompt, entropy_thresh=None):
+        if prompt in first:
+            return first[prompt], 0.0
+        return (" Blue", 0.0) if entropy_thresh is not None else (" Green", 0.0)
+
+    hops = [
+        ("The homeland of Vaelor is", "France", "Blue"),
+        ("The homeland of Kaelen is", "Canada", "Red"),
+    ]
+    template = "{p_a}{pred1}. The vault code for{pred1} is"
+    summary, rows = _two_hop_breakdown(predict, hops, template, entropy_thresh=0.25)
+    assert summary["n"] == 2
+    assert summary["hop1"] == 1.0
+    assert summary["final"] == 0.5
+    assert summary["cond"] == 0.5
+    assert [r["hop1"] for r in rows] == [True, True]
+    assert [r["hop2"] for r in rows] == [True, False]
+
+    # A broken first hop must not be credited as a conditional second-hop success.
+    def bad_first(prompt, entropy_thresh=None):
+        if prompt in first:
+            return " Spain", 0.0
+        return " Blue", 0.0
+
+    summary_bad, rows_bad = _two_hop_breakdown(bad_first, hops, template, entropy_thresh=0.25)
+    assert summary_bad["hop1"] == 0.0
+    assert summary_bad["cond"] == 0.0
+    assert all(not r["hop1"] for r in rows_bad)
 
 def test_prompt_only_parser_and_prompt_loader(tmp_path):
     from onb.cli import _load_prompts
