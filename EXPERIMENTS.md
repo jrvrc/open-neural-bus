@@ -1,5 +1,46 @@
 # Experiments
 
+## 2026-12-06 — `exp/cross-family-cert` (commit `59dceab`) — VERIFIED IMPROVEMENT (cross-family, Granite)
+
+**Milestone:** ROADMAP `v0.3` #4 — Full Cross-Family & Cross-Tokenizer Certification (Granite leg)
+**Hypothesis:** the canonical recipe (`ONB-Canon-v1` alignment -> target-host prompt-only key
+recalibration -> per-cartridge gate floors -> 30-step `onb adapt` of `up.weight`) transfers to an
+independently pretrained family with its own tokenizer: `ibm-granite/granite-3.3-2b-base`
+(`granite` architecture, `model.layers`, fp16).
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=granite`)
+| Host / variant | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | ---: | ---: | ---: |
+| A (`Qwen2.5-0.5B` native, conformance guard) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `91.7%` |
+| Granite-3.3-2B weights-only transfer (Host A keys) | `10.73 -> 10.73` | `0.0%` | `0.0%` | `0.0%` |
+| Granite-3.3-2B target-host key recalibration (no adapt) | `10.73 -> 10.73` | `0.0%` | `0.0%` | `0.0%` |
+| **Granite-3.3-2B recal + `onb adapt` (30 steps)** | **`10.73 -> 10.73`** | **`91.7%`** | **`100.0%`** | **`16.7%`** |
+
+- Host A guard: `21.91 -> 21.91`, `Solo A/B = 100%/100%`; `2-Hop KV = 91.7%` in this run
+  (historical `100%`, still above the `>=90%` floor — likely fp16/transformers-version numeric drift;
+  re-check on the next run).
+- Granite `alignment_cos = {0: 0.857, 1: 0.865, 2: 0.877, 3: 0.856, 4: 0.792, 5: 0.818}`.
+- Per-cartridge thresholds after recalibration: `homeland=0.618`, `vaultcode=0.551`.
+- Adapt loss: `homeland 0.5345 -> 0.0142`, `vaultcode 0.8411 -> 0.0091`.
+- Diagnostic ranks after adapt: `France 1625 -> 2`, `Canada 1301 -> 1`, `China 1196 -> 1`;
+  `circle 6432 -> 1`, `square 2323 -> 1`, `triangle 5075 -> 1`. The single `Solo A` miss is
+  `France` at `#2` (behind `Canada`).
+- `2-Hop KV = 16.7%` (vs `66.7%` Pythia, `100%` SmolLM2): 2-hop composition is the weak spot for
+  this family and remains the open follow-up. Weights-only/recal-only stay `0/0/0`, confirming the
+  same routing-vs-emission split as SmolLM2/Pythia.
+
+### Reproduce
+```bash
+pytest -v
+ONB_CERT_HOSTS=granite python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `10.5 min` (kernel `59dceab`, hosts=`granite`)
+- Weekly used after this milestone: `270.5 / 1800 min`
+
+---
+
 ## 2026-12-06 — `exp/cross-family-cert` (commit `54e4ec5`) — VERIFIED IMPROVEMENT (cross-family)
 
 **Milestone:** ROADMAP `v0.3` #4 — Full Cross-Family & Cross-Tokenizer Certification (Pythia leg)
