@@ -2,9 +2,9 @@
 
 - kernel: `jrvrc123/onb-auto-runner`
 - branch: `exp/cross-family-cert`
-- commit: `469ea26d76a050cc051f2eaa500e69cc306fa896`
-- hosts: `granite`
-- status: **QUEUED**
-- checked: `2026-12-06T13:07:51Z`
+- commit: `fbef261f06dec592e613c44c3c53a33494f75456`
+- hosts: `phi`
+- status: **COMPLETE**
+- checked: `2026-12-06T20:37:52Z`
 
 See `.onb/kaggle_summary.txt` / `.onb/kaggle_run.log` when present.
