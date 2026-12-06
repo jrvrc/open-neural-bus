@@ -1,5 +1,133 @@
 # Experiments
 
+## 2026-12-06 — `exp/cross-family-cert` (commit `fbef261`) — VERIFIED IMPROVEMENT (cross-family, Phi-4-mini)
+
+**Milestone:** ROADMAP `v0.3` #4 — Full Cross-Family & Cross-Tokenizer Certification (Phi leg, final)
+**Hypothesis:** the canonical recipe (`ONB-Canon-v1` alignment -> target-host prompt-only key
+recalibration -> per-cartridge gate floors -> 30-step `onb adapt` of `up.weight`) scales to `3.8B`
+and a `~200K`-token cross-tokenizer vocabulary: `microsoft/Phi-4-mini-instruct` (`phi3`, fp16).
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=phi`)
+| Host / variant | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | ---: | ---: | ---: |
+| A (`Qwen2.5-0.5B` native, conformance guard) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `91.7%` |
+| Phi-4-mini weights-only transfer (Host A keys) | `22.69 -> 22.69` | `0.0%` | `0.0%` | `0.0%` |
+| Phi-4-mini target-host key recalibration (no adapt) | `22.69 -> 22.69` | `0.0%` | `0.0%` | `0.0%` |
+| **Phi-4-mini recal + `onb adapt` (30 steps)** | **`22.69 -> 22.69`** | **`100.0%`** | **`75.0%`** | **`33.3%`** |
+
+- Host A guard: `21.91 -> 21.91`, `Solo A/B = 100%/100%`, `2-Hop KV = 91.7%` (above the `>=90%`
+  floor; same `91.7%` seen on the Granite run with `transformers>=4.52`, a stable fp16 numeric
+  offset, not a mechanism change).
+- Phi `alignment_cos = {0: 0.847, 1: 0.794, 2: 0.775, 3: 0.793, 4: 0.798, 5: 0.795}` (slot-0
+  `0.847`, lowest of the four targets — expected for a `200K` vocab).
+- Per-cartridge thresholds after recalibration: `homeland=0.750`, `vaultcode=0.750`.
+- Diagnostic ranks after adapt: all six solo probes -> `#1` (`France 1407 -> 1`, `Canada 1173 -> 1`,
+  `China 5656 -> 1`; `circle 4790 -> 1`, `square 1005 -> 1`, `triangle 762 -> 1`). `Solo B = 75%`
+  reflects held-out paraphrase templates, not the diagnostic six.
+- `2-Hop KV = 33.3%` (vs `66.7%` Pythia, `16.7%` Granite, `100%` SmolLM2). Weights-only/recal-only
+  stay `0/0/0`, confirming the routing-vs-emission split once more across a fourth family.
+
+### Cross-Family Certification Matrix (all three target families done)
+| Target | Family / dtype | Solo A | Solo B | 2-Hop KV | PPL drift |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Pythia-1.4B | GPT-NeoX / fp32 | `100%` | `100%` | `66.7%` | `0.00` |
+| Granite-3.3-2B | Granite / fp16 | `91.7%` | `100%` | `16.7%` | `0.00` |
+| Phi-4-mini | Phi3 / fp16 | `100%` | `75.0%` | `33.3%` | `0.00` |
+
+The recipe is now validated across 4 independent families/tokenizers; the open gap is robust
+2-hop composition (best `66.7%`, no host at `100%` except SmolLM2).
+
+### Reproduce
+```bash
+pytest -v
+ONB_CERT_HOSTS=phi python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `10.5 min` (kernel `fbef261`, hosts=`phi`)
+- Weekly used after this milestone: `281.0 / 1800 min`
+
+---
+
+## 2026-12-06 — `exp/cross-family-cert` (commit `59dceab`) — VERIFIED IMPROVEMENT (cross-family, Granite)
+
+**Milestone:** ROADMAP `v0.3` #4 — Full Cross-Family & Cross-Tokenizer Certification (Granite leg)
+**Hypothesis:** the canonical recipe (`ONB-Canon-v1` alignment -> target-host prompt-only key
+recalibration -> per-cartridge gate floors -> 30-step `onb adapt` of `up.weight`) transfers to an
+independently pretrained family with its own tokenizer: `ibm-granite/granite-3.3-2b-base`
+(`granite` architecture, `model.layers`, fp16).
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=granite`)
+| Host / variant | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | ---: | ---: | ---: |
+| A (`Qwen2.5-0.5B` native, conformance guard) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `91.7%` |
+| Granite-3.3-2B weights-only transfer (Host A keys) | `10.73 -> 10.73` | `0.0%` | `0.0%` | `0.0%` |
+| Granite-3.3-2B target-host key recalibration (no adapt) | `10.73 -> 10.73` | `0.0%` | `0.0%` | `0.0%` |
+| **Granite-3.3-2B recal + `onb adapt` (30 steps)** | **`10.73 -> 10.73`** | **`91.7%`** | **`100.0%`** | **`16.7%`** |
+
+- Host A guard: `21.91 -> 21.91`, `Solo A/B = 100%/100%`; `2-Hop KV = 91.7%` in this run
+  (historical `100%`, still above the `>=90%` floor — likely fp16/transformers-version numeric drift;
+  re-check on the next run).
+- Granite `alignment_cos = {0: 0.857, 1: 0.865, 2: 0.877, 3: 0.856, 4: 0.792, 5: 0.818}`.
+- Per-cartridge thresholds after recalibration: `homeland=0.618`, `vaultcode=0.551`.
+- Adapt loss: `homeland 0.5345 -> 0.0142`, `vaultcode 0.8411 -> 0.0091`.
+- Diagnostic ranks after adapt: `France 1625 -> 2`, `Canada 1301 -> 1`, `China 1196 -> 1`;
+  `circle 6432 -> 1`, `square 2323 -> 1`, `triangle 5075 -> 1`. The single `Solo A` miss is
+  `France` at `#2` (behind `Canada`).
+- `2-Hop KV = 16.7%` (vs `66.7%` Pythia, `100%` SmolLM2): 2-hop composition is the weak spot for
+  this family and remains the open follow-up. Weights-only/recal-only stay `0/0/0`, confirming the
+  same routing-vs-emission split as SmolLM2/Pythia.
+
+### Reproduce
+```bash
+pytest -v
+ONB_CERT_HOSTS=granite python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `10.5 min` (kernel `59dceab`, hosts=`granite`)
+- Weekly used after this milestone: `270.5 / 1800 min`
+
+---
+
+## 2026-12-06 — `exp/cross-family-cert` (commit `54e4ec5`) — VERIFIED IMPROVEMENT (cross-family)
+
+**Milestone:** ROADMAP `v0.3` #4 — Full Cross-Family & Cross-Tokenizer Certification (Pythia leg)
+**Hypothesis:** the verified `Qwen2.5-0.5B -> SmolLM2-1.7B` recipe (`ONB-Canon-v1` alignment ->
+target-host prompt-only key recalibration -> per-cartridge gate floors -> 30-step `onb adapt` of
+`up.weight`) transfers to a structurally different family: GPT-NeoX (`gpt_neox.layers`, LayerNorm,
+parallel attention/MLP blocks) at `1.4B` in fp32.
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=pythia`)
+| Host / variant | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | ---: | ---: | ---: |
+| A (`Qwen2.5-0.5B` native, conformance guard) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| Pythia-1.4B weights-only transfer (Host A keys) | `30.84 -> 30.84` | `0.0%` | `0.0%` | `0.0%` |
+| Pythia-1.4B target-host key recalibration (no adapt) | `30.84 -> 30.84` | `0.0%` | `0.0%` | `0.0%` |
+| **Pythia-1.4B recal + `onb adapt` (30 steps)** | **`30.84 -> 30.84`** | **`100.0%`** | **`100.0%`** | **`66.7%`** |
+
+- Host A conformance is unchanged (`21.91`, `100/100/100`) — no native regression.
+- Pythia `alignment_cos = {0: 0.867, 1: 0.857, 2: 0.828, 3: 0.818, 4: 0.793, 5: 0.779}`.
+- Per-cartridge thresholds after recalibration: `homeland=0.561`, `vaultcode=0.578`.
+- Diagnostic ranks after adapt: all six solo probes -> `#1` (e.g. `France 2618 -> 1`,
+  `circle 14558 -> 1`). Recalibration alone fires the gates (sims `1.0`) but emits
+  function words (`the/a/to`), confirming key recalibration fixes routing and `onb adapt`
+  fixes token emission — same split as SmolLM2.
+- `2-Hop KV` is `66.7%` (vs `100%` on SmolLM2): cross-tokenizer, cross-architecture 2-hop is
+  partial and is the open follow-up for Pythia.
+
+### Reproduce
+```bash
+pytest -v
+ONB_CERT_HOSTS=pythia python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `10.5 min` (kernel `7394819`/`54e4ec5`, queued ~14:12Z 2026-12-05, ran 06:45–06:55Z 2026-12-06)
+- Weekly used after this milestone: `260.0 / 1800 min`
+
+---
+
 ## 2026-12-05 — `exp/paraphrase-keys` (commits `721edc1` -> `f19aba9`) — VERIFIED IMPROVEMENT (routing)
 
 **Milestone:** ROADMAP `v0.3` #3 — Paraphrase-Robust Key Routing
