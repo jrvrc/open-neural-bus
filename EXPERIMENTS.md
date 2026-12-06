@@ -1,5 +1,43 @@
 # Experiments
 
+## 2026-12-06 — `exp/cross-family-cert` (commit `54e4ec5`) — VERIFIED IMPROVEMENT (cross-family)
+
+**Milestone:** ROADMAP `v0.3` #4 — Full Cross-Family & Cross-Tokenizer Certification (Pythia leg)
+**Hypothesis:** the verified `Qwen2.5-0.5B -> SmolLM2-1.7B` recipe (`ONB-Canon-v1` alignment ->
+target-host prompt-only key recalibration -> per-cartridge gate floors -> 30-step `onb adapt` of
+`up.weight`) transfers to a structurally different family: GPT-NeoX (`gpt_neox.layers`, LayerNorm,
+parallel attention/MLP blocks) at `1.4B` in fp32.
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=pythia`)
+| Host / variant | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | --- | ---: | ---: | ---: |
+| A (`Qwen2.5-0.5B` native, conformance guard) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| Pythia-1.4B weights-only transfer (Host A keys) | `30.84 -> 30.84` | `0.0%` | `0.0%` | `0.0%` |
+| Pythia-1.4B target-host key recalibration (no adapt) | `30.84 -> 30.84` | `0.0%` | `0.0%` | `0.0%` |
+| **Pythia-1.4B recal + `onb adapt` (30 steps)** | **`30.84 -> 30.84`** | **`100.0%`** | **`100.0%`** | **`66.7%`** |
+
+- Host A conformance is unchanged (`21.91`, `100/100/100`) — no native regression.
+- Pythia `alignment_cos = {0: 0.867, 1: 0.857, 2: 0.828, 3: 0.818, 4: 0.793, 5: 0.779}`.
+- Per-cartridge thresholds after recalibration: `homeland=0.561`, `vaultcode=0.578`.
+- Diagnostic ranks after adapt: all six solo probes -> `#1` (e.g. `France 2618 -> 1`,
+  `circle 14558 -> 1`). Recalibration alone fires the gates (sims `1.0`) but emits
+  function words (`the/a/to`), confirming key recalibration fixes routing and `onb adapt`
+  fixes token emission — same split as SmolLM2.
+- `2-Hop KV` is `66.7%` (vs `100%` on SmolLM2): cross-tokenizer, cross-architecture 2-hop is
+  partial and is the open follow-up for Pythia.
+
+### Reproduce
+```bash
+pytest -v
+ONB_CERT_HOSTS=pythia python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `10.5 min` (kernel `7394819`/`54e4ec5`, queued ~14:12Z 2026-12-05, ran 06:45–06:55Z 2026-12-06)
+- Weekly used after this milestone: `260.0 / 1800 min`
+
+---
+
 ## 2026-12-05 — `exp/paraphrase-keys` (commits `721edc1` -> `f19aba9`) — VERIFIED IMPROVEMENT (routing)
 
 **Milestone:** ROADMAP `v0.3` #3 — Paraphrase-Robust Key Routing
