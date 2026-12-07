@@ -118,6 +118,23 @@ def test_train_parser_exposes_paraphrase_key_flags():
     assert args.key_prototypes == 16
 
 
+def test_hop2_prompt_contexts_isolate_carried_prefix():
+    from onb.eval import HOP2_CLEAN_TEMPLATE, HOP2_PREFIX_TEMPLATE, hop2_prompt
+
+    p_a = "The homeland of Vaelor is"
+    assert hop2_prompt(p_a, "France", "prefix") == (
+        f"{p_a}France. The vault code forFrance is"
+    )
+    assert hop2_prompt(p_a, "France", "clean") == "The vault code for France is"
+    assert HOP2_PREFIX_TEMPLATE != HOP2_CLEAN_TEMPLATE
+    try:
+        hop2_prompt(p_a, "France", "bogus")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown hop2 context should raise")
+
+
 def test_final_query_gates_drops_cartridges_closed_at_query():
     import torch
 
