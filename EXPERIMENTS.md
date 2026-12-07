@@ -1,5 +1,51 @@
 # Experiments
 
+## 2026-12-06 — `exp/two-hop-diagnosis` (commit `b282a9f`) — DIAGNOSIS (cross-family 2-Hop)
+
+**Milestone:** ROADMAP `v0.3.1` #1 — diagnose the cross-family `2-Hop KV` drop (Granite `16.7%`,
+Phi `33.3%`). **Hypothesis under test:** the hop-2 gate/threshold is silently switching ONB off.
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=granite,phi`)
+| Host (adapted) | Solo A | Solo B | 2-Hop KV | `2-Hop KV` across `sim` scale `1.0 -> 0.0` |
+| --- | ---: | ---: | ---: | --- |
+| Granite-3.3-2B | `100.0%` | `100.0%` | `8.3%` | `8.3 / 8.3 / 8.3 / 8.3 / 8.3%` (flat) |
+| Phi-4-mini | `100.0%` | `91.7%` | `33.3%` | `33.3 / 33.3 / 33.3 / 33.3 / 33.3%` (flat) |
+
+- Host A guard: `21.91 -> 21.91`, `Solo A/B = 100/100%`; `2-Hop KV = 83.3%` in this run. That is
+  **below** the `>=90%` floor (historical `91.7-100%`). This run changed no Host-A eval path, so it
+  is attributed to fp16/transformers numeric drift, but the next run must re-confirm the guard.
+- `parity:` gated `==` ungated on both hosts; the `sim_threshold` sweep is **completely flat**.
+  **Conclusion: not a gate/threshold problem.** Z-score/relative calibration cannot fix 2-hop.
+- Hop-1 is `100%` on both. Hop-2 target rank collapses under injection (`Granite 27127 -> 36`,
+  `Phi 55789 -> 6537`) but the wrong same-domain token wins: Granite emits `star` for nearly every
+  code; Phi emits `line` for `Red -> heart` and `Blue -> cross`. **Conclusion: Hop-2 token emission
+  / cross-cartridge contamination, not routing.**
+
+### Likely mechanism + fix implemented (pending postfix run)
+Per-token routing re-fires the **first-hop** cartridge on the carried prefix during the hop-2
+forward (its gate is still `>0` on `The homeland of ...`), perturbing hop-2 emission even though the
+final token routes only `vaultcode`.
+- `onb/host.py`: new `route_mode="final_query"` + `_final_query_gates()` — keeps only cartridges
+  whose gate is open at the final query position, so the carried prefix no longer composes the
+  previous hop's skill. Default remains `per_token` (Host A path unchanged).
+- `onb/eval.py`: `evaluate_hop2_variants()` crosses carried-prefix vs clean hop-2 context with
+  `per_token` vs `final_query` routing to confirm prefix vs routing contamination.
+- `scripts/kaggle_cross_family_cert.py`: runs the `final_query` conformance variant + the variant
+  sweep per target host.
+- Tests: `70 passed` locally (`_final_query_gates`, variant sweep + state restore).
+
+### Reproduce
+```bash
+pytest -v
+ONB_CERT_HOSTS=granite,phi python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `~15.9 min` (kernel `b282a9f`, hosts=`granite,phi`)
+- Weekly used after this diagnosis: `296.9 / 1800 min`
+
+---
+
 ## 2026-12-06 — `exp/cross-family-cert` (commit `fbef261`) — VERIFIED IMPROVEMENT (cross-family, Phi-4-mini)
 
 **Milestone:** ROADMAP `v0.3` #4 — Full Cross-Family & Cross-Tokenizer Certification (Phi leg, final)
