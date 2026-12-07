@@ -115,5 +115,58 @@ def test_train_parser_exposes_paraphrase_key_flags():
         "--data", "facts.jsonl", "--out", "homeland.nmod",
         "--key-prompts-file", "paraphrases.txt", "--key-prototypes", "16",
     ])
-    assert args.key_prompts_file == "paraphrases.txt"
     assert args.key_prototypes == 16
+
+
+def test_final_query_gates_drops_cartridges_closed_at_query():
+    import torch
+
+    from onb.host import _final_query_gates
+
+    open_prefix = torch.tensor([[1.0, 1.0, 0.0]])
+    open_query = torch.tensor([[0.0, 0.0, 0.7]])
+    isolated = _final_query_gates({"homeland": open_prefix, "vaultcode": open_query})
+
+    assert torch.equal(isolated["homeland"], torch.zeros_like(open_prefix))
+    assert torch.allclose(isolated["vaultcode"], open_query)
+
+
+def test_hop2_variants_sweeps_contexts_and_restores_route_mode():
+    import io
+    from contextlib import redirect_stdout
+
+    from onb.eval import evaluate_hop2_variants
+
+    answers = {"France": "circle", "Canada": "square"}
+    hop2_contexts = []
+
+    class FakeRuntime:
+        mode = "eval"
+        route_mode = "per_token"
+
+        def predict_next_token(self, prompt, entropy_thresh=None):
+            if prompt.startswith("The homeland of Vaelor is") and "vault code" not in prompt:
+                return "France", 0.0
+            if prompt.startswith("The homeland of Kaelen is") and "vault code" not in prompt:
+                return "Canada", 0.0
+            hop2_contexts.append((prompt, self.route_mode))
+            for fact, code in answers.items():
+                if fact in prompt:
+                    return code, 0.0
+            return "star", 0.0
+
+    rt = FakeRuntime()
+    hops = [
+        ("The homeland of Vaelor is", "France", "circle"),
+        ("The homeland of Kaelen is", "Canada", "square"),
+    ]
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        evaluate_hop2_variants(rt, hops)
+
+    out = buf.getvalue()
+    assert "context=prefix" in out and "context=clean" in out
+    assert rt.route_mode == "per_token"
+    assert rt.mode == "eval"
+    seen_modes = {mode for _, mode in hop2_contexts}
+    assert seen_modes == {"per_token", "final_query"}

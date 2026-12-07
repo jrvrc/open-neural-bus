@@ -261,3 +261,43 @@ def evaluate_two_hop_diagnostics(
             f"rank {r_off}->{r_on} | sims={sims} | gates={gates}"
         )
     runtime.mode = "eval"
+
+
+HOP2_CONTEXTS = (
+    ("prefix", "{p_a}{pred1}. The vault code for{pred1} is"),
+    ("clean", "The vault code for {pred1} is"),
+)
+
+
+@torch.no_grad()
+def evaluate_hop2_variants(
+    runtime: ONBRuntime,
+    hop_pairs: List[Tuple[str, str, str]],
+    entropy_thresh: float = 0.25,
+) -> None:
+    """Separates carried-prefix contamination from cartridge-routing contamination on Hop-2.
+
+    Crosses the hop-2 prompt context (``prefix`` = carried first-hop text, ``clean`` = isolated
+    second-hop question) with the route mode (``per_token`` re-fires the first-hop cartridge on
+    the carried prefix; ``final_query`` keeps only the cartridge that owns the final token).
+    """
+    predict = runtime.predict_next_token
+    saved_mode = runtime.mode
+    saved_route = runtime.route_mode
+    runtime.mode = "eval"
+    print("[hop2 variant] context x route_mode (hop1 / final / P(final|hop1)):")
+    try:
+        for ctx_label, template in HOP2_CONTEXTS:
+            for route_mode in ("per_token", "final_query"):
+                runtime.route_mode = route_mode
+                summary, _ = _two_hop_breakdown(
+                    predict, hop_pairs, template, entropy_thresh=entropy_thresh
+                )
+                print(
+                    f"  context={ctx_label:<6} route={route_mode:<11} "
+                    f"hop1={summary['hop1']*100:.1f}% final={summary['final']*100:.1f}% "
+                    f"cond={summary['cond']*100:.1f}%"
+                )
+    finally:
+        runtime.mode = saved_mode
+        runtime.route_mode = saved_route
