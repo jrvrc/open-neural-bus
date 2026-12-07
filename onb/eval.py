@@ -112,6 +112,27 @@ def evaluate_sequence_targets(
     )
 
 
+# Two ways to build the Hop-2 prompt. ``prefix`` is the naive carried-context composition
+# (the original first-hop question remains in front of the second-hop question); ``clean``
+# passes only the intermediate answer. The cross-family diagnosis showed the carried prefix
+# is what breaks Hop-2 emission, independent of cartridge routing.
+HOP2_PREFIX_TEMPLATE = "{p_a}{pred1}. The vault code for{pred1} is"
+HOP2_CLEAN_TEMPLATE = "The vault code for {pred1} is"
+HOP2_CONTEXTS = {
+    "prefix": HOP2_PREFIX_TEMPLATE,
+    "clean": HOP2_CLEAN_TEMPLATE,
+}
+
+
+def hop2_prompt(prompt_a: str, pred1: str, context: str = "clean") -> str:
+    """Builds the Hop-2 prompt for ``context`` (``"prefix"`` or ``"clean"``)."""
+    try:
+        template = HOP2_CONTEXTS[context]
+    except KeyError:
+        raise ValueError(f"Unknown hop2 context {context!r}.") from None
+    return template.format(p_a=prompt_a, pred1=pred1)
+
+
 def _two_hop_accuracy(predict, hop_pairs: List[Tuple[str, str, str]], hop2_template: str, entropy_thresh=None) -> float:
     """Two-step composition through the host KV path, optionally entropy-gated."""
     if not hop_pairs:
@@ -157,7 +178,7 @@ def evaluate_conformance(
     facts_b: List[Tuple[str, str]],
     hop_pairs: List[Tuple[str, str, str]],
     label: str,
-    hop2_template: str = "{p_a}{pred1}. The vault code for{pred1} is",
+    hop2_template: str = HOP2_PREFIX_TEMPLATE,
     show_diag: bool = False,
     entropy_thresh: float = 0.25,
 ) -> None:
@@ -207,7 +228,7 @@ def evaluate_conformance(
 def evaluate_two_hop_diagnostics(
     runtime: ONBRuntime,
     hop_pairs: List[Tuple[str, str, str]],
-    hop2_template: str = "{p_a}{pred1}. The vault code for{pred1} is",
+    hop2_template: str = HOP2_PREFIX_TEMPLATE,
     entropy_thresh: float = 0.25,
     sim_scales=(1.0, 0.8, 0.6, 0.4, 0.0),
     show_rows: int = 6,
@@ -263,12 +284,6 @@ def evaluate_two_hop_diagnostics(
     runtime.mode = "eval"
 
 
-HOP2_CONTEXTS = (
-    ("prefix", "{p_a}{pred1}. The vault code for{pred1} is"),
-    ("clean", "The vault code for {pred1} is"),
-)
-
-
 @torch.no_grad()
 def evaluate_hop2_variants(
     runtime: ONBRuntime,
@@ -287,7 +302,7 @@ def evaluate_hop2_variants(
     runtime.mode = "eval"
     print("[hop2 variant] context x route_mode (hop1 / final / P(final|hop1)):")
     try:
-        for ctx_label, template in HOP2_CONTEXTS:
+        for ctx_label, template in HOP2_CONTEXTS.items():
             for route_mode in ("per_token", "final_query"):
                 runtime.route_mode = route_mode
                 summary, _ = _two_hop_breakdown(

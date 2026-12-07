@@ -1,5 +1,61 @@
 # Experiments
 
+## 2026-12-07 — `exp/two-hop-diagnosis` (commit `bc1092b`) — NULL (routing) + ROOT CAUSE (carried prefix)
+
+**Milestone:** ROADMAP `v0.3.1` #1 — confirm the Hop-2 contamination mechanism.
+**Hypothesis:** `route_mode="final_query"` (only cartridges open at the final query position) stops
+the first-hop cartridge from re-firing on the carried prefix, lifting `2-Hop KV`.
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=granite,phi`, kernel v25)
+| Host (adapted) | Solo A | Solo B | 2-Hop KV | `final_query` 2-Hop | clean-context 2-Hop |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Granite-3.3-2B | `91.7%` | `91.7%` | `8.3%` | `8.3%` | **`83.3%`** |
+| Phi-4-mini | `100.0%` | `91.7%` | `41.7%` | `41.7%` | **`91.7%`** |
+
+### `[hop2 variant]` context x route_mode (hop1 / final / P(final|hop1))
+```
+Granite  context=prefix route=per_token   hop1=91.7% final=8.3%  cond=0.0%
+Granite  context=prefix route=final_query hop1=91.7% final=8.3%  cond=0.0%
+Granite  context=clean  route=per_token   hop1=91.7% final=83.3% cond=90.9%
+Granite  context=clean  route=final_query hop1=91.7% final=83.3% cond=90.9%
+Phi      context=prefix route=per_token   hop1=100%  final=41.7% cond=41.7%
+Phi      context=prefix route=final_query hop1=100%  final=41.7% cond=41.7%
+Phi      context=clean  route=per_token   hop1=100%  final=91.7% cond=91.7%
+Phi      context=clean  route=final_query hop1=100%  final=91.7% cond=91.7%
+```
+
+- **`route_mode` is irrelevant**: `per_token == final_query` in every cell. The `final_query` fix is
+  **null**; do not promote it as a composition default.
+- **Carried-prefix text is the root cause**: switching the Hop-2 prompt from
+  `"{p_a}{pred1}. The vault code for{pred1} is"` to `"The vault code for {pred1} is"` lifts
+  `2-Hop KV` from `8.3% -> 83.3%` (Granite) and `41.7% -> 91.7%` (Phi). It is the first-hop
+  question text left in front of the second-hop query — not cartridge routing — that corrupts
+  Hop-2 emission.
+- Host A guard re-confirmed: `21.91 -> 21.91`, `Solo A/B = 100/100%`, `2-Hop KV = 91.7%`
+  (`>=90` floor; the v24 `83.3%` was transient numeric drift).
+- Granite adapted: `Solo A 91.7%`, `Solo B 91.7%`, `2-Hop 8.3%` (prefix) / `83.3%` (clean).
+  Phi adapted: `Solo A 100%`, `Solo B 91.7%`, `2-Hop 41.7%` (prefix) / `91.7%` (clean).
+
+### Implementation (this run)
+- `onb/eval.py`: `HOP2_PREFIX_TEMPLATE` / `HOP2_CLEAN_TEMPLATE` / `HOP2_CONTEXTS` + `hop2_prompt()`;
+  `evaluate_conformance` still defaults to the prefix template (metric unchanged).
+- `scripts/kaggle_cross_family_cert.py`: adds `Host A ... + clean hop-2 context` and
+  `<target> adapted + clean hop-2 context` conformance rows so the next run certifies the clean
+  composition on all hosts.
+- Tests: `71 passed` locally; `py_compile` OK.
+
+### Reproduce
+```bash
+pytest -v
+ONB_CERT_HOSTS=granite,phi python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `16.1 min` (kernel `bc1092b`, hosts=`granite,phi`)
+- Weekly used after this run: `313.0 / 1800 min` (soft cap `1440`)
+
+---
+
 ## 2026-12-06 — `exp/two-hop-diagnosis` (commit `b282a9f`) — DIAGNOSIS (cross-family 2-Hop)
 
 **Milestone:** ROADMAP `v0.3.1` #1 — diagnose the cross-family `2-Hop KV` drop (Granite `16.7%`,
