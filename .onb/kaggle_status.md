@@ -2,9 +2,9 @@
 
 - kernel: `jrvrc123/onb-auto-runner`
 - branch: `exp/two-hop-diagnosis`
-- commit: `ec05d396d041be93536cbe2c5e9ee39f236e319a`
+- commit: `7a246cb0f36bc827298cf4ece3fdc1d74e462dcd`
 - hosts: `granite,phi`
 - status: **QUEUED**
-- checked: `2026-12-07T09:12:30Z`
+- checked: `2026-12-07T22:05:32Z`
 
 See `.onb/kaggle_summary.txt` / `.onb/kaggle_run.log` when present.

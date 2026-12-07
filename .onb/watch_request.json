@@ -1,9 +1,9 @@
 {
-  "enabled": true,
+  "enabled": false,
   "kernel": "jrvrc123/onb-auto-runner",
   "hosts": "granite,phi",
   "timeout_minutes": 120,
   "requested_at": "2026-12-07T19:51:00Z",
   "last_status": "QUEUED",
-  "last_checked": "2026-12-07T19:51:00Z"
+  "last_checked": "2026-12-07T22:05:32Z"
 }
