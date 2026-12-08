@@ -1,5 +1,54 @@
 # Experiments
 
+## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
+
+**Milestone:** ROADMAP `v0.3.1` #4 — byte-faithful prompt-only completions + KV-cache/batched greedy decode.
+**Hypothesis:** (a) preserving the leading space in decoded prompt-only completions lifts Granite
+prompt-only from `66.7/100/66.7` to `100/100/100`; (b) KV-cache + true batching cut decode latency
+without changing greedy outputs.
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=granite,phi`, kernel v28)
+| Target host — cross-tokenizer prompt-only | Solo A | Solo B | 2-Hop KV | vs. v27 |
+| --- | ---: | ---: | ---: | --- |
+| Granite-3.3-2B | **`100.0%`** | **`100.0%`** | **`100.0%`** | `66.7/100/66.7` -> **`100/100/100`** |
+| Phi-4-mini | **`100.0%`** | **`100.0%`** | **`100.0%`** | unchanged `100/100/100` |
+
+- **Verified improvement:** leading-space preservation (`" France"`) fixes Granite's multi-token
+  re-split; zero-label prompt-only now matches the labeled upper bound on **both** families.
+- **Host A guard unchanged:** `21.91 -> 21.91`, `Solo 100/100%`, `2-Hop KV 100%` (clean default;
+  carried-prefix legacy `100%`).
+- **KV-cache / batching (Qwen2.5-0.5B, 24 prompts, 8 new tokens, T4):**
+
+| Path | Latency | Speedup | Greedy parity |
+| --- | ---: | ---: | --- |
+| sequential (no cache) | `7.762s` | `1.00x` | baseline |
+| sequential (KV-cache) | `7.100s` | `1.09x` | identical |
+| **batched (KV-cache)** | **`0.351s`** | **`22.11x`** | **identical** |
+
+### Implementation
+- `onb/trainer.py`: `collect_prompt_teacher_completions()` no longer `.strip()`s; keeps the
+  byte-faithful decoded completion (leading space preserved), with `skip_special_tokens=False`
+  fallback when the stripped form is empty.
+- `onb/host.py`: `generate_ids_batch(prompts, max_new_tokens, entropy_thresh, use_cache)` — KV-cache
+  (`past_key_values`) + left-padded batching + per-sample sticky routing (`_forced_batch`,
+  `_batch_force_from_pos`). `generate_ids()` delegates for the non-entropy path; entropy-gated calls
+  keep the legacy full-recompute path. Cache auto-disabled when the model lacks `.config`/`past_key_values`.
+- `scripts/kaggle_cross_family_cert.py`: `benchmark_generation()` measures no-cache vs KV-cache vs
+  batched latency and asserts greedy equivalence (`ONB_KV_BENCH=1` default).
+- Tests: `81 passed` locally and on Kaggle; `py_compile` OK.
+
+### Reproduce
+```bash
+pytest -q
+ONB_CERT_HOSTS=granite,phi python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `35.2 min` (kernel v28, commit `3ca18e3`, hosts=`granite,phi`)
+- Weekly used after this run: `398.5 / 1800 min` (soft cap `1440`)
+
+---
+
 ## 2026-12-08 — `exp/cross-tokenizer-prompt-only` (commit `026281d`) — VERIFIED IMPROVEMENT (zero-label cross-tokenizer re-seating)
 
 **Milestone:** ROADMAP `v0.3.1` #3 — cross-tokenizer + multi-token `onb adapt --prompt-only`.
