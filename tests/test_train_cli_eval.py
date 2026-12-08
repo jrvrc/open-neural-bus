@@ -135,6 +135,27 @@ def test_hop2_prompt_contexts_isolate_carried_prefix():
         raise AssertionError("unknown hop2 context should raise")
 
 
+def test_clean_hop2_context_is_composition_default():
+    import inspect
+
+    from onb.eval import (
+        HOP2_CLEAN_TEMPLATE,
+        evaluate_conformance,
+        evaluate_two_hop_diagnostics,
+    )
+
+    assert (
+        inspect.signature(evaluate_conformance).parameters["hop2_template"].default
+        == HOP2_CLEAN_TEMPLATE
+    )
+    assert (
+        inspect.signature(evaluate_two_hop_diagnostics)
+        .parameters["hop2_template"]
+        .default
+        == HOP2_CLEAN_TEMPLATE
+    )
+
+
 def test_final_query_gates_drops_cartridges_closed_at_query():
     import torch
 
