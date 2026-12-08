@@ -92,8 +92,14 @@ class ONBRuntime:
         # keep it active for every generated position (matching the training target mask).
         self._forced_modules: set[str] = set()
         self._force_from_pos: Optional[int] = None
+        # Per-sample sticky routing for batched / cached decode. ``_forced_batch[mid]`` is a
+        # ``[B]`` bool mask of which batch rows keep ``mid`` active from ``_batch_force_from_pos``.
+        self._forced_batch: Optional[Dict[str, torch.Tensor]] = None
+        self._batch_force_from_pos: Optional[int] = None
         self.last_gates: Dict[str, float] = {}
         self.last_sims: Dict[str, float] = {}
+        # Whether the last generation used the KV-cache path (diagnostics / tests).
+        self.last_generate_cached: bool = False
         self._attach_hooks()
 
     def _attach_hooks(self) -> None:
@@ -195,6 +201,20 @@ class ONBRuntime:
                         g[:, : self._force_from_pos] = 0.0
                         g[:, self._force_from_pos :] = 1.0
                         gates[mid] = g
+                if self._forced_batch is not None:
+                    # Per-sample sticky routing (batched / cached decode). Rows whose mask is set
+                    # are forced open from ``_batch_force_from_pos`` onward; other rows are untouched.
+                    gates = dict(gates)
+                    start = self._batch_force_from_pos or 0
+                    for mid, mask in self._forced_batch.items():
+                        if mid not in gates:
+                            continue
+                        g = gates[mid]
+                        m = mask.to(device=g.device, dtype=g.dtype).view(-1, 1)
+                        forced = torch.ones_like(g)
+                        if start > 0:
+                            forced[:, :start] = g[:, :start]
+                        gates[mid] = g * (1.0 - m) + forced * m
                 if self.route_mode == "final_query":
                     gates = _final_query_gates(gates)
                 self._active_gates = gates
@@ -249,13 +269,115 @@ class ONBRuntime:
         return self.tokenizer.decode([pred_id]), entropy
 
     @torch.no_grad()
+    def generate_ids_batch(
+        self,
+        prompts,
+        max_new_tokens: int = 8,
+        entropy_thresh: Optional[float] = None,
+        use_cache: bool = True,
+    ) -> list[list[int]]:
+        """Greedy continuation ids for one or many prompts, with optional KV-cache + batching.
+
+        The KV-cache path forwards only the freshly generated token each step
+        (``past_key_values``) instead of re-forwarding the whole sequence, and processes a padded
+        batch at once. Per-sample sticky routing keeps each row's initially-triggered cartridges
+        active across its own completion. Entropy gating forces the fully-recomputed path (a
+        mid-stream mode flip is incompatible with a pre-filled cache).
+        """
+        if isinstance(prompts, str):
+            prompts = [prompts]
+        prompts = list(prompts)
+        if not prompts:
+            return []
+        batch = len(prompts)
+        saved_mode = self.mode
+        saved_forced, saved_from = self._forced_modules, self._force_from_pos
+        saved_fbatch, saved_bfrom = self._forced_batch, self._batch_force_from_pos
+        self._forced_modules, self._force_from_pos = set(), None
+        self._forced_batch, self._batch_force_from_pos = None, None
+
+        # Only real transformers models expose ``config`` / ``past_key_values``; tiny test stubs
+        # fall back to the fully-recomputed path (still batched).
+        use_cache = bool(use_cache) and hasattr(self.model, "config") and entropy_thresh is None
+        tok = self.tokenizer
+        prev_padding_side = getattr(tok, "padding_side", "right")
+        try:
+            if batch > 1:
+                if getattr(tok, "pad_token", None) is None:
+                    tok.pad_token = tok.eos_token
+                tok.padding_side = "left"
+                enc = tok(prompts, return_tensors="pt", padding=True)
+            else:
+                enc = tok(prompts[0], return_tensors="pt")
+            ids = enc.input_ids.to(self.device)
+            attn = getattr(enc, "attention_mask", None)
+            attn = torch.ones_like(ids) if attn is None else attn.to(self.device)
+            padded_len = ids.shape[1]
+
+            generated: list[list[int]] = [[] for _ in range(batch)]
+            past = None
+            next_ids = ids
+            for step in range(max_new_tokens):
+                out = self.model(
+                    input_ids=next_ids,
+                    attention_mask=attn,
+                    past_key_values=past,
+                    use_cache=use_cache,
+                )
+                logits = out.logits[:, -1, :]
+                if use_cache:
+                    new_past = getattr(out, "past_key_values", None)
+                    if new_past is None:
+                        use_cache = False
+                    else:
+                        past = new_past
+
+                if step == 0 and self.mode != "off" and self._active_gates:
+                    self._forced_batch = {
+                        mid: (g[:, -1] > 0).to(self.device)
+                        for mid, g in self._active_gates.items()
+                    }
+                    self._batch_force_from_pos = 0 if use_cache else padded_len
+
+                next_tok = logits.argmax(dim=-1)
+                for b in range(batch):
+                    generated[b].append(int(next_tok[b]))
+                attn = torch.cat(
+                    [attn, torch.ones((batch, 1), dtype=attn.dtype, device=attn.device)], dim=1
+                )
+                if use_cache:
+                    next_ids = next_tok.unsqueeze(-1)
+                else:
+                    ids = torch.cat([ids, next_tok.unsqueeze(-1)], dim=1)
+                    next_ids = ids
+            self.last_generate_cached = use_cache
+            return generated
+        finally:
+            self.mode = saved_mode
+            self._forced_modules, self._force_from_pos = saved_forced, saved_from
+            self._forced_batch, self._batch_force_from_pos = saved_fbatch, saved_bfrom
+            if batch > 1:
+                tok.padding_side = prev_padding_side
+
+    @torch.no_grad()
     def generate_ids(
         self,
         prompt: str,
         max_new_tokens: int = 8,
         entropy_thresh: Optional[float] = None,
+        use_cache: bool = True,
     ) -> list[int]:
-        """Greedy continuation ids, applying the same per-step entropy gate as next-token prediction."""
+        """Greedy continuation ids for a single prompt.
+
+        Uses the cached single-token decode path by default (``past_key_values``); entropy-gated
+        calls keep the legacy fully-recomputed path since a mid-stream mode flip would invalidate
+        a pre-filled cache.
+        """
+        if entropy_thresh is None:
+            return self.generate_ids_batch(
+                [prompt], max_new_tokens=max_new_tokens, entropy_thresh=None, use_cache=use_cache
+            )[0]
+
         ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
         saved_mode = self.mode
         saved_forced, saved_from = self._forced_modules, self._force_from_pos
@@ -263,11 +385,10 @@ class ONBRuntime:
         generated: list[int] = []
         try:
             for step in range(max_new_tokens):
-                if entropy_thresh is not None:
-                    self.mode = "off"
-                    probs = torch.softmax(self.model(input_ids=ids).logits[:, -1, :].float(), dim=-1)
-                    entropy = float(-(probs * probs.clamp_min(1e-12).log()).sum().item())
-                    self.mode = saved_mode if entropy > entropy_thresh else "off"
+                self.mode = "off"
+                probs = torch.softmax(self.model(input_ids=ids).logits[:, -1, :].float(), dim=-1)
+                entropy = float(-(probs * probs.clamp_min(1e-12).log()).sum().item())
+                self.mode = saved_mode if entropy > entropy_thresh else "off"
                 use_cart = self.mode != "off"
                 next_id = int(self.model(input_ids=ids).logits[:, -1, :].argmax(dim=-1).item())
                 self.mode = saved_mode

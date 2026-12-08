@@ -400,7 +400,13 @@ def collect_prompt_teacher_completions(
             ids = runtime.generate_ids(
                 prompt, max_new_tokens=max_new_tokens, entropy_thresh=entropy_thresh
             )
-            completions.append(runtime.tokenizer.decode(ids, skip_special_tokens=True).strip())
+            text = runtime.tokenizer.decode(ids, skip_special_tokens=True)
+            if not text.strip():
+                text = runtime.tokenizer.decode(ids, skip_special_tokens=False)
+            # Keep the decoded string byte-faithful (do NOT strip): leading spaces are part of
+            # many tokenizers' single-token words (e.g. " France"), and stripping re-splits them
+            # into multiple student tokens, breaking cross-tokenizer exact match.
+            completions.append(text)
     finally:
         runtime.mode, runtime.train_module_id = saved_mode, saved_train
     return completions
