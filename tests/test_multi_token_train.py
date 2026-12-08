@@ -14,6 +14,8 @@ from onb.trainer import (
     _sequence_example,
     _sequence_loss,
     adapt_cartridge,
+    adapt_cartridge_prompt_only,
+    collect_prompt_teacher_completions,
     register_cartridge_keys,
     train_cartridge,
 )
@@ -54,6 +56,10 @@ class _CharTokenizer:
 
     def encode(self, text, add_special_tokens=False):
         return [self.stoi.get(c, 0) for c in text]
+
+    def decode(self, ids, skip_special_tokens=True):
+        inv = {i: c for c, i in self.stoi.items()}
+        return "".join(inv.get(int(i), "?") for i in ids)
 
 
 def _make_runtime(n_slots: int = 2, d_host: int = 8, k_bus: int = 4) -> ONBRuntime:
@@ -296,3 +302,72 @@ def test_mount_loads_per_cartridge_threshold_from_manifest():
     cart.manifest["sim_threshold"] = 0.55
     runtime.mount(cart)
     assert runtime.sim_thresholds[cart.module_id] == 0.55
+
+
+def test_collect_prompt_teacher_completions_returns_strings_and_restores_mode():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    runtime.mount(cart)
+
+    completions = collect_prompt_teacher_completions(runtime, ["a b", "c d"], max_new_tokens=2)
+
+    assert len(completions) == 2
+    assert all(isinstance(c, str) and c for c in completions)
+    assert runtime.mode == "off"
+    assert runtime.train_module_id is None
+
+
+def test_adapt_cartridge_prompt_only_accepts_string_targets_and_freezes_keys_down():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    down0 = {k: m.down.weight.detach().clone() for k, m in cart.slot_mlps.items()}
+    up0 = {k: m.up.weight.detach().clone() for k, m in cart.slot_mlps.items()}
+    cart.keys[0] = torch.nn.functional.normalize(torch.randn(3, cart.k_bus), dim=-1)
+    keys0 = cart.keys[0].clone()
+
+    adapt_cartridge_prompt_only(
+        runtime, cart, ["a b", "c d"], ["cd", "de"], steps=3, lr=1e-2, verbose=False,
+    )
+
+    assert runtime.mode == "off"
+    assert runtime.train_module_id is None
+    for k, module in cart.slot_mlps.items():
+        assert torch.equal(module.down.weight, down0[k])
+        assert not torch.equal(module.up.weight, up0[k])
+    assert torch.equal(cart.keys[0], keys0)
+
+
+def test_adapt_cartridge_prompt_only_legacy_int_targets_still_train():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    up0 = {k: m.up.weight.detach().clone() for k, m in cart.slot_mlps.items()}
+
+    adapt_cartridge_prompt_only(
+        runtime, cart, ["a b", "c d"], [2, 3], steps=2, lr=1e-2, verbose=False,
+    )
+
+    assert any(not torch.equal(m.up.weight, up0[k]) for k, m in cart.slot_mlps.items())
+
+
+def test_prompt_only_bypasses_shared_vocab_requirement():
+    from onb.cli import _data_free_requires_shared_vocab
+
+    assert _data_free_requires_shared_vocab(
+        anchor_only=False, unembed_align=False, prompt_only=True
+    ) is False
+    assert _data_free_requires_shared_vocab(
+        anchor_only=True, unembed_align=False, prompt_only=False
+    ) is True
+    assert _data_free_requires_shared_vocab(
+        anchor_only=False, unembed_align=True, prompt_only=False
+    ) is True
+
+
+def test_adapt_parser_exposes_max_new_tokens_default():
+    from onb.cli import build_parser
+
+    args = build_parser().parse_args([
+        "adapt", "--cartridge", "c.nmod", "--host", "profiles/qwen05b",
+        "--prompt-only", "--teacher-host", "profiles/qwen05b", "--prompts-file", "p.txt",
+    ])
+    assert args.max_new_tokens == 1

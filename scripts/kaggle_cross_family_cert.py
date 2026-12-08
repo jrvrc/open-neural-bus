@@ -30,7 +30,12 @@ from onb.eval import (
     evaluate_hop2_variants,
     evaluate_two_hop_diagnostics,
 )
-from onb.trainer import auto_calibrate_threshold, register_cartridge_keys
+from onb.trainer import (
+    adapt_cartridge_prompt_only,
+    auto_calibrate_threshold,
+    collect_prompt_teacher_completions,
+    register_cartridge_keys,
+)
 
 HOMELAND = "org.onb.homeland"
 VAULTCODE = "org.onb.vaultcode"
@@ -121,7 +126,8 @@ def run_variant(runtime, facts_a, facts_b, hops, label, debias, per_cart, margin
     evaluate_conformance(runtime, facts_a, facts_b, hops, label, show_diag=diag)
 
 
-def certify_target(spec, path, device, facts_a, facts_b, hops, tmp, canon, prof_a, adapt_steps):
+def certify_target(spec, path, device, facts_a, facts_b, hops, tmp, canon, prof_a, adapt_steps,
+                   completions_a=None, completions_b=None):
     print(f"\n=== {spec['name']} ({spec['dtype']}) from {path} ===")
     tok_b, model_b = load_frozen(path, device, spec["dtype"])
 
@@ -159,6 +165,26 @@ def certify_target(spec, path, device, facts_a, facts_b, hops, tmp, canon, prof_
     register_cartridge_keys(rt_b, rt_b.cartridges[VAULTCODE], facts_b)
     run_variant(rt_b, facts_a, facts_b, hops, f"{spec['name']} recal per-cart (m=0.20)",
                 debias=False, per_cart=True, margin=0.20, diag=True)
+
+    if completions_a is not None and completions_b is not None:
+        print(f"\n--- {spec['name']}: cross-tokenizer prompt-only adapt (Host A completions, no target labels) ---")
+        saved_up = {
+            mid: {k: m.up.weight.detach().clone() for k, m in cart.slot_mlps.items()}
+            for mid, cart in rt_b.cartridges.items()
+        }
+        adapt_cartridge_prompt_only(
+            rt_b, rt_b.cartridges[HOMELAND], [p for p, _ in facts_a], completions_a, steps=adapt_steps,
+        )
+        adapt_cartridge_prompt_only(
+            rt_b, rt_b.cartridges[VAULTCODE], [p for p, _ in facts_b], completions_b, steps=adapt_steps,
+        )
+        run_variant(rt_b, facts_a, facts_b, hops, f"{spec['name']} prompt-only adapted (cross-tokenizer)",
+                    debias=False, per_cart=True, margin=0.20, diag=True)
+        for mid, cart in rt_b.cartridges.items():
+            for k, module in cart.slot_mlps.items():
+                with torch.no_grad():
+                    module.up.weight.copy_(saved_up[mid][k])
+        print(f"  (restored recalibrated baseline for the labeled-adapt leg)")
 
     print(f"\n--- {spec['name']}: onb adapt (up.weight only, {adapt_steps} steps) ---")
     adapt_cartridge(rt_b, rt_b.cartridges[HOMELAND], facts_a, steps=adapt_steps, lr=5e-3)
@@ -257,6 +283,26 @@ def main():
     save_nmod(cart_a, os.path.join(tmp, "homeland.nmod"))
     save_nmod(cart_b, os.path.join(tmp, "vaultcode.nmod"))
 
+    completions_a = completions_b = None
+    if os.environ.get("ONB_PROMPT_ONLY_CERT", "1") == "1":
+        max_new = int(os.environ.get("ONB_PROMPT_MAX_NEW_TOKENS", "1"))
+        for mid in list(rt_a.cartridges):
+            rt_a.unmount(mid)
+        rt_a.mount(cart_a)
+        completions_a = collect_prompt_teacher_completions(
+            rt_a, [p for p, _ in facts_a], max_new_tokens=max_new
+        )
+        rt_a.unmount(HOMELAND)
+        rt_a.mount(cart_b)
+        completions_b = collect_prompt_teacher_completions(
+            rt_a, [p for p, _ in facts_b], max_new_tokens=max_new
+        )
+        rt_a.unmount(VAULTCODE)
+        rt_a.mount(cart_a)
+        print(f"\nTeacher completions (max_new_tokens={max_new}):")
+        print(f"  homeland: {completions_a[:4]} ...")
+        print(f"  vaultcode: {completions_b[:4]} ...")
+
     rt_a.detach()
     del model_a, rt_a, cart_a, cart_b, tok_a
     cleanup()
@@ -264,7 +310,8 @@ def main():
     adapt_steps = int(os.environ.get("ONB_CERT_ADAPT_STEPS", "30"))
     for s in available:
         try:
-            certify_target(s, target_paths[s["key"]], device, facts_a, facts_b, hops, tmp, canon, prof_a, adapt_steps)
+            certify_target(s, target_paths[s["key"]], device, facts_a, facts_b, hops, tmp, canon, prof_a,
+                           adapt_steps, completions_a=completions_a, completions_b=completions_b)
         except Exception as exc:
             print(f"\n!! {s['name']} certification failed: {exc}")
             import traceback

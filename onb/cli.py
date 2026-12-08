@@ -19,7 +19,7 @@ from .trainer import (
     adapt_cartridge_anchor_only,
     adapt_cartridge_prompt_only,
     collect_anchor_teacher_deltas,
-    collect_prompt_teacher_targets,
+    collect_prompt_teacher_completions,
     train_cartridge,
 )
 
@@ -28,6 +28,15 @@ _DTYPE_MAP = {
     "bfloat16": torch.bfloat16,
     "float16": torch.float16,
 }
+
+
+def _data_free_requires_shared_vocab(*, anchor_only: bool, unembed_align: bool, prompt_only: bool) -> bool:
+    """Prompt-only re-tokenizes decoded teacher completions, so it works across tokenizers.
+
+    The logit-space data-free modes (anchor-delta distillation, unembedding alignment) require an
+    identical teacher/student vocabulary; prompt-only does not.
+    """
+    return (anchor_only or unembed_align) and not prompt_only
 
 
 def _load_facts(path: str) -> list[tuple[str, str]]:
@@ -103,6 +112,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Prompt-only: Host A pseudo-labels from prompts (no target labels)")
     p_ad.add_argument("--prompts-file", default=None,
                       help="Text file with one prompt per line for --prompt-only")
+    p_ad.add_argument("--max-new-tokens", type=int, default=1,
+                      help="Greedy teacher tokens to emit per prompt for --prompt-only "
+                           "(>=2 for multi-token skills; completions are re-tokenized on the target host)")
     p_ad.add_argument("--ridge", type=float, default=1e-4, help="Ridge for --unembed-align least squares")
     p_ad.add_argument("--slots", default=None, help="Comma-separated slot ids for --unembed-align (default all)")
     p_ad.add_argument("--teacher-host", default=None, help="Teacher (Host A) profile directory for data-free modes")
@@ -228,7 +240,7 @@ def main() -> None:
             raise ValueError("--prompt-only requires --prompts-file (one prompt per line).")
 
         teacher_profile = teacher_model = teacher_tok = None
-        probes = teacher_deltas = target_ids = None
+        probes = teacher_deltas = teacher_targets = None
         prompts = _load_prompts(args.prompts_file) if args.prompt_only else None
         if data_free:
             teacher_profile = load_host_profile(args.teacher_host, device=args.device)
@@ -250,7 +262,9 @@ def main() -> None:
                     teacher_runtime, ANCHOR_PROBES, max_probes=args.max_probes
                 )
             else:
-                target_ids = collect_prompt_teacher_targets(teacher_runtime, prompts)
+                teacher_targets = collect_prompt_teacher_completions(
+                    teacher_runtime, prompts, max_new_tokens=args.max_new_tokens,
+                )
             teacher_runtime.detach()
             del teacher_model, teacher_runtime
             teacher_model = None
@@ -263,10 +277,12 @@ def main() -> None:
         if tok.pad_token is None:
             tok.pad_token = tok.eos_token
         model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=_DTYPE_MAP[args.dtype]).to(args.device)
-        if data_free and tok.get_vocab() != teacher_tok.get_vocab():
+        if data_free and _data_free_requires_shared_vocab(
+            anchor_only=args.anchor_only, unembed_align=args.unembed_align, prompt_only=args.prompt_only,
+        ) and tok.get_vocab() != teacher_tok.get_vocab():
             raise ValueError(
-                "Data-free modes require identical teacher/student tokenizers; "
-                "align unembeddings/vocab first or provide labeled --data instead."
+                "Anchor/unembed data-free modes require identical teacher/student tokenizers; "
+                "use --prompt-only for cross-tokenizer re-seating, or provide labeled --data instead."
             )
 
         cartridge = load_nmod(args.cartridge, device=args.device)
@@ -287,7 +303,7 @@ def main() -> None:
                 mode = "anchor-only distillation (no private facts)"
             elif args.prompt_only:
                 adapt_cartridge_prompt_only(
-                    runtime, cartridge, prompts, target_ids, steps=args.steps, lr=args.lr,
+                    runtime, cartridge, prompts, teacher_targets, steps=args.steps, lr=args.lr,
                 )
                 mode = "prompt-only distillation (Host A pseudo-labels, no targets)"
             else:
