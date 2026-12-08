@@ -371,3 +371,104 @@ def test_adapt_parser_exposes_max_new_tokens_default():
         "--prompt-only", "--teacher-host", "profiles/qwen05b", "--prompts-file", "p.txt",
     ])
     assert args.max_new_tokens == 1
+
+
+class _PadCharTokenizer:
+    """Char tokenizer that supports batching/padding, for exercising generate_ids_batch."""
+
+    def __init__(self):
+        self.stoi = {c: i for i, c in enumerate("abcdefg ")}
+        self.pad_token = 0
+        self.eos_token = 0
+        self.padding_side = "right"
+
+    def __call__(self, text, return_tensors="pt", padding=False):
+        if isinstance(text, str):
+            text = [text]
+        seqs = [[self.stoi.get(c, 0) for c in t] or [0] for t in text]
+        if not padding:
+            return SimpleNamespace(input_ids=torch.tensor(seqs, dtype=torch.long))
+        maxlen = max(len(s) for s in seqs)
+        ids, mask = [], []
+        for s in seqs:
+            padn = maxlen - len(s)
+            if self.padding_side == "left":
+                ids.append([self.pad_token] * padn + s)
+                mask.append([0] * padn + [1] * len(s))
+            else:
+                ids.append(s + [self.pad_token] * padn)
+                mask.append([1] * len(s) + [0] * padn)
+        return SimpleNamespace(
+            input_ids=torch.tensor(ids, dtype=torch.long),
+            attention_mask=torch.tensor(mask, dtype=torch.long),
+        )
+
+    def encode(self, text, add_special_tokens=False):
+        return [self.stoi.get(c, 0) for c in text]
+
+    def decode(self, ids, skip_special_tokens=True):
+        inv = {i: c for c, i in self.stoi.items()}
+        return "".join(inv.get(int(i), "?") for i in ids)
+
+
+def test_collect_prompt_teacher_completions_preserves_leading_space():
+    runtime = _make_runtime()
+    runtime.mount(_make_cartridge())
+
+    class _LeadSpaceTok:
+        def decode(self, ids, skip_special_tokens=True):
+            return " x"
+
+    runtime.tokenizer = _LeadSpaceTok()
+    runtime.generate_ids = lambda prompt, max_new_tokens=1, entropy_thresh=None: [0]
+
+    completions = collect_prompt_teacher_completions(runtime, ["a"], max_new_tokens=1)
+
+    assert completions == [" x"]
+
+
+def test_generate_ids_batch_matches_single_for_equal_length_prompts():
+    runtime = _make_runtime()
+    runtime.tokenizer = _PadCharTokenizer()
+    runtime.mode = "off"
+    prompts = ["ab", "ba", "cd"]
+
+    batched = runtime.generate_ids_batch(prompts, max_new_tokens=3)
+    singles = [runtime.generate_ids(p, max_new_tokens=3) for p in prompts]
+
+    assert batched == singles
+    assert all(len(seq) == 3 for seq in batched)
+
+
+def test_generate_ids_batch_falls_back_without_cache_support():
+    runtime = _make_runtime()
+    runtime.mode = "off"
+
+    out = runtime.generate_ids_batch(["a b"], max_new_tokens=3, use_cache=True)
+
+    assert len(out) == 1 and len(out[0]) == 3
+    assert runtime.last_generate_cached is False
+
+
+def test_forced_batch_masks_rows_per_sample():
+    runtime = _make_runtime()
+    cart = _make_cartridge()
+    cart.keys[0] = torch.nn.functional.normalize(torch.randn(3, cart.k_bus), dim=-1)
+    runtime.mount(cart)
+    runtime.sim_threshold = 2.0
+    ids = torch.tensor([[1, 2, 3], [2, 3, 4]])
+
+    runtime.mode = "off"
+    off = runtime.model(input_ids=ids).logits.detach()
+    runtime.mode = "eval"
+    runtime._forced_batch = {cart.module_id: torch.tensor([True, False])}
+    runtime._batch_force_from_pos = 1
+    try:
+        on = runtime.model(input_ids=ids).logits.detach()
+    finally:
+        runtime._forced_batch, runtime._batch_force_from_pos = None, None
+
+    assert torch.allclose(off[0, 0], on[0, 0])
+    assert not torch.allclose(off[0, 1], on[0, 1])
+    assert not torch.allclose(off[0, 2], on[0, 2])
+    assert torch.allclose(off[1], on[1])
