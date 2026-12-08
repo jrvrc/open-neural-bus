@@ -114,8 +114,9 @@ def evaluate_sequence_targets(
 
 # Two ways to build the Hop-2 prompt. ``prefix`` is the naive carried-context composition
 # (the original first-hop question remains in front of the second-hop question); ``clean``
-# passes only the intermediate answer. The cross-family diagnosis showed the carried prefix
-# is what breaks Hop-2 emission, independent of cartridge routing.
+# passes only the intermediate answer. The cross-family v25/v26 diagnosis showed the carried
+# prefix is what breaks Hop-2 emission, independent of cartridge routing, so ``clean`` is the
+# composition default (``prefix`` is kept for historical/ablation comparison).
 HOP2_PREFIX_TEMPLATE = "{p_a}{pred1}. The vault code for{pred1} is"
 HOP2_CLEAN_TEMPLATE = "The vault code for {pred1} is"
 HOP2_CONTEXTS = {
@@ -178,7 +179,7 @@ def evaluate_conformance(
     facts_b: List[Tuple[str, str]],
     hop_pairs: List[Tuple[str, str, str]],
     label: str,
-    hop2_template: str = HOP2_PREFIX_TEMPLATE,
+    hop2_template: str = HOP2_CLEAN_TEMPLATE,
     show_diag: bool = False,
     entropy_thresh: float = 0.25,
 ) -> None:
@@ -228,7 +229,7 @@ def evaluate_conformance(
 def evaluate_two_hop_diagnostics(
     runtime: ONBRuntime,
     hop_pairs: List[Tuple[str, str, str]],
-    hop2_template: str = HOP2_PREFIX_TEMPLATE,
+    hop2_template: str = HOP2_CLEAN_TEMPLATE,
     entropy_thresh: float = 0.25,
     sim_scales=(1.0, 0.8, 0.6, 0.4, 0.0),
     show_rows: int = 6,

@@ -4,6 +4,6 @@
   "hosts": "granite,phi",
   "timeout_minutes": 120,
   "requested_at": "2026-12-07T19:51:00Z",
-  "last_status": "QUEUED",
-  "last_checked": "2026-12-07T22:05:32Z"
+  "last_status": "COMPLETE",
+  "last_checked": "2026-12-08T00:10:00Z"
 }

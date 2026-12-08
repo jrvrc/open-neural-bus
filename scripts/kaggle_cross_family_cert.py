@@ -25,7 +25,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from onb import ONBRuntime, adapt_cartridge, calibrate_host, load_canon, load_nmod, save_nmod, train_cartridge
 from onb.cross_tokenizer import build_cross_tokenizer_facts, resolve_torch_dtype
 from onb.eval import (
-    HOP2_CLEAN_TEMPLATE,
+    HOP2_PREFIX_TEMPLATE,
     evaluate_conformance,
     evaluate_hop2_variants,
     evaluate_two_hop_diagnostics,
@@ -179,8 +179,8 @@ def certify_target(spec, path, device, facts_a, facts_b, hops, tmp, canon, prof_
 
     evaluate_conformance(
         rt_b, facts_a, facts_b, hops,
-        f"{spec['name']} adapted + clean hop-2 context",
-        hop2_template=HOP2_CLEAN_TEMPLATE,
+        f"{spec['name']} adapted + carried-prefix (legacy)",
+        hop2_template=HOP2_PREFIX_TEMPLATE,
     )
 
     rt_b.detach()
@@ -249,8 +249,8 @@ def main():
     evaluate_conformance(rt_a, facts_a, facts_b, hops, "Host A (Qwen2.5-0.5B native)")
     evaluate_conformance(
         rt_a, facts_a, facts_b, hops,
-        "Host A (Qwen2.5-0.5B native) + clean hop-2 context",
-        hop2_template=HOP2_CLEAN_TEMPLATE,
+        "Host A (Qwen2.5-0.5B native) + carried-prefix (legacy)",
+        hop2_template=HOP2_PREFIX_TEMPLATE,
     )
 
     tmp = tempfile.mkdtemp(prefix="onb_cross_family_cert_")

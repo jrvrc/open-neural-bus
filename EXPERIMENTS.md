@@ -1,5 +1,59 @@
 # Experiments
 
+## 2026-12-08 — `exp/two-hop-diagnosis` (commit `ef0474f`) — VERIFIED IMPROVEMENT (clean Hop-2 context)
+
+**Milestone:** ROADMAP `v0.3.1` #1 — certify the carried-prefix fix and promote `clean` Hop-2 context.
+**Hypothesis:** Removing the carried first-hop question from the Hop-2 prompt (`clean` context:
+`"The vault code for {pred1} is"`) lifts cross-family `2-Hop KV` without regressing Host A.
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=granite,phi`, kernel v26)
+| Host (adapted) | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV (prefix) | 2-Hop KV (**clean**) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A (`0.5B` native) | `21.91 -> 21.91` | `100.0%` | `100.0%` | `100.0%` | **`100.0%`** |
+| Granite-3.3-2B | `10.73 -> 10.73` | `100.0%` | `100.0%` | `33.3%` | **`100.0%`** |
+| Phi-4-mini | `22.69 -> 22.69` | `100.0%` | `100.0%` | `33.3%` | **`100.0%`** |
+
+### `[hop2 variant]` context x route_mode (hop1 / final / P(final|hop1))
+```
+Granite  context=prefix route=per_token   hop1=100%  final=33.3%  cond=33.3%
+Granite  context=prefix route=final_query hop1=100%  final=33.3%  cond=33.3%
+Granite  context=clean  route=per_token   hop1=100%  final=100.0% cond=100.0%
+Granite  context=clean  route=final_query hop1=100%  final=100.0% cond=100.0%
+Phi      context=prefix route=per_token   hop1=100%  final=33.3%  cond=33.3%
+Phi      context=prefix route=final_query hop1=100%  final=33.3%  cond=33.3%
+Phi      context=clean  route=per_token   hop1=100%  final=100.0% cond=100.0%
+Phi      context=clean  route=final_query hop1=100%  final=100.0% cond=100.0%
+```
+
+- **Verified improvement:** clean Hop-2 context lifts adapted cross-family `2-Hop KV` from `33.3%`
+  to `100.0%` on **both** Granite and Phi, with `Solo A/B = 100/100%` and `PPL drift = 0`.
+- **No Host A regression:** `21.91 -> 21.91`, `Solo 100/100%`, `2-Hop KV 100%` (clean == prefix).
+- `route_mode` remains irrelevant under clean context (`per_token == final_query`); routing is not
+  needed once the prefix contamination is removed.
+- The carried-prefix v25 finding is confirmed at full recall: it was the first-hop question text,
+  not cartridge routing, that corrupted Hop-2 emission.
+
+### Implementation (this run)
+- `onb/eval.py`: `clean` Hop-2 context is now the **composition default** for
+  `evaluate_conformance` and `evaluate_two_hop_diagnostics` (was `prefix`); `prefix` is retained for
+  historical/ablation comparison via `HOP2_PREFIX_TEMPLATE`.
+- `scripts/kaggle_cross_family_cert.py`: default conformance rows now measure the promoted clean
+  composition; the explicit historical rows are relabeled `+ carried-prefix (legacy)`.
+- `tests/test_train_cli_eval.py`: locks the clean default via `inspect.signature`.
+- Tests: `72 passed` locally; `py_compile` OK.
+
+### Reproduce
+```bash
+pytest tests -q
+ONB_CERT_HOSTS=granite,phi python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `16.3 min` (kernel v26, commit `ef0474f`, hosts=`granite,phi`)
+- Weekly used after this run: `329.3 / 1800 min` (soft cap `1440`)
+
+---
+
 ## 2026-12-07 — `exp/two-hop-diagnosis` (commit `bc1092b`) — NULL (routing) + ROOT CAUSE (carried prefix)
 
 **Milestone:** ROADMAP `v0.3.1` #1 — confirm the Hop-2 contamination mechanism.
