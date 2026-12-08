@@ -374,11 +374,58 @@ def collect_prompt_teacher_targets(runtime: ONBRuntime, prompts: Sequence[str]) 
     return targets
 
 
+@torch.no_grad()
+def collect_prompt_teacher_completions(
+    runtime: ONBRuntime,
+    prompts: Sequence[str],
+    max_new_tokens: int = 1,
+    entropy_thresh: Optional[float] = None,
+) -> List[str]:
+    """Runs the teacher cartridge on prompts and returns decoded greedy completions (strings).
+
+    Unlike ``collect_prompt_teacher_targets`` (a single arg-max *id*), this emits a decoded string
+    so the student can re-tokenize it under a *different* tokenizer (cross-tokenizer re-seating);
+    the student then trains the full token sequence via ``_sequence_loss``. ``max_new_tokens > 1``
+    captures multi-token skills.
+    """
+    if len(runtime.cartridges) != 1:
+        raise ValueError("Prompt-only distillation requires exactly one teacher cartridge mounted.")
+    module_id = next(iter(runtime.cartridges))
+    saved_mode, saved_train = runtime.mode, runtime.train_module_id
+    runtime.train_module_id = module_id
+    completions: List[str] = []
+    try:
+        runtime.mode = "train"
+        for prompt in prompts:
+            ids = runtime.generate_ids(
+                prompt, max_new_tokens=max_new_tokens, entropy_thresh=entropy_thresh
+            )
+            completions.append(runtime.tokenizer.decode(ids, skip_special_tokens=True).strip())
+    finally:
+        runtime.mode, runtime.train_module_id = saved_mode, saved_train
+    return completions
+
+
+def _encode_prompt_only_target(runtime: ONBRuntime, target) -> torch.Tensor:
+    """Maps a teacher pseudo-label to a student-tokenized target sequence.
+
+    A ``str`` is re-tokenized on the student tokenizer (arbitrary length, cross-tokenizer safe);
+    an ``int`` is kept as a legacy single-token id.
+    """
+    if isinstance(target, str):
+        t_ids = runtime.tokenizer.encode(target, add_special_tokens=False)
+        if not t_ids:
+            raise ValueError(f"Teacher completion {target!r} tokenizes to an empty sequence.")
+    else:
+        t_ids = [int(target)]
+    return torch.tensor(t_ids, device=runtime.device, dtype=torch.long)
+
+
 def adapt_cartridge_prompt_only(
     runtime: ONBRuntime,
     cartridge: Cartridge,
     prompts: Sequence[str],
-    target_ids: Sequence[int],
+    target_ids: Sequence,
     steps: int = 30,
     lr: float = 5e-3,
     prefixes: Sequence[str] = PREFIX_POOL,
@@ -386,8 +433,11 @@ def adapt_cartridge_prompt_only(
 ) -> Cartridge:
     """Prompt-only re-seating: train only ``up.weight`` against teacher pseudo-labels.
 
-    The caller supplies prompts (no targets); ``collect_prompt_teacher_targets`` produces the
-    labels from Host A. ``keys.safetensors`` and ``down.weight`` stay frozen.
+    The caller supplies prompts (no targets); ``collect_prompt_teacher_targets`` produces single
+    token ids or ``collect_prompt_teacher_completions`` produces decoded strings. String targets
+    are re-tokenized on the student and trained through the multi-token ``_sequence_loss`` path, so
+    re-seating works across mismatched tokenizers and for multi-token skills. ``keys.safetensors``
+    and ``down.weight`` stay frozen.
     """
     if len(prompts) != len(target_ids):
         raise ValueError(f"prompts ({len(prompts)}) and target_ids ({len(target_ids)}) must align.")
@@ -399,18 +449,19 @@ def adapt_cartridge_prompt_only(
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.1)
 
     variants = []
-    for prompt, target_id in zip(prompts, target_ids):
+    for prompt, target in zip(prompts, target_ids):
+        t_ids = _encode_prompt_only_target(runtime, target)
         for pref in prefixes:
-            ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
-            variants.append((ids, torch.tensor([target_id], device=runtime.device)))
+            p_ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+            variants.append((p_ids, t_ids))
 
     for step in range(1, steps + 1):
         opt.zero_grad()
         runtime.mode = "train"
         total_loss = 0.0
-        for ids, target in variants:
-            logits = runtime.model(input_ids=ids).logits[:, -1, :]
-            total_loss = total_loss + F.cross_entropy(logits, target)
+        for p_ids, t_ids in variants:
+            ids, labels = _sequence_example(p_ids, t_ids)
+            total_loss = total_loss + _sequence_loss(runtime, ids, labels)
         loss = total_loss / len(variants)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(up_params, 1.0)
