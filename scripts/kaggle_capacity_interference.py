@@ -227,6 +227,11 @@ def env_float(name: str, default: float):
     return float(os.environ.get(name, default))
 
 
+def env_list_float(name: str, default: str):
+    raw = os.environ.get(name, default)
+    return [float(x) for x in raw.replace(" ", "").split(",") if x]
+
+
 def main():
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     cap_facts = env_list("ONB_CAP_FACTS", "100,500")
@@ -289,16 +294,37 @@ def main():
         rt_a.mount(cart)
         tagged += [(p, t, mid) for p, t in facts]
 
-    print(f"  K={k} x {per_cart} facts = {len(tagged)} total | cal | Answer | Route | Top1 | CrossFire | NeuFP")
-    for cal in ("off", "on"):
-        if cal == "off":
-            set_calibration_off(rt_a)
-        else:
-            set_calibration_on(rt_a, margin_z=margin_z)
+    margins = env_list_float("ONB_CAP_MARGIN_Z_SWEEP", str(margin_z))
+    print(f"  K={k} x {per_cart} facts = {len(tagged)} total; z-margin sweep (portable floor)")
+    print("  margin | Answer | Route | Top1 | CrossFire | NeuFP")
+    choose_margin = margins[-1]
+    choose_row = None
+    for mz in margins:
+        set_calibration_on(rt_a, margin_z=mz)
         met = interference_metrics(rt_a, tagged)
         fp = neutral_fp(rt_a, neutral_eval)
-        print(f"  K={k} | {cal:3s} | {met['answer']*100:6.1f}% | {met['route']*100:5.1f}% | "
+        print(f"  {mz:6.2f} | {met['answer']*100:6.1f}% | {met['route']*100:5.1f}% | "
               f"{met['top1']*100:5.1f}% | {met['crossfire']*100:5.1f}% | {fp*100:5.1f}%")
+        if fp <= 0.0 and (choose_row is None or met["route"] > choose_row["route"]):
+            choose_margin, choose_row = mz, {"route": met["route"]}
+    if choose_row is None:
+        print(f"  (no margin reached 0% neutral FP; using largest margin {choose_margin:.2f})")
+    else:
+        print(f"  -> selected portable z-margin = {choose_margin:.2f} (0% neutral FP)")
+
+    # Re-score the capacity cartridge at the safe margin (portable z), reusing its keys/weights.
+    for mid in list(rt_a.cartridges):
+        rt_a.unmount(mid)
+    safe_facts = build_capacity_facts(cap_facts[0], values)
+    safe_mid = f"org.onb.cap{cap_facts[0]}"
+    rt_a.mount(capacity_carts[safe_mid])
+    set_calibration_on(rt_a, margin_z=choose_margin)
+    safe_met = fact_metrics(rt_a, safe_facts, safe_mid)
+    safe_fp = neutral_fp(rt_a, neutral_eval)
+    print(f"  capacity N={cap_facts[0]} @ safe z-margin {choose_margin:.2f}: "
+          f"Answer={safe_met['answer']*100:.1f}% Route={safe_met['route']*100:.1f}% "
+          f"Top1={safe_met['top1']*100:.1f}% NeuFP={safe_fp*100:.1f}%")
+    hostb_z = dict(rt_a.sim_z_thresholds)
 
     if not run_hostb:
         print("\n[cap] Host B check disabled (ONB_CAP_HOSTB=0).")
@@ -335,11 +361,13 @@ def main():
     # Absolute: keep Host A's raw manifest floor (loaded on mount). Relative: portable z + Host B stats.
     abs_route = _route_recall(rt_b, paraphrase_cases)
     abs_fp = neutral_fp(rt_b, neutral_eval)
+    rt_b.sim_z_thresholds = dict(hostb_z)
     apply_relative_thresholds(rt_b)
     rel_route = _route_recall(rt_b, paraphrase_cases)
     rel_fp = neutral_fp(rt_b, neutral_eval)
     print(f"  Host B paraphrase route: absolute(transferred floor)={abs_route*100:.1f}% "
-          f"FP={abs_fp*100:.1f}% | z-score(portable)={rel_route*100:.1f}% FP={rel_fp*100:.1f}%")
+          f"FP={abs_fp*100:.1f}% | z-score(portable, margin={choose_margin:.2f})="
+          f"{rel_route*100:.1f}% FP={rel_fp*100:.1f}%")
 
     print("\n=== Capacity/interference benchmark complete ===")
 
