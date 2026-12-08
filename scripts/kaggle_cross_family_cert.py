@@ -40,6 +40,52 @@ from onb.trainer import (
 HOMELAND = "org.onb.homeland"
 VAULTCODE = "org.onb.vaultcode"
 
+
+def benchmark_generation(runtime, prompts, max_new_tokens=8):
+    """Measure KV-cache and batched-decode speedups and check greedy equivalence."""
+    import time
+
+    runtime.mode = "eval"
+
+    def _run(fn):
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        out = fn()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        return out, time.perf_counter() - t0
+
+    seq_nocache, t_nocache = _run(
+        lambda: [runtime.generate_ids(p, max_new_tokens=max_new_tokens, use_cache=False) for p in prompts]
+    )
+    seq_cache, t_cache = _run(
+        lambda: [runtime.generate_ids(p, max_new_tokens=max_new_tokens, use_cache=True) for p in prompts]
+    )
+    batched, t_batch = _run(
+        lambda: runtime.generate_ids_batch(prompts, max_new_tokens=max_new_tokens, use_cache=True)
+    )
+
+    print("\n--- KV-cache / batched generation benchmark ---")
+    print(f"  prompts={len(prompts)} max_new_tokens={max_new_tokens}")
+    print(f"  sequential (no cache): {t_nocache:.3f}s")
+    print(f"  sequential (KV-cache): {t_cache:.3f}s  ({t_nocache / t_cache:.2f}x)")
+    print(f"  batched    (KV-cache): {t_batch:.3f}s  ({t_nocache / t_batch:.2f}x vs seq/no-cache)")
+    same_cache = seq_nocache == seq_cache
+    same_batch = seq_nocache == batched
+    print(f"  greedy identical (no-cache vs cache): {same_cache}")
+    print(f"  greedy identical (no-cache vs batch): {same_batch}")
+    if not (same_cache and same_batch):
+        print("  !! WARNING: cached/batched greedy decode diverged from the no-cache baseline")
+    return {
+        "t_seq_nocache": t_nocache,
+        "t_seq_cache": t_cache,
+        "t_batch": t_batch,
+        "same_cache": same_cache,
+        "same_batch": same_batch,
+    }
+
+
 HOST_SPECS = [
     {
         "key": "pythia",
@@ -302,6 +348,9 @@ def main():
         print(f"\nTeacher completions (max_new_tokens={max_new}):")
         print(f"  homeland: {completions_a[:4]} ...")
         print(f"  vaultcode: {completions_b[:4]} ...")
+
+    if os.environ.get("ONB_KV_BENCH", "1") == "1":
+        benchmark_generation(rt_a, [p for p, _ in facts_a] + [p for p, _ in facts_b])
 
     rt_a.detach()
     del model_a, rt_a, cart_a, cart_b, tok_a
