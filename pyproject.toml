@@ -23,3 +23,7 @@ onb = "onb.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["onb*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["kaggle_out", "kaggle_runner", ".venv", "build", "dist"]
