@@ -66,6 +66,9 @@ class ONBRuntime:
         self.lam = lam
         self.sim_threshold = sim_threshold
         self.sim_thresholds: Dict[str, float] = dict(sim_thresholds or {})
+        # Per-cartridge neutral-similarity statistics (mu, sigma) and portable z thresholds.
+        self.sim_stats: Dict[str, Tuple[float, float]] = {}
+        self.sim_z_thresholds: Dict[str, float] = {}
         self.gain = gain
         self.lazy = lazy
         # Template-debiased routing: center both each cartridge's keys and the query on the
@@ -136,6 +139,9 @@ class ONBRuntime:
         saved_thr = cartridge.manifest.get("sim_threshold")
         if saved_thr is not None:
             self.sim_thresholds[cartridge.module_id] = float(saved_thr)
+        saved_z = cartridge.manifest.get("sim_threshold_z")
+        if saved_z is not None:
+            self.sim_z_thresholds[cartridge.module_id] = float(saved_z)
 
     def unmount(self, module_id: str) -> None:
         self.cartridges.pop(module_id, None)
