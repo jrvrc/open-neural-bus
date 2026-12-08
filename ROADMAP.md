@@ -79,6 +79,22 @@ These milestones close the gap between research prototype and production use cas
 
 ---
 
+## `v0.3.1`: Highest-ROI Next Steps (Prioritized)
+
+Sourced from `suggestions.txt` (2026-12-06 external review), ordered by return on effort. None of these may regress the `v0.1.0` conformance guards.
+
+1. **Diagnose the cross-family `2-Hop KV` drop (Granite `16.7%`, Phi `33.3%`).** *DONE `2026-12-08` (`exp/two-hop-diagnosis`, kernel v26): root cause = carried-prefix text; clean Hop-2 context verified + promoted to composition default.*
+   - **Finding:** the `sim_threshold` sweep is completely flat (`scale=1.0 -> 0.0` leaves `2-Hop KV` unchanged) and `parity:` gated `==` ungated. This **rules out gate/threshold calibration** and points at **Hop-2 emission**.
+   - **Hop-1 is already perfect.** Hop-2 target ranks collapse under KV injection but a wrong same-domain token wins.
+   - **`route_mode="final_query"` is NULL:** `per_token == final_query` in every cell (Granite `8.3%`, Phi `41.7%`), so prior-hop cartridge re-firing is **not** the cause.
+   - **Root cause = carried-prefix text.** Replacing the naive Hop-2 prompt `"{p_a}{pred1}. The vault code for{pred1} is"` with the clean `"The vault code for {pred1} is"` lifts adapted `2-Hop KV` to **`100%` (Granite)** and **`100%` (Phi)** (from `33.3%` each with the carried prefix), with `Solo A/B = 100/100%` and `PPL drift = 0`. Host A unchanged (`21.91`, `Solo 100/100`, `2-Hop 100%`). Clean context is now the composition default for `evaluate_conformance` / `evaluate_two_hop_diagnostics`; `prefix` is retained for ablation. See `EXPERIMENTS.md`.
+2. **Relative / Z-Score gate calibration:** *DEPRIORITIZED after the 2-hop diagnosis* — the flat `sim_threshold` sweep shows gates already saturate on hop-2, so this will not lift `2-Hop KV`. Still worthwhile for the separate paraphrase `75% -> 100%` cross-host recall gap (see `v0.3.x` below), but it is no longer on the 2-hop critical path.
+3. **Cross-tokenizer + multi-token `onb adapt --prompt-only`:** decode Host A completions and train Host B through `_sequence_loss` so zero-label re-seating works across `Qwen2.5 -> Pythia / Granite / Phi-4 / SmolLM2` (see `v0.3.x` below).
+4. **KV-cache (`past_key_values`) + `batch_size > 1` in `ONBRuntime`:** current `generate_ids()` re-forwards the full prompt every token and assumes `batch_size = 1` (see `v0.3.x` below). Required for real local chat and `7B+`.
+5. **Capacity + LoRA head-to-head (`100-500` facts, CounterFact / MQuAKE):** the top skeptic question. Compare one `rank=64/128` `.nmod` cartridge vs merged LoRA on fact recall, WikiText-2 PPL drift, `4-8` cartridge interference, and re-seat time `0.5B -> 1.5B`. Feeds the `v0.4` Standard Knowledge & LoRA Head-to-Head Suite.
+
+---
+
 ## `v0.3.x`: Runtime, CLI & Certification Hardening (Next Up)
 
 Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators land. None of these should regress the `v0.1.0` conformance guards.

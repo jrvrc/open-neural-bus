@@ -27,6 +27,21 @@ def _classify_gate_activity(gates: Dict[str, torch.Tensor]) -> Dict[str, str]:
     }
 
 
+def _final_query_gates(gates: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+    """Zeroes every cartridge whose gate is closed at the final (query) position.
+
+    Per-token routing lets a cartridge fire on any position it matches. In multi-hop
+    composition the carried first-hop prefix still matches the first-hop cartridge, so its
+    delta is re-injected while the second-hop query is being answered. Aligning the active set
+    to the final position isolates the hop that actually owns the next-token decision.
+    """
+    isolated: Dict[str, torch.Tensor] = {}
+    for mid, g in gates.items():
+        keep = (g[:, -1] > 0).to(g.dtype)
+        isolated[mid] = g * keep.unsqueeze(-1)
+    return isolated
+
+
 class ONBRuntime:
     def __init__(
         self,
@@ -41,6 +56,7 @@ class ONBRuntime:
         lazy: bool = True,
         debias_keys: bool = False,
         sim_thresholds: Optional[Dict[str, float]] = None,
+        route_mode: str = "per_token",
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -55,6 +71,11 @@ class ONBRuntime:
         # Template-debiased routing: center both each cartridge's keys and the query on the
         # cartridge's key centroid, removing the shared prompt-template direction.
         self.debias_keys = debias_keys
+        # "per_token": route each position independently (legacy). "final_query": only keep
+        # cartridges active at the final position, isolating the hop that owns the prediction.
+        if route_mode not in ("per_token", "final_query"):
+            raise ValueError(f"Unknown route_mode {route_mode!r}.")
+        self.route_mode = route_mode
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -174,6 +195,8 @@ class ONBRuntime:
                         g[:, : self._force_from_pos] = 0.0
                         g[:, self._force_from_pos :] = 1.0
                         gates[mid] = g
+                if self.route_mode == "final_query":
+                    gates = _final_query_gates(gates)
                 self._active_gates = gates
                 self._active_modes = _classify_gate_activity(gates)
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
