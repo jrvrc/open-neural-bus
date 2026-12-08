@@ -1,10 +1,10 @@
 # ONB Kaggle run
 
 - kernel: `jrvrc123/onb-auto-runner`
-- branch: `exp/two-hop-diagnosis`
-- commit: `7a246cb0f36bc827298cf4ece3fdc1d74e462dcd`
+- branch: `exp/cross-tokenizer-prompt-only`
+- commit: `6a85d52061c8960681626509e50aac2bdfa278c7`
 - hosts: `granite,phi`
 - status: **QUEUED**
-- checked: `2026-12-07T22:05:32Z`
+- checked: `2026-12-08T08:48:14Z`
 
 See `.onb/kaggle_summary.txt` / `.onb/kaggle_run.log` when present.

@@ -1,5 +1,58 @@
 # Experiments
 
+## 2026-12-08 — `exp/cross-tokenizer-prompt-only` (commit `026281d`) — VERIFIED IMPROVEMENT (zero-label cross-tokenizer re-seating)
+
+**Milestone:** ROADMAP `v0.3.1` #3 — cross-tokenizer + multi-token `onb adapt --prompt-only`.
+**Hypothesis:** decoding Host A's greedy completions to strings and re-tokenizing them on the
+student (training through the multi-token `_sequence_loss`) lets prompt-only re-seating work across
+*mismatched* tokenizers with **no target labels** on the target host.
+
+### Result (Kaggle T4, `ONB_CERT_HOSTS=granite,phi`, kernel v27)
+| Target host (fresh transfer + target-key recalibration) | Solo A | Solo B | 2-Hop KV | Labels used |
+| --- | ---: | ---: | ---: | --- |
+| Granite-3.3-2B — weights-only / recal-only | `0.0%` | `0.0%` | `0.0%` | none |
+| **Granite-3.3-2B — cross-tokenizer prompt-only adapt** | **`66.7%`** | **`100.0%`** | **`66.7%`** | **none (Host A completions)** |
+| Granite-3.3-2B — labeled `onb adapt` (upper bound) | `100.0%` | `100.0%` | `100.0%` | targets |
+| Phi-4-mini — weights-only / recal-only | `0.0%` | `0.0%` | `0.0%` | none |
+| **Phi-4-mini — cross-tokenizer prompt-only adapt** | **`100.0%`** | **`100.0%`** | **`100.0%`** | **none (Host A completions)** |
+| Phi-4-mini — labeled `onb adapt` (upper bound) | `100.0%` | `100.0%` | `100.0%` | targets |
+
+- **Verified improvement:** zero-label prompt-only re-seating now works across tokenizers. Phi
+  matches the labeled upper bound (`100/100/100`) using only Host A completions; Granite rises from
+  `0/0/0` to `66.7/100/66.7`.
+- **Host A guard unchanged:** `21.91 -> 21.91`, `Solo 100/100%`, `2-Hop KV 100%` (clean default;
+  carried-prefix legacy `91.7%`). Weights-only and recal-only stay `0/0/0` on both families,
+  confirming the adaptation (not the keys alone) does the work.
+- Teacher completions (Qwen `max_new_tokens=1`): homeland `France/Canada/China/Germany`,
+  vaultcode `circle/square/triangle/star` → re-tokenized on each student.
+- **Granite `66.7%` root cause (partial):** `collect_prompt_teacher_completions` `.strip()`s the
+  decoded completion, dropping the leading space that the shared single-token benchmark uses
+  (`" France"`). On Granite the stripped `"France"` re-tokenizes to multiple tokens, so greedy
+  emission produces prefixes (`"Fr"`, `"Can"`) and exact-match misses; Phi's tokenizer keeps stripped
+  words intact, so it reaches `100%`. **Follow-up:** preserve leading whitespace (byte-faithful
+  completion) — expected to lift Granite to `100%`.
+
+### Implementation (this run)
+- `onb/trainer.py`: `collect_prompt_teacher_completions()` (greedy decode to strings);
+  `adapt_cartridge_prompt_only()` accepts `str`/`int` targets and trains via `_sequence_loss`.
+- `onb/cli.py`: prompt-only uses completions + `--max-new-tokens`; identical-vocab guard dropped
+  for prompt-only via `_data_free_requires_shared_vocab()`.
+- `scripts/kaggle_cross_family_cert.py`: cross-tokenizer prompt-only leg (Host A completions,
+  up.weight snapshot/restore); env `ONB_PROMPT_ONLY_CERT`, `ONB_PROMPT_MAX_NEW_TOKENS`.
+- Tests: `77 passed` locally and on Kaggle; `py_compile` OK.
+
+### Reproduce
+```bash
+pytest -q
+ONB_CERT_HOSTS=granite,phi python scripts/kaggle_cross_family_cert.py
+```
+
+### GPU budget
+- This run: `34.0 min` (kernel v27, commit `026281d`, hosts=`granite,phi`)
+- Weekly used after this run: `363.3 / 1800 min` (soft cap `1440`)
+
+---
+
 ## 2026-12-08 — `exp/two-hop-diagnosis` (commit `ef0474f`) — VERIFIED IMPROVEMENT (clean Hop-2 context)
 
 **Milestone:** ROADMAP `v0.3.1` #1 — certify the carried-prefix fix and promote `clean` Hop-2 context.
