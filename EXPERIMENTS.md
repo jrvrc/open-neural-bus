@@ -1,5 +1,35 @@
 # Experiments
 
+## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — IN PROGRESS
+
+**Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
+gate calibration. New code: portable per-cartridge z-score calibration
+(`auto_calibrate_threshold(relative=True)`, `apply_relative_thresholds`) with a z-margin that is
+stored in `manifest.json` and re-applied on a new host using only an unlabeled neutral sample;
+`train_cartridge(batch_size=...)` minibatching; and `scripts/kaggle_capacity_interference.py`.
+
+### v29 (kernel v29, commit `ad935be`) — first pass, fixed compute budget
+- Capacity, fixed `1600`-example budget per cartridge (`200` steps x batch `8`), calibration off:
+  `N=100 -> Answer 14.0%`, `N=500 -> 3.8%`; routing/top-1 stay `100%`, PPL drift `0`.
+- Interference `K=8` (32 facts each): cross-fire `100%` (every semantically-close cartridge fires
+  on every query); neutral FP `0%` (absolute floor).
+- z-calibration (`margin_z=1.0`): Host B paraphrase route `33.3% -> 66.7%` at `0%` FP, **but**
+  Host A neutral FP `25%` and PPL drift `3.1-4.8%` -> the margin was too permissive.
+
+### v30 (kernel v30, commit `a7a21af`) — N anchor + z-margin sweep
+- **`N=16` anchor `Answer=100%`** proves the capacity harness/training loop is correct.
+- Fixed-budget capacity still collapses at large `N` (`100 -> 12%`, `500 -> 3.6%`), but this is
+  **confounded by epochs** (`N=16` got `100` epochs; `N=500` got `~3`), not yet a clean capacity
+  limit.
+- **z-margin sweep (K=8 interference):** `1.0 -> NeuFP 25%`, `1.5/2.0/2.5/3.0 -> NeuFP 0%`.
+  Selected safe margin `1.5`.
+- **#2 portable transfer:** Host B paraphrase route `absolute 33.3% -> z-portable 58.3%` at
+  `0%` FP. Real but partial improvement (target is `100%`).
+
+### v31 (kernel v31, commit `7382ffe`) — fixed-epoch capacity (de-confounds convergence)
+- Capacity protocol switched to **fixed epochs** (`20` epochs, `steps = ceil(epochs*N/batch)`)
+  so large `N` is no longer starved. Results pending in this file when the run lands.
+
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
 **Milestone:** ROADMAP `v0.3.1` #4 — byte-faithful prompt-only completions + KV-cache/batched greedy decode.
