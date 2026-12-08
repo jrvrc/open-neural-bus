@@ -236,6 +236,7 @@ def main():
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     cap_facts = env_list("ONB_CAP_FACTS", "100,500")
     cap_steps = env_int("ONB_CAP_STEPS", 300)
+    cap_epochs = env_int("ONB_CAP_EPOCHS", 0)
     cap_batch = env_int("ONB_CAP_BATCH", 8)
     k = env_int("ONB_CAP_K", 8)
     per_cart = env_int("ONB_CAP_FACTS_PER_CART", 32)
@@ -243,6 +244,7 @@ def main():
     int_batch = env_int("ONB_CAP_INT_BATCH", 8)
     margin_z = env_float("ONB_CAP_MARGIN_Z", 1.0)
     run_hostb = env_int("ONB_CAP_HOSTB", 1) != 0
+    run_interference = env_int("ONB_CAP_INTERFERENCE", 1) != 0
 
     tok_a, model_a = load_frozen(find_qwen("0.5b", "Qwen/Qwen2.5-0.5B"), device)
     values = single_token_values(tok_a, VALUE_WORDS)
@@ -255,16 +257,21 @@ def main():
     neutral_eval = CALIBRATION_TEXTS[12:]
 
     print("\n=== Capacity (one cartridge, calibration off vs z-score on) ===")
-    print("  N | cal | Answer | Route | Top1 | MountedPPL drift")
+    print("  N | epochs | calibr | Answer | Route | Top1 | MountedPPL drift")
     capacity_carts = {}
     for n_facts in cap_facts:
         facts = build_capacity_facts(n_facts, values)
         mid = f"org.onb.cap{n_facts}"
         for m in list(rt_a.cartridges):
             rt_a.unmount(m)
+        batch = min(cap_batch, len(facts))
+        if cap_epochs > 0:
+            steps = max(1, -(-cap_epochs * len(facts) // batch))  # ceil(epochs*N/batch)
+        else:
+            steps = cap_steps
         cart = train_cartridge(
-            rt_a, mid, facts, rank=64, steps=cap_steps, lr=3e-3, verbose=False,
-            batch_size=min(cap_batch, len(facts)),
+            rt_a, mid, facts, rank=64, steps=steps, lr=3e-3, verbose=False,
+            batch_size=batch,
         )
         capacity_carts[mid] = cart
         rt_a.mount(cart)
@@ -278,8 +285,13 @@ def main():
             met = fact_metrics(rt_a, facts, mid)
             ppl_on = measure_ppl(rt_a, "eval")
             drift = abs(ppl_on - ppl_off) / max(ppl_off, 1e-9) * 100.0
-            print(f"  {n_facts:4d} | {cal:3s} | {met['answer']*100:6.1f}% | "
+            epochs = steps * batch / max(1, len(facts))
+            print(f"  {n_facts:4d} | {epochs:6.1f} | {cal:5s} | {met['answer']*100:6.1f}% | "
                   f"{met['route']*100:5.1f}% | {met['top1']*100:5.1f}% | {drift:5.2f}%")
+
+    if not run_interference:
+        print("\n[cap] interference/Host-B skipped (ONB_CAP_INTERFERENCE=0).")
+        return
 
     print("\n=== Interference (K semantically-close cartridges co-fired) ===")
     for m in list(rt_a.cartridges):
