@@ -24,7 +24,12 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from onb import ONBRuntime, adapt_cartridge, calibrate_host, load_canon, load_nmod, save_nmod, train_cartridge
 from onb.cross_tokenizer import build_cross_tokenizer_facts, resolve_torch_dtype
-from onb.eval import evaluate_conformance
+from onb.eval import (
+    HOP2_PREFIX_TEMPLATE,
+    evaluate_conformance,
+    evaluate_hop2_variants,
+    evaluate_two_hop_diagnostics,
+)
 from onb.trainer import auto_calibrate_threshold, register_cartridge_keys
 
 HOMELAND = "org.onb.homeland"
@@ -161,6 +166,23 @@ def certify_target(spec, path, device, facts_a, facts_b, hops, tmp, canon, prof_
     run_variant(rt_b, facts_a, facts_b, hops, f"{spec['name']} adapted recal per-cart (m=0.20)",
                 debias=False, per_cart=True, margin=0.20, diag=True)
 
+    if os.environ.get("ONB_CERT_DIAG", "1") == "1":
+        evaluate_two_hop_diagnostics(rt_b, hops)
+        evaluate_hop2_variants(rt_b, hops)
+
+    rt_b.route_mode = "final_query"
+    evaluate_conformance(
+        rt_b, facts_a, facts_b, hops,
+        f"{spec['name']} adapted + final-query isolation",
+    )
+    rt_b.route_mode = "per_token"
+
+    evaluate_conformance(
+        rt_b, facts_a, facts_b, hops,
+        f"{spec['name']} adapted + carried-prefix (legacy)",
+        hop2_template=HOP2_PREFIX_TEMPLATE,
+    )
+
     rt_b.detach()
     del model_b, tok_b, rt_b, prof_b
     cleanup()
@@ -225,6 +247,11 @@ def main():
     rt_a.mount(cart_a)
     auto_calibrate_threshold(rt_a)
     evaluate_conformance(rt_a, facts_a, facts_b, hops, "Host A (Qwen2.5-0.5B native)")
+    evaluate_conformance(
+        rt_a, facts_a, facts_b, hops,
+        "Host A (Qwen2.5-0.5B native) + carried-prefix (legacy)",
+        hop2_template=HOP2_PREFIX_TEMPLATE,
+    )
 
     tmp = tempfile.mkdtemp(prefix="onb_cross_family_cert_")
     save_nmod(cart_a, os.path.join(tmp, "homeland.nmod"))
