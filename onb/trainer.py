@@ -134,11 +134,15 @@ def train_cartridge(
     key_prefixes: Sequence[str] = PREFIX_POOL,
     key_prototypes: Optional[int] = None,
     verbose: bool = True,
+    batch_size: Optional[int] = None,
+    seed: int = 0,
 ) -> Cartridge:
     """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space.
 
     ``key_prompts`` optionally registers routing keys from paraphrase prompts (no labels),
-    and ``key_prototypes`` clusters them into a compact spherical-prototype bank.
+    and ``key_prototypes`` clusters them into a compact spherical-prototype bank. ``batch_size``
+    samples a random subset of the prompt/target variants each step (keeping the optimiser
+    step count fixed while scaling to ``N`` facts), which is required for the capacity test.
     """
     n_slots = len(runtime.profile.slots)
     last_slot = n_slots - 1
@@ -162,11 +166,16 @@ def train_cartridge(
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=3e-4)
 
     variants = _build_training_variants(runtime, dataset)
+    rng = random.Random(seed)
 
     for step in range(1, steps + 1):
         opt.zero_grad()
         total_loss = 0.0
-        for variant in variants:
+        if batch_size is None or batch_size >= len(variants):
+            step_variants = variants
+        else:
+            step_variants = rng.sample(variants, batch_size)
+        for variant in step_variants:
             p_ids = random.choice(variant.prompt_variants)
             ids, labels = _sequence_example(p_ids, variant.target_ids)
             loss = _sequence_loss(runtime, ids, labels)
@@ -175,7 +184,7 @@ def train_cartridge(
                 bus_pred = F.normalize(runtime._train_bus_states[last_slot].squeeze(0), dim=-1)
                 loss = loss + concept_weight * (1.0 - (bus_pred * t_vec).sum())
             total_loss = total_loss + loss
-        total_loss = total_loss / len(variants)
+        total_loss = total_loss / len(step_variants)
         total_loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0)
         opt.step()
@@ -540,6 +549,110 @@ def _adaptive_threshold(
     return min(ceiling, max(floor, p95 + margin))
 
 
+def _relative_threshold(
+    sims: torch.Tensor,
+    margin_z: float = 1.0,
+) -> Tuple[float, float, float, float]:
+    """Standardizes a neutral-similarity sample into a portable z-score gate.
+
+    Returns ``(raw_threshold, mu, sigma, z_threshold)``. The raw threshold is host-specific
+    (``mu + z_threshold * sigma``) and is what routing compares against, while ``z_threshold``
+    is portable: a new host only needs its own *unlabeled* neutral sample to recompute the raw
+    floor. This is the whole point of relative calibration — it removes the host-specific
+    similarity scale/offset that breaks absolute floors on transfer.
+    """
+    flat = sims.reshape(-1).float()
+    mu = float(flat.mean().item())
+    sigma = float(flat.std(unbiased=False).clamp_min(1e-6).item())
+    z = (flat - mu) / sigma
+    z_thr = float(torch.quantile(z, 0.95).item()) + float(margin_z)
+    raw = min(0.99, max(0.0, mu + z_thr * sigma))
+    return raw, mu, sigma, z_thr
+
+
+@torch.no_grad()
+def _collect_neutral_sim_samples(
+    runtime: ONBRuntime,
+    texts: Optional[Sequence[str]] = None,
+) -> Dict[str, torch.Tensor]:
+    """Per-cartridge max-key similarities over neutral texts (no labels)."""
+    saved_mode = runtime.mode
+    runtime.mode = "off"
+    entry_layer = runtime.profile.slots[0].layer_idx
+    key_banks, key_centers = runtime._key_banks_and_centers()
+    sims_per: Dict[str, List[torch.Tensor]] = {mid: [] for mid in key_banks}
+    try:
+        if not key_banks:
+            return {}
+
+        def sim_hook(mod, inp, out):
+            h = out[0] if isinstance(out, tuple) else out
+            query_base = F.normalize(runtime.encode_bus(h, slot_idx=0), dim=-1)
+            for mid, k_mat in key_banks.items():
+                query = query_base
+                bank = F.normalize(k_mat, dim=-1)
+                center = key_centers.get(mid)
+                if center is not None:
+                    query = query - center
+                    bank = bank - center
+                query = F.normalize(query, dim=-1)
+                sim = torch.matmul(query, F.normalize(bank, dim=-1).T).max(dim=-1).values
+                sims_per[mid].append(sim.reshape(-1))
+
+        h_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(sim_hook)
+        try:
+            for txt in (texts or CALIBRATION_TEXTS[:12]):
+                enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
+                runtime.model(**enc)
+        finally:
+            h_handle.remove()
+        return {mid: torch.cat(v) for mid, v in sims_per.items() if v}
+    finally:
+        runtime.mode = saved_mode
+
+
+@torch.no_grad()
+def measure_sim_stats(
+    runtime: ONBRuntime,
+    texts: Optional[Sequence[str]] = None,
+) -> Dict[str, Tuple[float, float]]:
+    """Measures each cartridge's neutral-similarity ``(mu, sigma)`` on the *current* host."""
+    sims_per = _collect_neutral_sim_samples(runtime, texts=texts)
+    stats: Dict[str, Tuple[float, float]] = {}
+    for mid, sims in sims_per.items():
+        flat = sims.reshape(-1).float()
+        stats[mid] = (
+            float(flat.mean().item()),
+            float(flat.std(unbiased=False).clamp_min(1e-6).item()),
+        )
+    runtime.sim_stats = stats
+    return stats
+
+
+@torch.no_grad()
+def apply_relative_thresholds(
+    runtime: ONBRuntime,
+    texts: Optional[Sequence[str]] = None,
+) -> Dict[str, float]:
+    """Re-applies portable z-score thresholds using the current host's neutral statistics.
+
+    Each cartridge carries ``manifest['sim_threshold_z']`` from its calibration host. On a new
+    host we only need an unlabeled neutral sample to recompute the raw floor
+    (``mu_new + z_threshold * sigma_new``), which is the zero-label cross-host calibration path.
+    """
+    stats = measure_sim_stats(runtime, texts=texts)
+    thresholds: Dict[str, float] = {}
+    for mid, (mu, sigma) in stats.items():
+        z_thr = runtime.sim_z_thresholds.get(mid)
+        if z_thr is None and mid in runtime.cartridges:
+            z_thr = runtime.cartridges[mid].manifest.get("sim_threshold_z")
+        if z_thr is None:
+            continue
+        thresholds[mid] = min(0.99, max(0.0, mu + float(z_thr) * sigma))
+    runtime.sim_thresholds = thresholds
+    return thresholds
+
+
 @torch.no_grad()
 def auto_calibrate_threshold(
     runtime: ONBRuntime,
@@ -547,46 +660,47 @@ def auto_calibrate_threshold(
     margin: float = 0.25,
     floor: Optional[float] = None,
     ceiling: float = 0.75,
+    relative: bool = False,
+    margin_z: float = 1.0,
 ):
     """Calibrates a gate floor from neutral S_bus similarities.
 
     With ``per_cartridge=True`` each cartridge receives its own threshold (stored on the
     runtime and in ``manifest.json``), so a cartridge whose keys are a poor absolute match
     on a new host is not silently disabled by a shared global floor.
+
+    With ``relative=True`` the gate is placed in *z-score* space per cartridge
+    (``z = (sim - mu) / sigma``) and the portable ``sim_threshold_z`` is stored in the
+    manifest. The returned/raw thresholds are still ``mu + z * sigma`` so routing is unchanged;
+    call :func:`apply_relative_thresholds` on a new host to reuse the portable z floor with only
+    an unlabeled neutral sample.
     """
     saved_mode = runtime.mode
-    runtime.mode = "off"
-    entry_layer = runtime.profile.slots[0].layer_idx
-    key_banks, key_centers = runtime._key_banks_and_centers()
-    if not key_banks:
+    sims_per = _collect_neutral_sim_samples(runtime)
+
+    if relative:
+        thresholds: Dict[str, float] = {}
+        runtime.sim_stats = {}
+        runtime.sim_z_thresholds = {}
+        for mid, sims in sims_per.items():
+            raw, mu, sigma, z_thr = _relative_threshold(sims, margin_z=margin_z)
+            thresholds[mid] = raw
+            runtime.sim_stats[mid] = (mu, sigma)
+            runtime.sim_z_thresholds[mid] = z_thr
+            if mid in runtime.cartridges:
+                runtime.cartridges[mid].manifest["sim_threshold"] = round(raw, 4)
+                runtime.cartridges[mid].manifest["sim_threshold_z"] = round(z_thr, 4)
+        runtime.sim_thresholds = thresholds
+        runtime.mode = saved_mode
+        return thresholds
+
+    if not sims_per:
         return {} if per_cartridge else runtime.sim_threshold
-
-    sims_per = {mid: [] for mid in key_banks}
-
-    def sim_hook(mod, inp, out):
-        h = out[0] if isinstance(out, tuple) else out
-        query_base = F.normalize(runtime.encode_bus(h, slot_idx=0), dim=-1)
-        for mid, k_mat in key_banks.items():
-            query = query_base
-            bank = F.normalize(k_mat, dim=-1)
-            center = key_centers.get(mid)
-            if center is not None:
-                query = query - center
-                bank = bank - center
-            query = F.normalize(query, dim=-1)
-            sim = torch.matmul(query, F.normalize(bank, dim=-1).T).max(dim=-1).values
-            sims_per[mid].append(sim.reshape(-1))
-
-    h_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(sim_hook)
-    for txt in CALIBRATION_TEXTS[:12]:
-        enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
-        runtime.model(**enc)
-    h_handle.remove()
 
     if per_cartridge:
         lo = 0.50 if floor is None else floor
         thresholds = {
-            mid: _adaptive_threshold(torch.cat(sims), margin=margin, floor=lo, ceiling=ceiling)
+            mid: _adaptive_threshold(sims, margin=margin, floor=lo, ceiling=ceiling)
             for mid, sims in sims_per.items()
         }
         runtime.sim_thresholds = thresholds
@@ -597,7 +711,7 @@ def auto_calibrate_threshold(
         return thresholds
 
     lo = 0.60 if floor is None else floor
-    all_sims = torch.cat([torch.cat(v) for v in sims_per.values()])
+    all_sims = torch.cat(list(sims_per.values()))
     runtime.sim_threshold = _adaptive_threshold(all_sims, margin=margin, floor=lo, ceiling=ceiling)
     runtime.sim_thresholds = {}
     runtime.mode = saved_mode
