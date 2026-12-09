@@ -31,16 +31,23 @@ pp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pp)
 
 
-def contrastive_margin_scores(query, bank, neutral_bank, center, lam):
-    """``max cos(q, bank) - lam * max cos(q, neutral_bank)`` in the centered subspace.
+def contrastive_margin_scores(query, bank, neutral_bank, center=None, lam=0.0):
+    """``max cos(q, bank) - lam * max cos(q, neutral_bank)``.
 
     ``query``: ``(M, D)``; ``bank``/``neutral_bank``: ``(J, D)``/``(N, D)``. All are canonical
-    ``S_bus`` vectors. Centering by ``center`` (the paraphrase-bank mean) matches the router's
-    centered cosine; returns an ``(M,)`` score.
+    ``S_bus`` vectors. ``center`` defaults to ``None`` (raw cosine, matching the router's default
+    ``debias_keys=False``); pass a vector to center (template-debiased mode). Returns ``(M,)``.
     """
-    qc = F.normalize(query.float() - center, dim=-1)
-    bc = F.normalize(bank.float() - center, dim=-1)
-    nc = F.normalize(neutral_bank.float() - center, dim=-1)
+    qf = query.float()
+    bf = bank.float()
+    nf = neutral_bank.float()
+    if center is not None:
+        qf = qf - center
+        bf = bf - center
+        nf = nf - center
+    qc = F.normalize(qf, dim=-1)
+    bc = F.normalize(bf, dim=-1)
+    nc = F.normalize(nf, dim=-1)
     s_pp = torch.matmul(qc, bc.t()).max(dim=-1).values
     s_neu = torch.matmul(qc, nc.t()).max(dim=-1).values
     return s_pp - float(lam) * s_neu
@@ -56,8 +63,12 @@ def z_threshold(scores, margin_z):
 
 
 @torch.no_grad()
-def capture_bus(rt, prompts):
-    """Entry-slot canonical ``S_bus`` at the final token of each prompt, L2-normalized."""
+def capture_bus(rt, prompts, last_only=True):
+    """Entry-slot canonical ``S_bus``, L2-normalized.
+
+    ``last_only=True`` keeps the final token per prompt (what the gate scores at eval);
+    ``last_only=False`` flattens all tokens (what the runtime's neutral calibration samples).
+    """
     saved = rt.mode
     rt.mode = "off"
     layer = rt.profile.slots[0].layer_idx
@@ -65,7 +76,8 @@ def capture_bus(rt, prompts):
 
     def hook(mod, inp, o):
         h = o[0] if isinstance(o, tuple) else o
-        out.append(F.normalize(rt.encode_bus(h[:, -1, :].detach(), slot_idx=0), dim=-1))
+        h = h[:, -1, :] if last_only else h
+        out.append(F.normalize(rt.encode_bus(h.detach(), slot_idx=0), dim=-1))
 
     hd = get_hidden_layers(rt.model)[layer].register_forward_hook(hook)
     try:
@@ -102,8 +114,7 @@ def main():
         key_prompts=dev_key_prompts,
     )
     bank = cart.keys[0].detach().cpu()
-    center = bank.mean(dim=0)
-    neutral_bank = capture_bus(rt_a, neutral_train).detach().cpu()
+    neutral_bank = capture_bus(rt_a, neutral_train, last_only=False).detach().cpu()
     print(f"  keys={bank.shape[0]} neutral_bank={neutral_bank.shape[0]}")
     rt_a.detach()
     del model_a, rt_a
@@ -117,15 +128,17 @@ def main():
     rt_b = ONBRuntime(model_b, tok_b, prof_b, device=device, eps=0.25, gain=1.0)
     rt_b.mount(cart)
 
-    q_eval = capture_bus(rt_b, eval_prompts).detach().cpu()
-    q_neu = capture_bus(rt_b, neutral_eval).detach().cpu()
+    q_eval = capture_bus(rt_b, eval_prompts, last_only=True).detach().cpu()
+    q_calib = capture_bus(rt_b, neutral_train, last_only=False).detach().cpu()
+    q_fp = capture_bus(rt_b, neutral_eval, last_only=True).detach().cpu()
     print("\n  lambda  margin_z  paraphrase  NeuFP")
     for lam in (0.0, 0.25, 0.5, 1.0):
-        s_eval = contrastive_margin_scores(q_eval, bank, neutral_bank, center, lam)
-        s_neu = contrastive_margin_scores(q_neu, bank, neutral_bank, center, lam)
+        s_calib = contrastive_margin_scores(q_calib, bank, neutral_bank, None, lam)
+        s_eval = contrastive_margin_scores(q_eval, bank, neutral_bank, None, lam)
+        s_fp = contrastive_margin_scores(q_fp, bank, neutral_bank, None, lam)
         for mz in (0.75, 1.0, 1.25, 1.5):
-            thr = z_threshold(s_neu, mz)
-            print(f"  {lam:5.2f}   {mz:5.2f}     {rate(s_eval, thr)*100:6.1f}%   {rate(s_neu, thr)*100:5.1f}%")
+            thr = z_threshold(s_calib, mz)
+            print(f"  {lam:5.2f}   {mz:5.2f}     {rate(s_eval, thr)*100:6.1f}%   {rate(s_fp, thr)*100:5.1f}%")
 
     print("\n=== #2 contrastive margin complete ===")
 

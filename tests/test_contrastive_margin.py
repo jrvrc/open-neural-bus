@@ -21,18 +21,25 @@ def test_contrastive_scores_match_manual_and_lambda_penalizes():
     q = _rand(4, 8, 1)
     bank = _rand(5, 8, 2)
     neu = _rand(3, 8, 3)
-    center = bank.mean(dim=0)
 
-    qc = F.normalize(q - center, dim=-1)
-    spp = (qc @ F.normalize(bank - center, dim=-1).t()).max(dim=-1).values
-    sneu = (qc @ F.normalize(neu - center, dim=-1).t()).max(dim=-1).values
+    # Raw cosine (default, debias_keys=False): lambda=0 is plain max cosine.
+    qc = F.normalize(q, dim=-1)
+    spp = (qc @ F.normalize(bank, dim=-1).t()).max(dim=-1).values
+    sneu = (qc @ F.normalize(neu, dim=-1).t()).max(dim=-1).values
 
-    s0 = cm.contrastive_margin_scores(q, bank, neu, center, 0.0)
+    s0 = cm.contrastive_margin_scores(q, bank, neu, None, 0.0)
     assert torch.allclose(s0, spp, atol=1e-6)
 
-    s1 = cm.contrastive_margin_scores(q, bank, neu, center, 0.5)
+    s1 = cm.contrastive_margin_scores(q, bank, neu, None, 0.5)
     assert torch.allclose(s1, spp - 0.5 * sneu, atol=1e-6)
     assert torch.all(s1 <= s0 + 1e-6)
+
+    # Centered (debias_keys=True) is supported via ``center``.
+    center = bank.mean(dim=0)
+    qcc = F.normalize(q - center, dim=-1)
+    spp_c = (qcc @ F.normalize(bank - center, dim=-1).t()).max(dim=-1).values
+    sc = cm.contrastive_margin_scores(q, bank, neu, center, 0.0)
+    assert torch.allclose(sc, spp_c, atol=1e-6)
 
 
 def test_z_threshold_sits_above_95th_percentile():
