@@ -1,5 +1,33 @@
 # Experiments
 
+## 2026-12-09 — `exp/per-slot-cascade` (single-pass 2-hop revisit) — NEGATIVE / METRIC ILL-POSED (kernels v42-v43)
+
+**Hypothesis (v42):** the original failure reused *entry-slot* keys at stage-2. Register per-slot keys
+(`cart.keys[s]`, `key_slots=[0,2,3,4]`) and reroute the stage-2 slot with that slot's own keys.
+- Result: `2-Hop 1-Pass = 0%` for every `slot ∈ {2,3,4} × thr`; Solo A `75%`, Solo B `100%`.
+  Keys registered from **hop-2 prompts** do not match the post-hop-1 state.
+
+**Hypothesis (v43):** register the stage-2 keys from the **actual post-hop-1 bus state** — capture the
+exact per-slot `S_bus` while homeland writes hop 1, then use those banks as vaultcode's `keys[slot]`.
+- Result: stage-2 `vaultcode` sim `≈1.00`, gate opens `12/12`; **`2-Hop 1-Pass = 8.3%` (first non-zero)**
+  but Solo A collapses to `0%` (slot 2/3) — no config preserves Solo A/B *and* lifts 1-Pass.
+
+**Key finding — the metric is ill-posed.** `2-Hop 1-Pass` feeds the **same** hop-1 prompt `p_a` and
+expects the hop-2 answer, while `Solo A` feeds `p_a` and expects the hop-1 answer. A deterministic model
+cannot emit both `France` and `Blue` for the identical input, so `1-Pass > 0` is **mutually exclusive**
+with `Solo A = 100%` by construction. That is exactly the v43 pattern (8.3% only at Solo A's expense).
+The original `exp/two-stage-cascade` diagnosis flagged this too ("routing alone cannot produce it").
+
+**Decision:** stop (2-run cap). Infrastructure kept as opt-in, `104` tests pass: `key_slots`,
+`cascade_slot`/`cascade_threshold`, `register_cascade_keys` (post-stage-1 capture), and
+`single_pass_two_hop_accuracy`. **Redefine the milestone before more GPU:** single-pass composition must
+use a **distinct composed query** (e.g. `"The homeland of {e} has vault code"`) or an explicit
+stage/mode signal — not `p_a` alone — so it is not contradictory with Solo A; then the cascade + a
+trained adapter can be measured meaningfully.
+
+### GPU budget
+- v42 `11.1 min`; v43 `13.8 min`. Weekly used after these runs: `680.7 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
