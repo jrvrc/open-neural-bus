@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import torch
 
@@ -93,6 +93,10 @@ class ONBRuntime:
         # ``cascade_threshold`` (absolute; ``None`` reuses the entry thresholds).
         self.cascade_slot = cascade_slot
         self.cascade_threshold = cascade_threshold
+        # Optional capture of the exact per-slot bus state routing sees (used to register
+        # cascade keys from the *post-stage-1* state).
+        self._capture_slots: Optional[set] = None
+        self.captured_slot_buses: Dict[int, List[torch.Tensor]] = {}
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -198,6 +202,8 @@ class ONBRuntime:
             return h
 
         h_bus = self.encode_bus(h, slot_idx)
+        if self._capture_slots and slot_idx in self._capture_slots and self.mode == "eval":
+            self.captured_slot_buses.setdefault(slot_idx, []).append(h_bus[:, -1, :].detach())
 
         if self.mode == "train":
             if self.train_module_id not in self.cartridges:

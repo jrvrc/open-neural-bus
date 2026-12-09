@@ -13,6 +13,7 @@ from onb.protocol import competitive_route
 from onb.eval import single_pass_two_hop_accuracy
 from onb.subspaces import HostProfile, SlotBasis
 from onb.trainer import (
+    register_cascade_keys,
     _relative_threshold,
     apply_relative_thresholds,
     auto_calibrate_threshold,
@@ -278,3 +279,19 @@ def test_single_pass_two_hop_accuracy_uses_first_hop_prompt():
     assert single_pass_two_hop_accuracy(good, hops) == pytest.approx(1.0)
     assert single_pass_two_hop_accuracy(bad, hops) == pytest.approx(0.0)
     assert single_pass_two_hop_accuracy(good, []) == 0.0
+
+
+def test_register_cascade_keys_populates_post_stage_slots():
+    runtime = _mounted(n_slots=4, mids=())
+    stage1 = Cartridge.create("org.test.s1", k_bus=4, rank=2, n_slots=4)
+    stage1.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    runtime.mount(stage1)
+    target = Cartridge.create("org.test.s2", k_bus=4, rank=2, n_slots=4)
+
+    register_cascade_keys(runtime, target, ["prompt0 abc"], [2, 3], prefixes=[""])
+
+    assert 2 in target.keys and 3 in target.keys
+    for s in (2, 3):
+        norms = target.keys[s].norm(dim=-1)
+        assert torch.allclose(norms, torch.ones_like(norms), atol=1e-4)
+    assert target.manifest["cascade_key_slots"] == [2, 3]
