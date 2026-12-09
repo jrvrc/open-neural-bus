@@ -18,6 +18,7 @@ Everything is env-configurable so the container boot overhead is paid once:
   ONB_CAP_STEPS=300            optimizer steps per capacity cartridge (if EPOCHS=0)
   ONB_CAP_EPOCHS=0             fixed epochs per capacity cartridge (overrides STEPS when >0)
   ONB_CAP_BATCH=8              facts sampled per capacity step
+  ONB_CAP_RANK=64              cartridge rank for the capacity test
   ONB_CAP_INTERFERENCE=1       run the interference + routing comparison section
   ONB_CAP_K=8                  cartridges co-fired in the interference test
   ONB_CAP_FACTS_PER_CART=32    facts per interference cartridge
@@ -240,6 +241,7 @@ def main():
     cap_steps = env_int("ONB_CAP_STEPS", 300)
     cap_epochs = env_int("ONB_CAP_EPOCHS", 0)
     cap_batch = env_int("ONB_CAP_BATCH", 8)
+    cap_rank = env_int("ONB_CAP_RANK", 64)
     k = env_int("ONB_CAP_K", 8)
     per_cart = env_int("ONB_CAP_FACTS_PER_CART", 32)
     int_steps = env_int("ONB_CAP_INT_STEPS", 60)
@@ -259,6 +261,7 @@ def main():
     neutral_eval = CALIBRATION_TEXTS[12:]
 
     print("\n=== Capacity (one cartridge, calibration off vs z-score on) ===")
+    print(f"  rank={cap_rank}  batch={cap_batch}  epochs={cap_epochs or 'fixed-steps'}")
     print("  N | epochs | calibr | Answer | Route | Top1 | MountedPPL drift")
     capacity_carts = {}
     for n_facts in cap_facts:
@@ -272,7 +275,7 @@ def main():
         else:
             steps = cap_steps
         cart = train_cartridge(
-            rt_a, mid, facts, rank=64, steps=steps, lr=3e-3, verbose=False,
+            rt_a, mid, facts, rank=cap_rank, steps=steps, lr=3e-3, verbose=False,
             batch_size=batch,
         )
         capacity_carts[mid] = cart
