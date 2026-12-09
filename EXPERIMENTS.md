@@ -77,9 +77,20 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
 - The bundled WTA conformance script failed on `NameError: os` (masked by a non-pipefail pipeline);
   the conformance run was relaunched separately as kernel v34 (commit `5bef143`).
 
+### v34 (kernel v34, commit `5bef143`) — WTA conformance guard (Host A) — PASS
+- Standard 2-cartridge guard, WTA off vs on (same mounted runtime):
+
+| Routing | BarePPL → MountedPPL | Solo A | Solo B | 2-Hop KV |
+|---|---:|---:|---:|---:|
+| WTA off (baseline) | `21.91 → 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| WTA on (mutual excl.) | `21.91 → 21.91` | `100.0%` | `100.0%` | `100.0%` |
+
+- **No conformance regression**: drift `0%`, Solo A/B `100%`, 2-Hop KV `100%` with WTA on.
+  WTA is conformance-safe; still kept opt-in (`winner_take_all=False` default) by policy.
+
 ### GPU budget
-- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`
-- Weekly used after these runs: `522.4 / 1800 min` (soft cap `1440`)
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`
+- Weekly used after these runs: `530.3 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
