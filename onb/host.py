@@ -59,6 +59,8 @@ class ONBRuntime:
         route_mode: str = "per_token",
         winner_take_all: bool = False,
         contrastive_margin: Optional[float] = None,
+        cascade_slot: Optional[int] = None,
+        cascade_threshold: Optional[float] = None,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -87,6 +89,10 @@ class ONBRuntime:
         # defers to each cartridge's ``manifest['contrastive_margin']``; a float overrides globally.
         self.contrastive_margin_override = contrastive_margin
         self.contrastive_margins: Dict[str, float] = {}
+        # Single-pass two-stage cascade: re-route from per-slot keys at ``cascade_slot`` using
+        # ``cascade_threshold`` (absolute; ``None`` reuses the entry thresholds).
+        self.cascade_slot = cascade_slot
+        self.cascade_threshold = cascade_threshold
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -162,15 +168,16 @@ class ONBRuntime:
         self.cartridges.pop(module_id, None)
         self.contrastive_margins.pop(module_id, None)
 
-    def _key_banks_and_centers(self):
+    def _key_banks_and_centers(self, slot_idx: int = 0):
         banks: Dict[str, torch.Tensor] = {}
         centers: Dict[str, torch.Tensor] = {}
         for mid, cart in self.cartridges.items():
-            if 0 not in cart.keys:
+            bank = cart.keys.get(0) if slot_idx == 0 else cart.keys.get(slot_idx)
+            if bank is None:
                 continue
-            banks[mid] = cart.keys[0]
+            banks[mid] = bank
             if self.debias_keys:
-                _, centers[mid] = center_key_bank(cart.keys[0])
+                _, centers[mid] = center_key_bank(bank)
         return banks, centers
 
     def _neutral_banks(self) -> Dict[str, torch.Tensor]:
@@ -208,13 +215,15 @@ class ONBRuntime:
             return h_out
 
         if self.mode == "eval":
-            if slot_idx == 0:
-                key_banks, key_centers = self._key_banks_and_centers()
+            stage2 = self.cascade_slot is not None and slot_idx == self.cascade_slot
+            if slot_idx == 0 or stage2:
+                key_banks, key_centers = self._key_banks_and_centers(slot_idx)
+                stage_thr = self.cascade_threshold if (stage2 and self.cascade_threshold is not None) else None
                 gates, sims = competitive_route(
                     h_bus,
                     key_banks,
-                    sim_threshold=self.sim_threshold,
-                    sim_thresholds=self.sim_thresholds or None,
+                    sim_threshold=self.sim_threshold if stage_thr is None else stage_thr,
+                    sim_thresholds=(self.sim_thresholds or None) if stage_thr is None else None,
                     key_centers=key_centers or None,
                     winner_take_all=self.winner_take_all,
                     neutral_banks=self._neutral_banks() if self.contrastive_margins else None,

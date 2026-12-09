@@ -98,6 +98,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--contrastive-margin", type=float, default=0.0,
                       help="Register a neutral key bank and gate with "
                            "sim - margin*max(cos(q,neutral)) (0 disables)")
+    p_tr.add_argument("--key-slots", default=None,
+                      help="Comma-separated slot ids to also register per-slot key banks "
+                           "(e.g. 0,3 for single-pass cascade)")
     p_tr.add_argument("--gain", type=float, default=1.0)
     p_tr.add_argument("--eps", type=float, default=0.25)
     p_tr.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
@@ -226,6 +229,7 @@ def main() -> None:
             key_prompts=key_prompts,
             key_prototypes=args.key_prototypes,
             contrastive_margin=args.contrastive_margin,
+            key_slots=[int(s) for s in args.key_slots.split(",")] if args.key_slots else None,
         )
         save_nmod(cartridge, args.out)
         print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} "

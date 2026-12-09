@@ -138,6 +138,7 @@ def train_cartridge(
     seed: int = 0,
     contrastive_margin: float = 0.0,
     neutral_texts: Optional[Sequence[str]] = None,
+    key_slots: Optional[Sequence[int]] = None,
 ) -> Cartridge:
     """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space.
 
@@ -207,6 +208,7 @@ def train_cartridge(
         n_prototypes=key_prototypes,
         neutral_texts=(neutral_texts if neutral_texts is not None
                        else (CALIBRATION_TEXTS[:12] if contrastive_margin > 0 else None)),
+        key_slots=key_slots,
     )
     if contrastive_margin > 0:
         cart.manifest["contrastive_margin"] = float(contrastive_margin)
@@ -510,6 +512,7 @@ def register_cartridge_keys(
     n_prototypes: Optional[int] = None,
     seed: int = 0,
     neutral_texts: Optional[Sequence[str]] = None,
+    key_slots: Optional[Sequence[int]] = None,
 ) -> None:
     """Records normalized entry-slot canonical S_bus keys across prompt prefixes.
 
@@ -518,36 +521,50 @@ def register_cartridge_keys(
     raw keys. ``dataset`` remains the default prompt source for backward compatibility.
     Pass ``neutral_texts`` to also store a neutral key bank (all tokens) that the contrastive
     neutral-margin gate subtracts at routing time.
+    Pass ``key_slots`` (e.g. ``[0, 3]``) to additionally register per-slot key banks for the
+    single-pass two-stage cascade; slot ``0`` always gets the routing bank.
     """
     if prompts is None:
         if dataset is None:
             raise ValueError("register_cartridge_keys requires `dataset` or `prompts`.")
         prompts = [prompt for prompt, _ in dataset]
 
+    slots = list(key_slots) if key_slots is not None else [0]
+    if 0 not in slots:
+        slots = [0] + slots
+
     saved_mode = runtime.mode
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
-    captured = []
+    captured_by_slot: Dict[int, List[torch.Tensor]] = {s: [] for s in slots}
 
-    def cap_hook(mod, inp, out):
-        h = out[0] if isinstance(out, tuple) else out
-        h_bus = runtime.encode_bus(h[:, -1, :].detach(), slot_idx=0)
-        captured.append(F.normalize(h_bus, dim=-1))
+    for s in slots:
+        layer = runtime.profile.slots[s].layer_idx
 
-    h_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(cap_hook)
-    for prompt in prompts:
-        for pref in prefixes:
-            ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
-            runtime.model(input_ids=ids)
-    h_handle.remove()
+        def cap_hook(mod, inp, out, _s=s):
+            h = out[0] if isinstance(out, tuple) else out
+            h_bus = runtime.encode_bus(h[:, -1, :].detach(), slot_idx=_s)
+            captured_by_slot[_s].append(F.normalize(h_bus, dim=-1))
 
-    bank = torch.cat(captured, dim=0)
+        handle = get_hidden_layers(runtime.model)[layer].register_forward_hook(cap_hook)
+        for prompt in prompts:
+            for pref in prefixes:
+                ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+                runtime.model(input_ids=ids)
+        handle.remove()
+
+    banks = {s: torch.cat(v, dim=0) for s, v in captured_by_slot.items()}
+    bank = banks[0]
     if n_prototypes is not None:
         bank = cluster_key_bank(bank, n_prototypes, seed=seed)
         cartridge.manifest["key_prototypes"] = int(bank.shape[0])
     cartridge.keys[0] = bank
+    for s, b in banks.items():
+        if s != 0:
+            cartridge.keys[s] = b
     cartridge.manifest["n_keys"] = int(bank.shape[0])
     cartridge.manifest["n_key_prompts"] = int(len(prompts))
+    cartridge.manifest["key_slots"] = [int(s) for s in slots]
 
     if neutral_texts:
         neutral_caps = []
