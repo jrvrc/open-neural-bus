@@ -76,7 +76,7 @@ def capture_bus(rt, prompts, last_only=True):
 
     def hook(mod, inp, o):
         h = o[0] if isinstance(o, tuple) else o
-        h = h[:, -1, :] if last_only else h
+        h = h[:, -1, :] if last_only else h.reshape(-1, h.shape[-1])
         out.append(F.normalize(rt.encode_bus(h.detach(), slot_idx=0), dim=-1))
 
     hd = get_hidden_layers(rt.model)[layer].register_forward_hook(hook)
