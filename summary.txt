@@ -1,0 +1,92 @@
+ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
+=========================================
+Date (UTC): 2026-12-09
+Branch: exp/capacity-interference (base: main f57b843)
+State: v37 DONE (commit 084ded3, 24.4 min). #2 key-quality + #5b LoRA characterized; docs merged next.
+
+Repo:  /home/vm/repositories/open-neural-bus
+Remote: https://github.com/jrvrc/open-neural-bus.git (public)
+Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v37 DONE (commit 084ded3, ~24.4 min) — #2 key-quality variants + #5b LoRA head-to-head.
+  #2: 77.1% @0%NeuFP ceiling is ROBUST to key-bank design (plain/8-proto/288-key/576-key all 77.1%;
+      83.3% only at 8.3% FP). Root cause = paraphrase/neutral distribution overlap; more keys won't help.
+      Next lever: contrastive neutral margin (or host-side paraphrase coverage).
+  #5b: cartridge 82.0% recall @0.00% PPL drift vs LoRA 100% recall but PPL 12.43->384 (+2991%),
+      merged==unmerged (Δ≈0, merge math validated). Cartridge wins (zero drift + 0.5B->1.5B re-seat);
+      LoRA is host-locked. Drift-safe LoRA would need KL/weight-decay reg (future variant).
+  New files: onb/lora.py, tests/test_lora_smoke.py (94 tests pass), scripts/kaggle_keyquality_transfer.py,
+      scripts/kaggle_lora_headtohead.py.
+  GPU used now 617.4 / 1800 (soft cap 1440).
+------------------------------------------------------
+#5a capacity N=500 @80 epochs (cal off): Answer=86.6% (z-on 82.6%, drift 3.35%); route/top1 100%.
+  Trajectory 25.2 -> 32.4 -> 59.8 -> 86.6 across 20/30/60/80 epochs => optimizer-budget-limited,
+  NOT storage. N=500 essentially storable.
+#2 Host B held-out paraphrase (top1=100% everywhere):
+  plain            : abs 50.0% | z(1.0) 75.0% | z(1.5) 68.8%
+  paraphrase-keys  : abs 50.0% | z(1.0) 77.1% | z(1.5) 75.0%   (best 77.1% @0% NeuFP)
+  => residual to 100% is the absolute gate floor only; lower margin / calibrated floor is next.
+  => prototype clustering hurt Host A (54.2% vs plain 70.8%): plain keys + z is cleaner.
+Docs committed on exp branch a1c380a (EXPERIMENTS/ROADMAP). NOT merged to main.
+
+v33 result (commit 0ac125a, ~38.3 min) — capacity N=500 @60 epochs rank64
+-----------------------------------------------------------------------
+  N=500: Answer 59.8% (cal off) / 58.0% (z-on margin1.5, drift 2.80%); Route/Top1 100%.
+  Trajectory: 25.2% (20ep) -> 32.4% (30ep) -> 59.8% (60ep) => TRAINING-LIMITED, not a storage wall.
+  NOTE: v33's bundled WTA conformance script crashed on `NameError: os` (missing import) and was
+  masked because the shell lacked pipefail; capacity still ran. Fixed in 5bef143 + `set -euo pipefail`.
+
+v32 result (commit 3046965, ~31.6 min) — WTA routing verified
+------------------------------------------------------------
+  Interference K=8: cross-fire 100% -> 0% with Route/Top1=100% and Answer flat
+  (default 7.4 -> 7.0% off; 6.6 -> 6.6% safe-z). WTA removes close-domain co-firing at no cost.
+  Capacity 30ep: N=100 94.0% (off) / 91.0% (z-on, drift 2.80%); N=500 32.4% / 31.6%.
+
+PRIOR RESULTS (v29-v31)
+-----------------------
+- N=16 anchor 100%; routing/keys scale to N=500 (Route=Top1=100%).
+- Fixed-epoch(20): N=100 32%, N=500 25.2% => training-limited (not storage).
+- K=8 close carts default routing: cross-fire 100%.
+- #2 z-cal: margin1.5 -> NeuFP 0% (vs 25% at 1.0); Host B paraphrase 33.3% -> 58.3% @0% FP.
+
+CODE ADDED ON BRANCH (all opt-in; defaults preserve legacy behaviour)
+--------------------------------------------------------------------
+- onb/trainer.py: auto_calibrate_threshold(relative=False default, margin_z), measure_sim_stats,
+  apply_relative_thresholds, manifest sim_threshold_z; train_cartridge(batch_size=None, seed=0).
+- onb/host.py: sim_stats/sim_z_thresholds (mount loads z only if present); winner_take_all=False.
+- onb/protocol.py: competitive_route(winner_take_all=False) — top-sim-only gate when enabled.
+- onb/__init__.py: exports measure_sim_stats, apply_relative_thresholds.
+- scripts/kaggle_capacity_interference.py, scripts/kaggle_wta_conformance.py.
+- tests: test_relative_calibration.py, test_capacity_harness.py, WTA test. 91 pass (local + Kaggle).
+Verified default paths unchanged: relative=False, batch_size=None, winner_take_all=False are exact
+legacy code paths; sim_threshold_z only read if a cartridge manifest carries it.
+
+MERGE STATUS (main now at 95c1bfa)
+---------------------------------
+MERGED to main, full branch:
+  - 6e9a29a: opt-in infra (onb/protocol.py, host.py, trainer.py, __init__.py,
+    scripts/kaggle_capacity_interference.py, tests/*), 91 pass.
+  - 95c1bfa: remainder (EXPERIMENTS.md, ROADMAP.md findings, scripts/kaggle_wta_conformance.py), 91 pass.
+main == exp/capacity-interference content (except untracked summary.txt/info.txt). Nothing left to merge.
+exp branch can be deleted once confirmed (not deleted).
+
+GPU BUDGET
+----------
+.kaggle_budget.json used_mins = 593.0 / 1800 (soft cap 1440). Remaining ~1207.0.
+v29 17.1, v30 17.4, v31 19.5, v32 31.6, v33 38.3, v34 7.9, v35 53.9, v36 8.8.
+
+NEXT
+----
+1) Finish v34 conformance guard; if WTA passes (drift<=1%, A>=95%, B>=95%, KV>=90%) WTA is
+   conformance-safe (still keep opt-in until a full cross-host guard re-run).
+2) Optional: N=500 @ more epochs / rank 128 to push past 59.8%.
+3) #2: drive Host B paraphrase 58.3% -> 100% (multi-template keys / per-cart z).
+
+RESUME COMMANDS
+---------------
+cd /home/vm/repositories/open-neural-bus
+git fetch --all --prune && git checkout exp/capacity-interference && git pull --rebase
+.venv/bin/python -m pytest -q
+.venv/bin/kaggle kernels status jrvrc123/onb-auto-runner
+
+END SUMMARY

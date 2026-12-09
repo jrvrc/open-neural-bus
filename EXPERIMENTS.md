@@ -56,13 +56,18 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
   false co-firing.
 - Safe-margin N=100 re-score: `Answer=91.0% Route=100% Top1=100% NeuFP=0%`.
 
-### Conclusion (v29-v36)
+### Conclusion (v29-v37)
 - **WTA routing solves close-domain interference.** Cross-fire `100% -> 0%` at zero Route/Top1/
   Answer cost; conformance guard passes (v34). Keep default `False` (opt-in) by policy.
 - **#2 (portable z calibration): partial win + known tradeoff.** Best Host B zero-label paraphrase
   recall `77.1%` @0% FP (v35/v36), up from `58.3%`. The v36 frontier shows `100%` recall **is**
-  reachable (`z(0.0)`, pp-keys) but only at `25%` FP; `0%` FP caps at `77.1%`. `Top-1=100%` and
-  overlapping paraphrase/neutral tails mean the last mile needs **better keys**, not a lower floor.
+  reachable (`z(0.0)`, pp-keys) but only at `25%` FP; `0%` FP caps at `77.1%`. v37 shows the ceiling
+  is **robust to key-bank design** (more anchors/prototypes/full banks all hit `77.1%` @0% FP) →
+  residual gap is paraphrase/neutral **distribution overlap**, needing a contrastive neutral margin,
+  not more keys.
+- **#5b (LoRA head-to-head): cartridge wins.** LoRA reaches `100%` recall but blows up PPL
+  (`12.43 -> 384`, `+2991%` drift) while the cartridge holds `0.00%` drift at `82%` recall; LoRA
+  is also host-locked (no `0.5B->1.5B` re-seat). LoRA merge is exact (`Δ≈0`).
 - **#5a (capacity + interference): resolved.** Keys/routing are not the bottleneck up to `N=500`
   (`Route/Top1=100%`); recall is **optimizer-budget-limited**: `N=500` climbs
   `25.2% -> 32.4% -> 59.8% -> 86.6%` at 20/30/60/80 epochs. `N=500` is essentially storable.
@@ -133,9 +138,45 @@ Host B (1.5B), held-out paraphrase, `top1=100%` in every row:
   *and* `0%` FP. Raw absolute floors are strictly worse (`0.40 -> 50%` max). Closing the last
   mile needs better keys (more paraphrase anchors / contrastive neutral margin), not just a margin.
 
+### v37 (kernel v37, commit `084ded3`) — #2 key-quality variants + #5b LoRA head-to-head
+**#2 key-bank variants** (`scripts/kaggle_keyquality_transfer.py`; train on Host A, transfer held-out
+paraphrase to Host B; `top1=100%` every row):
+
+| keys | mode | Route | NeuFP |
+|---|---|---:|---:|
+| plain | abs | 0.0% | 0% |
+| plain | z(0.75..1.25) | 75.0% | 0% |
+| pp4-proto8 | abs | **77.1%** | 0% |
+| pp4-proto8 | z(0.75) | 83.3% | 8.3% |
+| pp4-proto8 | z(1.00) | **77.1%** | 0% |
+| pp4-full | abs / z(0.75) | 77.1% | 8.3% |
+| pp8-full | z(0.75) | 77.1% | 8.3% |
+
+- **The `77.1% @0% FP` ceiling is robust to key-bank design** (more paraphrase anchors, more
+  prototypes, full banks all land at `77.1%`). Only by spending FP does recall rise (`83.3% @8.3%`).
+  Confirms the residual gap is genuine paraphrase/neutral **distribution overlap** for these hosts,
+  not insufficient anchors — key quantity alone won't close it (needs contrastive neutral margin).
+
+**#5b LoRA head-to-head** (`scripts/kaggle_lora_headtohead.py`; Host A 0.5B, N=100, minimal
+dependency-free LoRA rank=16 on `q_proj`/`v_proj`, 300 steps):
+
+| method | recall | PPL | drift |
+|---|---:|---:|---:|
+| base | 0.0% | `12.43` | — |
+| `.nmod` cartridge (rank 64) | 82.0% | `12.43` | **0.00%** |
+| LoRA unmerged | **100.0%** | `384.14` | **+2991%** |
+| LoRA merged | 100.0% | `384.13` | +2991% |
+
+- **LoRA memorizes perfectly but catastrophically forgets:** `PPL 12.43 -> 384` (+2991%) versus the
+  cartridge's `0.00%` drift at `82%` recall. Merged vs unmerged are identical (`Δrecall=0`,
+  `Δppl=0.0006`) → **LoRA merge math validated on GPU**.
+- **Cartridge wins the head-to-head**: near-equal recall at zero drift, and it **re-seats**
+  `0.5B->1.5B` (prior `91.7/100/91.7`) whereas LoRA is host-locked. Naive LoRA is not drift-safe
+  (training loss hit `0.002`, heavy overfit; would need KL/weight-decay reg to compete on drift).
+
 ### GPU budget
-- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`; v36 `8.8 min`
-- Weekly used after these runs: `593.0 / 1800 min` (soft cap `1440`)
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`; v36 `8.8 min`; v37 `24.4 min`
+- Weekly used after these runs: `617.4 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
