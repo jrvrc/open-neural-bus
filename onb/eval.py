@@ -146,6 +146,44 @@ def _two_hop_accuracy(predict, hop_pairs: List[Tuple[str, str, str]], hop2_templ
     return ok / len(hop_pairs)
 
 
+def single_pass_two_hop_accuracy(predict, hop_pairs: List[Tuple[str, str, str]]) -> float:
+    """Fraction of hop pairs whose *second-hop* answer is produced from the first-hop prompt alone.
+
+    This is the single-pass composition metric (`2-Hop 1-Pass`): one forward pass over `p_a` must
+    emit `ans_b`, with both cartridges mounted and (optionally) a stage-2 cascade reroute.
+    """
+    if not hop_pairs:
+        return 0.0
+    ok = 0
+    for p_a, _, ans_b in hop_pairs:
+        pred, _ = predict(p_a)
+        ok += int(pred.strip() == ans_b.strip())
+    return ok / len(hop_pairs)
+
+
+@torch.no_grad()
+def evaluate_single_pass_two_hop(
+    runtime: ONBRuntime,
+    facts_a: List[Tuple[str, str]],
+    facts_b: List[Tuple[str, str]],
+    hop_pairs: List[Tuple[str, str, str]],
+    label: str,
+    hop2_template: str = HOP2_CLEAN_TEMPLATE,
+) -> dict:
+    """Reports Solo A/B, multi-step `2-Hop KV`, and single-pass `2-Hop 1-Pass` for one config."""
+    runtime.mode = "eval"
+    predict = runtime.predict_next_token
+    acc_a = _accuracy(predict, facts_a)
+    acc_b = _accuracy(predict, facts_b)
+    kv = _two_hop_accuracy(predict, hop_pairs, hop2_template)
+    one_pass = single_pass_two_hop_accuracy(predict, hop_pairs)
+    print(
+        f"[{label}] Solo A={acc_a*100:.1f}% | Solo B={acc_b*100:.1f}% | "
+        f"2-Hop KV={kv*100:.1f}% | 2-Hop 1-Pass={one_pass*100:.1f}%"
+    )
+    return {"solo_a": acc_a, "solo_b": acc_b, "kv": kv, "one_pass": one_pass}
+
+
 def _two_hop_breakdown(predict, hop_pairs: List[Tuple[str, str, str]], hop2_template: str, entropy_thresh=None):
     """Per-hop breakdown: Hop-1 answer recall, final 2-hop recall, and P(final | Hop-1)."""
     rows = []
