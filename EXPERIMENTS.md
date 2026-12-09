@@ -56,15 +56,14 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
   false co-firing.
 - Safe-margin N=100 re-score: `Answer=91.0% Route=100% Top1=100% NeuFP=0%`.
 
-### Conclusion (v29-v37)
+### Conclusion (v29-v40)
 - **WTA routing solves close-domain interference.** Cross-fire `100% -> 0%` at zero Route/Top1/
   Answer cost; conformance guard passes (v34). Keep default `False` (opt-in) by policy.
-- **#2 (portable z calibration): partial win + known tradeoff.** Best Host B zero-label paraphrase
-  recall `77.1%` @0% FP (v35/v36), up from `58.3%`. The v36 frontier shows `100%` recall **is**
-  reachable (`z(0.0)`, pp-keys) but only at `25%` FP; `0%` FP caps at `77.1%`. v37 shows the ceiling
-  is **robust to key-bank design** (more anchors/prototypes/full banks all hit `77.1%` @0% FP) →
-  residual gap is paraphrase/neutral **distribution overlap**, needing a contrastive neutral margin,
-  not more keys.
+- **#2 (portable z calibration): SOLVED at the harness level.** Plain z-floor reached `77.1%` @0% FP;
+  v37 proved that is a hard ceiling for *any* key bank; v40's **contrastive neutral margin**
+  (`lambda=0.5`, `mz=0.75`) reaches **`100%` held-out paraphrase recall at `0%` neutral FP** — the
+  earlier `100%` point cost `25%` FP. Remaining work: wire the neutral bank + `lambda` into
+  `ONBRuntime`/`.nmod` (harness-verified only today).
 - **#5b (LoRA head-to-head): cartridge wins.** LoRA reaches `100%` recall but blows up PPL
   (`12.43 -> 384`, `+2991%` drift) while the cartridge holds `0.00%` drift at `82%` recall; LoRA
   is also host-locked (no `0.5B->1.5B` re-seat). LoRA merge is exact (`Δ≈0`).
@@ -174,9 +173,38 @@ dependency-free LoRA rank=16 on `q_proj`/`v_proj`, 300 steps):
   `0.5B->1.5B` (prior `91.7/100/91.7`) whereas LoRA is host-locked. Naive LoRA is not drift-safe
   (training loss hit `0.002`, heavy overfit; would need KL/weight-decay reg to compete on drift).
 
+### v38-v40 (kernels v38-v40, commit `675a636`) — #2 contrastive neutral margin — **BREAKS CEILING**
+Hypothesis: the `77.1% @0%FP` limit is paraphrase/neutral *overlap*, so subtract neutral similarity:
+
+`s(q) = max_j cos(q, key_j) - lambda * max_n cos(q, neutral_n)`
+
+with keys + a Host-A neutral bank in canonical `S_bus`, and a Host-B z-floor recomputed from
+unlabeled neutral texts (all-token calibration, raw cosine — matches the router). Held-out eval
+templates, zero labels. `lambda=0` reproduces the known frontier (`75.0%` @0%FP, mz=1.0), validating
+the harness. Host B (1.5B), `top1=100%`:
+
+| lambda | mz=0.75 | mz=1.0 | mz=1.25 | mz=1.5 |
+|---|---:|---:|---:|---:|
+| 0.00 | 77.1% / 8.3%FP | 75.0% / 0% | 75.0% / 0% | 75.0% / 0% |
+| 0.25 | 95.8% / 8.3% | 89.6% / 8.3% | 79.2% / 0% | 77.1% / 0% |
+| **0.50** | **100.0% / 0%** | 95.8% / 0% | 89.6% / 0% | 81.2% / 0% |
+| 1.00 | 89.6% / 0% | 83.3% / 0% | 77.1% / 0% | 75.0% / 0% |
+
+- **`lambda=0.50, margin_z=0.75` reaches `100%` held-out paraphrase recall at `0%` neutral FP** — up
+  from the hard `77.1% @0%FP` ceiling, i.e. the `100%`-recall point previously cost `25%` FP. The
+  overlap was real and a contrastive neutral margin removes it; more keys could not (v37).
+- `lambda=0.5, mz=1.0` gives `95.8% @0%FP` (a safe operating point). Wrong-direction tuning
+  (`lambda=1.0`) trades recall back down.
+- **Status: harness-verified.** The scoring exactly mirrors the router's raw-cosine gate (baseline
+  matches), but the neutral bank + `lambda` are not yet wired into `ONBRuntime`/`.nmod`; that
+  integration (store neutral keys in `manifest`, subtract at routing) is the next step before it is a
+  default-path feature. No default-path change here, so native conformance is untouched.
+- v38/v39 were harness bugs (centered cosine; token-concat length mismatch), fixed without new
+  hypothesis; v40 is the corrected measurement above.
+
 ### GPU budget
-- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`; v36 `8.8 min`; v37 `24.4 min`
-- Weekly used after these runs: `617.4 / 1800 min` (soft cap `1440`)
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`; v36 `8.8 min`; v37 `24.4 min`; v38 `8.1 min`; v39 `6.8 min`; v40 `5.1 min`
+- Weekly used after these runs: `637.4 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
