@@ -95,6 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Text file with paraphrase prompts (one per line) for routing-key registration")
     p_tr.add_argument("--key-prototypes", type=int, default=None,
                       help="Cluster registration keys into this many spherical prototypes")
+    p_tr.add_argument("--contrastive-margin", type=float, default=0.0,
+                      help="Register a neutral key bank and gate with "
+                           "sim - margin*max(cos(q,neutral)) (0 disables)")
     p_tr.add_argument("--gain", type=float, default=1.0)
     p_tr.add_argument("--eps", type=float, default=0.25)
     p_tr.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
@@ -222,6 +225,7 @@ def main() -> None:
             concept_weight=args.concept_weight,
             key_prompts=key_prompts,
             key_prototypes=args.key_prototypes,
+            contrastive_margin=args.contrastive_margin,
         )
         save_nmod(cartridge, args.out)
         print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} "
