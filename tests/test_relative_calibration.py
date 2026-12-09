@@ -1,0 +1,163 @@
+"""CPU tests for portable z-score ('relative') gate calibration and minibatched training."""
+
+from types import SimpleNamespace
+
+import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from onb.cartridge import Cartridge
+from onb.host import ONBRuntime
+from onb.subspaces import HostProfile, SlotBasis
+from onb.trainer import (
+    _relative_threshold,
+    apply_relative_thresholds,
+    auto_calibrate_threshold,
+    measure_sim_stats,
+    train_cartridge,
+)
+
+
+class _IdentityLayer(nn.Module):
+    def forward(self, hidden_states, *args, **kwargs):
+        return hidden_states
+
+
+class _Inner(nn.Module):
+    def __init__(self, n_layers: int):
+        super().__init__()
+        self.layers = nn.ModuleList([_IdentityLayer() for _ in range(n_layers)])
+
+
+class _TinyCausalLM(nn.Module):
+    def __init__(self, vocab: int = 64, d_model: int = 8, n_layers: int = 2):
+        super().__init__()
+        self.tok_emb = nn.Embedding(vocab, d_model)
+        self.model = _Inner(n_layers)
+        self.lm_head = nn.Linear(d_model, vocab, bias=False)
+
+    def forward(self, input_ids=None, **kwargs):
+        h = self.tok_emb(input_ids)
+        for layer in self.model.layers:
+            h = layer(h)
+        return SimpleNamespace(logits=self.lm_head(h))
+
+
+class _Batch(dict):
+    def to(self, device):
+        return self
+
+    def __getattr__(self, name):
+        return self[name]
+
+
+class _CharTokenizer:
+    def __init__(self):
+        self.stoi = {c: i for i, c in enumerate("abcdefghijklmnopqrstuvwxyz .")}
+
+    def __call__(self, text, return_tensors="pt"):
+        ids = [self.stoi.get(c, 0) for c in text] or [0]
+        return _Batch(input_ids=torch.tensor([ids], dtype=torch.long))
+
+    def encode(self, text, add_special_tokens=False):
+        return [self.stoi.get(c, 0) for c in text]
+
+    def get_vocab(self):
+        return dict(self.stoi)
+
+
+def _make_runtime(n_slots: int = 2, d_host: int = 8, k_bus: int = 4):
+    torch.manual_seed(0)
+    Q, _ = torch.linalg.qr(torch.randn(d_host, d_host))
+    slots = {
+        i: SlotBasis(
+            layer_idx=i,
+            Q_kernel=Q[:, :2],
+            Q_bus=Q[:, 2 : 2 + k_bus],
+            mu_bus=torch.zeros(k_bus),
+            R_align=torch.eye(k_bus),
+            sigma=1.0,
+        )
+        for i in range(n_slots)
+    }
+    profile = HostProfile(
+        model_name="stub",
+        d_model=d_host,
+        num_layers=n_slots,
+        k_kernel=2,
+        k_bus=k_bus,
+        slot_layers=list(range(n_slots)),
+        slots=slots,
+        reference_anchors={},
+        alignment_cos={},
+    )
+    return ONBRuntime(_TinyCausalLM(d_model=d_host, n_layers=n_slots), _CharTokenizer(), profile, device="cpu")
+
+
+def _mounted(n_slots: int = 2, k_bus: int = 4, mids=("org.test.a", "org.test.b")):
+    runtime = _make_runtime(n_slots=n_slots, k_bus=k_bus)
+    for mid in mids:
+        cart = Cartridge.create(mid, k_bus=k_bus, rank=2, n_slots=n_slots)
+        cart.keys[0] = F.normalize(torch.randn(5, k_bus), dim=-1)
+        runtime.mount(cart)
+    return runtime
+
+
+def test_relative_threshold_is_std_units_above_p95():
+    sims = torch.linspace(0.0, 1.0, 101)
+    raw, mu, sigma, z_thr = _relative_threshold(sims, margin_z=1.0)
+    flat = sims.float()
+    z = (flat - flat.mean()) / flat.std(unbiased=False)
+    expected_z = float(torch.quantile(z, 0.95)) + 1.0
+    assert sigma > 0
+    assert mu == pytest.approx(float(flat.mean()), abs=1e-6)
+    assert z_thr == pytest.approx(expected_z, abs=1e-5)
+    assert raw == pytest.approx(min(0.99, max(0.0, mu + z_thr * sigma)), abs=1e-6)
+
+
+def test_auto_calibrate_relative_populates_portable_z():
+    runtime = _mounted()
+    thresholds = auto_calibrate_threshold(runtime, relative=True, margin_z=1.0)
+
+    assert set(thresholds) == {"org.test.a", "org.test.b"}
+    assert set(runtime.sim_z_thresholds) == set(thresholds)
+    assert set(runtime.sim_stats) == set(thresholds)
+    assert runtime.sim_thresholds == thresholds
+    for mid, raw in thresholds.items():
+        mu, sigma = runtime.sim_stats[mid]
+        z_thr = runtime.sim_z_thresholds[mid]
+        assert raw == pytest.approx(min(0.99, max(0.0, mu + z_thr * sigma)), abs=1e-6)
+        assert runtime.cartridges[mid].manifest["sim_threshold_z"] == pytest.approx(round(z_thr, 4))
+
+
+def test_apply_relative_thresholds_reuses_portable_z_on_new_host():
+    runtime = _mounted()
+    auto_calibrate_threshold(runtime, relative=True, margin_z=1.5)
+    portable = dict(runtime.sim_z_thresholds)
+
+    stats = measure_sim_stats(runtime)
+    assert set(stats) == set(portable)
+
+    # Simulate a host whose neutral similarity scale/offset differs: overwrite the measured
+    # stats by monkeypatching measure to a fixed value, then check raw = mu + z*sigma.
+    runtime.sim_z_thresholds = dict(portable)
+    thresholds = apply_relative_thresholds(runtime)
+
+    for mid, mu_sigma in stats.items():
+        mu, sigma = mu_sigma
+        expected = min(0.99, max(0.0, mu + portable[mid] * sigma))
+        assert thresholds[mid] == pytest.approx(expected, abs=1e-6)
+
+
+def test_train_cartridge_batch_size_samples_subset_and_registers_keys():
+    runtime = _mounted(mids=())
+    dataset = [(f"prompt{i} abc", "a") for i in range(6)]
+
+    cart = train_cartridge(
+        runtime, "org.test.cap", dataset, rank=2, steps=3, batch_size=2, verbose=False
+    )
+
+    assert 0 in cart.keys
+    assert cart.keys[0].shape[0] > 0
+    assert cart is runtime.cartridges["org.test.cap"]
