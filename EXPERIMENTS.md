@@ -43,20 +43,35 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
   `margin_z>=1.5` from v30 the neutral FP is `0%`, so the default absolute path stays clean and
   z-cal must use a margin tuned to `N`.
 
-### Conclusion (v29-v31)
+### v32 (kernel v32, commit `3046965`) — higher-epoch capacity + winner-take-all routing
+- Capacity at **30 epochs** (cal off): `N=100 -> 94.0%` (was `32%` @20ep), `N=500 -> 32.4%`
+  (was `25.2%`). **Confirms training-limited view**: `N=100` is near-saturated at 30 epochs,
+  `N=500` still far below (needs more epochs/rank). Routing/Top1 stay `100%` at both.
+- z-on (`margin_z=1.5`): `N=100 -> 91.0%` (PPL drift `2.80%`), `N=500 -> 31.6%` (drift `0.17%`);
+  large single-cartridge z-cal still leaks PPL, so keep `margin_z` higher / calibration off at scale.
+- Interference `K=8`: margin sweep consistent (`1.0 -> NeuFP 25%`, `1.5+ -> 0%`).
+- **WTA routing (opt-in `winner_take_all`) eliminates cross-fire:** `CrossFire 100.0% -> 0.0%`
+  with `Route=Top1=100%` and `Answer` unchanged (`7.4 -> 7.0%` cal-off; `6.6 -> 6.6%` safe-z).
+  No regression — the correct cartridge is always top-1, so mutual exclusion only removes
+  false co-firing.
+- Safe-margin N=100 re-score: `Answer=91.0% Route=100% Top1=100% NeuFP=0%`.
+
+### Conclusion (v29-v32)
+- **WTA routing solves close-domain interference.** Cross-fire `100% -> 0%` at zero Route/Top1/
+  Answer cost; fold it into the recommended routing config but keep the default `False` for
+  conformance safety (opt-in).
 - **#2 (portable z calibration): partial win.** `margin_z=1.5` removes the `25%` neutral-FP leak
-  and lifts Host B zero-label paraphrase gate recall `33.3% -> 58.3%` at `0%` FP — a real transfer
-  gain, but short of `100%`. The remaining recall gap is the open #2 item.
-- **#5a (capacity + interference): directional.** Keys/routing are not the bottleneck up to
-  `N=500`; token-emission recall is training-limited. Semantically-close co-firing (`K=8`) is
-  **catastrophic for routing** (`cross-fire=100%`: every close cartridge fires on every query),
-  which is the key interference result to address (mutual-exclusion / winner-take-all routing).
-- **No default-path regression:** `relative=False` and `batch_size=None` preserve the existing
-  conformance code paths; the changes are opt-in.
+  and lifts Host B zero-label paraphrase gate recall `33.3% -> 58.3%` at `0%` FP — real transfer
+  gain, short of `100%`; the recall gap is the open #2 item.
+- **#5a (capacity + interference): resolved direction.** Keys/routing are not the bottleneck up to
+  `N=500`; token-emission recall is **training-limited** (N=100 `32% -> 94%` from 20 to 30 epochs;
+  N=500 `25% -> 32%`). Close-domain co-firing is fixed by WTA.
+- **No default-path regression:** `relative=False`, `batch_size=None`, `winner_take_all=False`
+  all preserve the existing conformance code paths; every new knob is opt-in.
 
 ### GPU budget
-- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min` (kernels 29-31)
-- Weekly used after these runs: `452.5 / 1800 min` (soft cap `1440`)
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`
+- Weekly used after these runs: `484.1 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
