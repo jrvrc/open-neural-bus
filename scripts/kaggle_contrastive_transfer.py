@@ -116,6 +116,15 @@ def main():
     bank = cart.keys[0].detach().cpu()
     neutral_bank = capture_bus(rt_a, neutral_train, last_only=False).detach().cpu()
     print(f"  keys={bank.shape[0]} neutral_bank={neutral_bank.shape[0]}")
+
+    print("  training contrastive cart (contrastive_margin=0.5, stores neutral bank)...")
+    cont_cart = train_cartridge(
+        rt_a, mid + ".cm", facts, rank=64, steps=200, lr=3e-3, verbose=False,
+        key_prompts=dev_key_prompts, contrastive_margin=0.5, neutral_texts=neutral_train,
+    )
+    print(f"  contrastive cart neutral={None if cont_cart.neutral is None else tuple(cont_cart.neutral.shape)} "
+          f"margin={cont_cart.manifest.get('contrastive_margin')}")
+
     rt_a.detach()
     del model_a, rt_a
     if torch.cuda.is_available():
@@ -139,6 +148,18 @@ def main():
         for mz in (0.75, 1.0, 1.25, 1.5):
             thr = z_threshold(s_calib, mz)
             print(f"  {lam:5.2f}   {mz:5.2f}     {rate(s_eval, thr)*100:6.1f}%   {rate(s_fp, thr)*100:5.1f}%")
+
+    print("\n=== #2 end-to-end via ONBRuntime (contrastive_margin from manifest) ===")
+    rt_b.unmount(cart.module_id)
+    e2e_cases = [(p, cont_cart.module_id) for p in eval_prompts]
+    rt_b.mount(cont_cart)
+    print(f"  mounted margin={rt_b.contrastive_margins.get(cont_cart.module_id)} "
+          f"neutral={cont_cart.neutral is not None}")
+    for mz in (0.5, 0.75, 1.0, 1.25):
+        pp.auto_calibrate_threshold(rt_b, relative=True, margin_z=mz)
+        r, t1 = pp.route_stats(rt_b, e2e_cases)
+        fp = pp.neutral_fp(rt_b, neutral_eval)
+        print(f"  e2e z(m={mz:.2f}) route={r*100:6.1f}% top1={t1*100:5.1f}% NeuFP={fp*100:5.1f}%")
 
     print("\n=== #2 contrastive margin complete ===")
 

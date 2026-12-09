@@ -7,8 +7,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from onb.cartridge import Cartridge
+from onb.cartridge import Cartridge, load_nmod, save_nmod
 from onb.host import ONBRuntime
+from onb.protocol import competitive_route
 from onb.subspaces import HostProfile, SlotBasis
 from onb.trainer import (
     _relative_threshold,
@@ -161,3 +162,72 @@ def test_train_cartridge_batch_size_samples_subset_and_registers_keys():
     assert 0 in cart.keys
     assert cart.keys[0].shape[0] > 0
     assert cart is runtime.cartridges["org.test.cap"]
+
+
+def test_competitive_route_contrastive_margin_penalizes_neutral():
+    torch.manual_seed(0)
+    q = F.normalize(torch.randn(4), dim=-1)
+    h = q.view(1, 1, -1)
+    key = q.view(1, -1)
+    neutral = q.view(1, -1)
+    banks = {"org.test.a": key}
+
+    _, sims0 = competitive_route(h, banks, sim_threshold=0.1)
+    _, sims1 = competitive_route(
+        h, banks, sim_threshold=0.1,
+        neutral_banks={"org.test.a": neutral},
+        contrastive_margins={"org.test.a": 0.5},
+    )
+    assert sims0["org.test.a"].item() == pytest.approx(1.0, abs=1e-5)
+    assert sims1["org.test.a"].item() == pytest.approx(0.5, abs=1e-5)
+
+    gates, _ = competitive_route(
+        h, banks, sim_threshold=0.75,
+        neutral_banks={"org.test.a": neutral},
+        contrastive_margins={"org.test.a": 0.5},
+    )
+    assert gates["org.test.a"].item() == 0.0
+
+
+def test_nmod_roundtrip_preserves_neutral_bank(tmp_path):
+    cart = Cartridge.create("org.test.n", k_bus=4, rank=2, n_slots=2)
+    cart.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    cart.neutral = F.normalize(torch.randn(7, 4), dim=-1)
+
+    save_nmod(cart, str(tmp_path))
+    loaded = load_nmod(str(tmp_path), device="cpu")
+
+    assert loaded.neutral is not None
+    assert torch.allclose(loaded.neutral, cart.neutral, atol=1e-6)
+    assert torch.allclose(loaded.keys[0], cart.keys[0], atol=1e-6)
+    assert loaded.manifest["has_neutral"] is True
+
+
+def test_mount_reads_manifest_margin_and_exposes_neutral():
+    runtime = _mounted(mids=())
+    cart = Cartridge.create("org.test.m", k_bus=4, rank=2, n_slots=2)
+    cart.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    cart.neutral = F.normalize(torch.randn(5, 4), dim=-1)
+    cart.manifest["contrastive_margin"] = 0.5
+
+    runtime.mount(cart)
+    assert runtime.contrastive_margins["org.test.m"] == pytest.approx(0.5)
+    assert "org.test.m" in runtime._neutral_banks()
+
+    runtime.unmount("org.test.m")
+    assert "org.test.m" not in runtime.contrastive_margins
+
+
+def test_train_cartridge_contrastive_registers_neutral_and_manifest():
+    runtime = _mounted(mids=())
+    dataset = [("prompt0 abc", "a"), ("prompt1 abd", "b")]
+
+    cart = train_cartridge(
+        runtime, "org.test.cm", dataset, rank=2, steps=2, verbose=False,
+        contrastive_margin=0.5, neutral_texts=["hello world", "a neutral sentence"],
+    )
+
+    assert cart.neutral is not None
+    assert cart.neutral.shape[1] == runtime.profile.k_bus
+    assert cart.manifest["contrastive_margin"] == pytest.approx(0.5)
+    assert cart.manifest["n_neutral_keys"] > 0
