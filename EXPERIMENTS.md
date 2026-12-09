@@ -1,6 +1,6 @@
 # Experiments
 
-## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — IN PROGRESS
+## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
 gate calibration. New code: portable per-cartridge z-score calibration
@@ -27,8 +27,36 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
   `0%` FP. Real but partial improvement (target is `100%`).
 
 ### v31 (kernel v31, commit `7382ffe`) — fixed-epoch capacity (de-confounds convergence)
-- Capacity protocol switched to **fixed epochs** (`20` epochs, `steps = ceil(epochs*N/batch)`)
-  so large `N` is no longer starved. Results pending in this file when the run lands.
+- Capacity protocol switched to **fixed epochs** (`20` epochs, `steps = ceil(epochs*N/batch)`):
+
+| N | epochs | Answer (cal off) | Route | Top1 | PPL drift (cal off / z on @1.0) |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 16 | 20 | `100.0%` | `100.0%` | `100.0%` | `0.00%` / `0.35%` |
+| 100 | 20 | `32.0%` | `100.0%` | `100.0%` | `0.00%` / `1.11%` |
+| 500 | 20 | `25.2%` | `100.0%` | `100.0%` | `0.00%` / `2.22%` |
+
+- **Routing/keys scale perfectly to `N=500`** (`Route=Top1=100%`). The answer ceiling at
+  `20` epochs is **training-limited, not storage-limited**: at equal *epochs* (`N=100 -> 32%`,
+  `N=500 -> 25%`) recall is ~N-independent, so the earlier fixed-*budget* collapse was mostly
+  fewer epochs, not a hard capacity wall. Finding the real ceiling needs more epochs (next run).
+- **z-calibration PPL leakage scales with `N`** at `margin_z=1.0` (`0.35% -> 2.22%`); at the safe
+  `margin_z>=1.5` from v30 the neutral FP is `0%`, so the default absolute path stays clean and
+  z-cal must use a margin tuned to `N`.
+
+### Conclusion (v29-v31)
+- **#2 (portable z calibration): partial win.** `margin_z=1.5` removes the `25%` neutral-FP leak
+  and lifts Host B zero-label paraphrase gate recall `33.3% -> 58.3%` at `0%` FP — a real transfer
+  gain, but short of `100%`. The remaining recall gap is the open #2 item.
+- **#5a (capacity + interference): directional.** Keys/routing are not the bottleneck up to
+  `N=500`; token-emission recall is training-limited. Semantically-close co-firing (`K=8`) is
+  **catastrophic for routing** (`cross-fire=100%`: every close cartridge fires on every query),
+  which is the key interference result to address (mutual-exclusion / winner-take-all routing).
+- **No default-path regression:** `relative=False` and `batch_size=None` preserve the existing
+  conformance code paths; the changes are opt-in.
+
+### GPU budget
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min` (kernels 29-31)
+- Weekly used after these runs: `452.5 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
