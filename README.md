@@ -74,7 +74,7 @@ Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggl
 * **Cross-Family (`v0.2.x` -> `v0.3`):** `Qwen2.5-0.5B -> SmolLM2-1.7B` weights-only transfer is `0%` even at `0.954` canon alignment; **target-host key recalibration + `onb adapt`** recovers `Solo A/B = 100%`, `2-Hop KV = 100%` with `0.00` PPL drift (`scripts/kaggle_cross_family_keys.py`). The same recipe transfers to a different architecture/tokenizer — **`Qwen2.5-0.5B -> Pythia-1.4B` (GPT-NeoX, fp32) reaches `Solo A/B = 100%`, `2-Hop KV = 66.7%`** with `0.00` PPL drift (`scripts/kaggle_cross_family_cert.py`), **`Qwen2.5-0.5B -> Granite-3.3-2B` (independent IBM tokenizer, fp16) reaches `Solo A/B = 100%/100%`, `2-Hop KV = 100%`** with `0.00` PPL drift, and **`Qwen2.5-0.5B -> Phi-4-mini` (`3.8B`, `~200K` vocab, fp16) reaches `Solo A/B = 100%/100%`, `2-Hop KV = 100%`** with `0.00` PPL drift — four independent families certified end to end. The Granite/Phi `2-Hop KV` figures use the **clean hop-2 context** composition default: the earlier partial numbers (`16.7%`/`33.3%`) were root-caused to carried-prefix text contamination, not routing. Template debiasing was neutral/negative on SmolLM2; raw recalibrated keys + per-cartridge thresholds win.
 * **Interference-Free Co-Firing (`winner_take_all`, opt-in):** mutual-exclusion routing across mounted cartridges drops close-domain cross-fire `100% -> 0%` with no Route/Top-1/Answer loss, and preserves native conformance (`BarePPL 21.91 -> MountedPPL 21.91`, `Solo A/B = 100%`, `2-Hop KV = 100%`).
 * **Scale & Capacity:** keys/routing hold at `N = 500` cartridges (`Route = Top-1 = 100%`); token-emission recall is **optimizer-budget-limited, not a storage wall** (`N=500: 25.2% -> 32.4% -> 59.8% -> 86.6%` at `20 -> 80` epochs; `N=100: 94%` at `30`). `N=500` is essentially storable.
-* **Portable Zero-Label Calibration:** a per-cartridge z-score gate floor (stored as `manifest.sim_threshold_z`) lifts cross-host held-out paraphrase recall `33.3% -> 77.1%` at `0%` false positives; `100%` is reachable at `25%` FP (`95.8%` at `8.3%`). The `77.1% @0%FP` ceiling is robust to key-bank design (`plain` / paraphrase anchors / prototypes / full banks), so the residual gap is paraphrase/neutral distribution overlap, not key quantity.
+* **Portable Zero-Label Calibration:** a per-cartridge z-score gate floor (stored as `manifest.sim_threshold_z`) lifts cross-host held-out paraphrase recall `33.3% -> 77.1%` at `0%` false positives; a **contrastive neutral margin** (`s = max cos(q, keys) - λ·max cos(q, neutral)`, `λ=0.5`) then reaches **`100%` held-out paraphrase recall at `0%` FP**, up from the hard `77.1% @0%FP` ceiling (plain z floored there regardless of key-bank size). The overlap was paraphrase/neutral distribution, not key quantity.
 * **LoRA Head-to-Head:** on the same facts, a `.nmod` cartridge reaches `82%` recall at `0.00%` PPL drift, whereas a minimal LoRA reaches `100%` recall but catastrophically forgets (`PPL 12.43 -> 384`, `+2991%` drift). LoRA merge is exact (merged == unmerged), but LoRA is **host-locked** (no width/depth re-seat) while the cartridge re-seats across hosts.
 * **Note on Evaluation:** `evaluate_conformance()` reports both entropy-gated (`entropy_thresh=0.25`) and ungated scores for `Solo A/B` and `2-Hop KV`; the primary line keeps the original convention (`Solo` ungated, `2-Hop KV` gated).
 
@@ -248,6 +248,7 @@ open-neural-bus/
 │   ├── kaggle_capacity_interference.py  # N-fact capacity / interference / WTA routing
 │   ├── kaggle_paraphrase_transfer.py    # Cross-host paraphrase + z-floor sweeps
 │   ├── kaggle_keyquality_transfer.py    # Paraphrase key-bank variants
+│   ├── kaggle_contrastive_transfer.py   # Contrastive neutral-margin gate
 │   ├── kaggle_lora_headtohead.py        # Cartridge vs merged/unmerged LoRA
 │   └── kaggle_lazy_bench.py         # N-cartridge lazy vs. eager latency benchmark
 └── tests/
@@ -256,6 +257,7 @@ open-neural-bus/
     ├── test_onb_adapt.py            # `onb adapt` freeze (keys/down) invariants
     ├── test_relative_calibration.py # Portable z-floor calibration invariants
     ├── test_capacity_harness.py     # Capacity/interference harness invariants
+    ├── test_contrastive_margin.py   # Contrastive neutral-margin math
     └── test_lora_smoke.py           # Minimal LoRA forward / merge equivalence
 ```
 
