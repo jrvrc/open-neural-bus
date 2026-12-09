@@ -56,16 +56,17 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
   false co-firing.
 - Safe-margin N=100 re-score: `Answer=91.0% Route=100% Top1=100% NeuFP=0%`.
 
-### Conclusion (v29-v32)
+### Conclusion (v29-v35)
 - **WTA routing solves close-domain interference.** Cross-fire `100% -> 0%` at zero Route/Top1/
-  Answer cost; fold it into the recommended routing config but keep the default `False` for
-  conformance safety (opt-in).
-- **#2 (portable z calibration): partial win.** `margin_z=1.5` removes the `25%` neutral-FP leak
-  and lifts Host B zero-label paraphrase gate recall `33.3% -> 58.3%` at `0%` FP — real transfer
-  gain, short of `100%`; the recall gap is the open #2 item.
-- **#5a (capacity + interference): resolved direction.** Keys/routing are not the bottleneck up to
-  `N=500`; token-emission recall is **training-limited** (N=100 `32% -> 94%` from 20 to 30 epochs;
-  N=500 `25% -> 32%`). Close-domain co-firing is fixed by WTA.
+  Answer cost; conformance guard passes (v34). Keep default `False` (opt-in) by policy.
+- **#2 (portable z calibration): strong partial win.** Best Host B zero-label paraphrase recall now
+  `77.1%` @0% FP (plain keys `75.0%`), up from `58.3%`; `Top-1=100%` on Host B means the residual
+  gap is purely the **absolute gate floor** — lower margins / a calibrated floor should close it.
+  Prototype clustering hurt Host A (`54.2%` vs `70.8%`), so plain keys + z is the cleaner recipe.
+- **#5a (capacity + interference): resolved.** Keys/routing are not the bottleneck up to `N=500`
+  (`Route/Top1=100%`); recall is **optimizer-budget-limited**: `N=500` climbs
+  `25.2% -> 32.4% -> 59.8% -> 86.6%` at 20/30/60/80 epochs. `N=500` is essentially storable.
+  Close-domain co-firing is fixed by WTA.
 - **No default-path regression:** `relative=False`, `batch_size=None`, `winner_take_all=False`
   all preserve the existing conformance code paths; every new knob is opt-in.
 
@@ -88,9 +89,36 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
 - **No conformance regression**: drift `0%`, Solo A/B `100%`, 2-Hop KV `100%` with WTA on.
   WTA is conformance-safe; still kept opt-in (`winner_take_all=False` default) by policy.
 
+### v35 (kernel v35, commit `9c8c29d`) — #5a N=500 @80 epochs + #2 paraphrase transfer
+**#5a capacity (cal off):** `N=500 @ 80 epochs -> Answer=86.6%`, `z-on=82.6%` (drift `3.35%`).
+Trajectory `25.2% (20ep) -> 32.4% (30) -> 59.8% (60) -> 86.6% (80)`. **`N=500` is essentially
+storable** — the limit is optimizer budget, not key/storage capacity. Route/Top1 `100%`.
+(Note z-on drift `3.35%` > 1% guard at `margin_z=1.5` for large N; absolute path drift `0%`.)
+
+**#2 cross-host paraphrase transfer** (`scripts/kaggle_paraphrase_transfer.py`; held-out eval
+templates disjoint from key-registration templates; `top1=100%` in every row):
+
+| Cartridge | Host | Mode | Route | NeuFP |
+|---|---|---|---:|---:|
+| plain | A | abs | 70.8% | 0% |
+| paraphrase-keys | A | abs | 54.2% | 0% |
+| plain | B | abs | 50.0% | 0% |
+| plain | B | z(1.0) | **75.0%** | 0% |
+| plain | B | z(1.5) | 68.8% | 0% |
+| paraphrase-keys | B | abs | 50.0% | 0% |
+| paraphrase-keys | B | z(1.0) | **77.1%** | 0% |
+| paraphrase-keys | B | z(1.5) | 75.0% | 0% |
+
+- **Best Host B paraphrase recall `77.1%` @0% FP** (paraphrase-keys + `z(1.0)`), up from the
+  prior `58.3%`; plain keys `z(1.0)=75.0%`. Still short of `100%`.
+- **Top-1 is `100%` on Host B** for every row → the correct cartridge is always ranked first;
+  the residual gap is **purely the absolute gate floor**, not key quality. Lower margins help.
+- **Prototype clustering hurt Host A** (`paraphrase-keys` `54.2%` vs plain `70.8%`): 8 prototypes
+  compress paraphrase directions. Plain keys + z is the cleaner recipe cross-host.
+
 ### GPU budget
-- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`
-- Weekly used after these runs: `530.3 / 1800 min` (soft cap `1440`)
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`
+- Weekly used after these runs: `584.2 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
