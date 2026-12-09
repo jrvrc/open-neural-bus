@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Dict
+from typing import Dict, Optional
 
 import torch
 import torch.nn as nn
@@ -23,6 +23,7 @@ class Cartridge:
     slot_mlps: nn.ModuleDict
     keys: Dict[int, torch.Tensor]
     manifest: Dict = field(default_factory=dict)
+    neutral: Optional[torch.Tensor] = None
 
     @classmethod
     def create(cls, module_id: str, k_bus: int = 256, rank: int = 64, n_slots: int = 6) -> "Cartridge":
@@ -39,6 +40,8 @@ class Cartridge:
     def to(self, device: str | torch.device) -> "Cartridge":
         self.slot_mlps.to(device)
         self.keys = {k: v.to(device) for k, v in self.keys.items()}
+        if self.neutral is not None:
+            self.neutral = self.neutral.to(device)
         return self
 
 
@@ -52,6 +55,7 @@ def save_nmod(cartridge: Cartridge, directory: str) -> None:
         "rank": cartridge.rank,
         "n_slots": cartridge.n_slots,
         "has_keys": bool(cartridge.keys),
+        "has_neutral": cartridge.neutral is not None,
     })
     with open(os.path.join(directory, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=2)
@@ -60,6 +64,8 @@ def save_nmod(cartridge: Cartridge, directory: str) -> None:
     save_file(w_tensors, os.path.join(directory, "weights.safetensors"))
 
     k_tensors = {f"slot_{s}": v.detach().cpu() for s, v in cartridge.keys.items()}
+    if cartridge.neutral is not None:
+        k_tensors["neutral"] = cartridge.neutral.detach().cpu()
     save_file(k_tensors, os.path.join(directory, "keys.safetensors"))
 
 
@@ -81,5 +87,7 @@ def load_nmod(directory: str, device: str | torch.device = "cpu") -> Cartridge:
     k_path = os.path.join(directory, "keys.safetensors")
     if os.path.exists(k_path):
         k_tensors = load_file(k_path, device=str(device))
-        cart.keys = {int(k.split("_")[1]): v for k, v in k_tensors.items()}
+        cart.keys = {int(k.split("_")[1]): v for k, v in k_tensors.items() if k.startswith("slot_")}
+        if "neutral" in k_tensors:
+            cart.neutral = k_tensors["neutral"]
     return cart

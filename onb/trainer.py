@@ -136,6 +136,8 @@ def train_cartridge(
     verbose: bool = True,
     batch_size: Optional[int] = None,
     seed: int = 0,
+    contrastive_margin: float = 0.0,
+    neutral_texts: Optional[Sequence[str]] = None,
 ) -> Cartridge:
     """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space.
 
@@ -143,6 +145,10 @@ def train_cartridge(
     and ``key_prototypes`` clusters them into a compact spherical-prototype bank. ``batch_size``
     samples a random subset of the prompt/target variants each step (keeping the optimiser
     step count fixed while scaling to ``N`` facts), which is required for the capacity test.
+
+    Set ``contrastive_margin > 0`` to also register a neutral key bank (defaults to
+    ``CALIBRATION_TEXTS[:12]``, override with ``neutral_texts``) and store the margin in the
+    manifest, so the gate uses ``max cos(q, keys) - margin * max cos(q, neutral)``.
     """
     n_slots = len(runtime.profile.slots)
     last_slot = n_slots - 1
@@ -199,7 +205,11 @@ def train_cartridge(
         prefixes=key_prefixes,
         prompts=key_prompts,
         n_prototypes=key_prototypes,
+        neutral_texts=(neutral_texts if neutral_texts is not None
+                       else (CALIBRATION_TEXTS[:12] if contrastive_margin > 0 else None)),
     )
+    if contrastive_margin > 0:
+        cart.manifest["contrastive_margin"] = float(contrastive_margin)
     runtime.mode = "off"
     runtime.train_module_id = None
     return cart
@@ -499,12 +509,15 @@ def register_cartridge_keys(
     prompts: Optional[Sequence[str]] = None,
     n_prototypes: Optional[int] = None,
     seed: int = 0,
+    neutral_texts: Optional[Sequence[str]] = None,
 ) -> None:
     """Records normalized entry-slot canonical S_bus keys across prompt prefixes.
 
     Pass ``prompts`` to register additional paraphrase templates (no target labels needed),
     and ``n_prototypes`` to store a compact spherical-cluster prototype bank instead of the
     raw keys. ``dataset`` remains the default prompt source for backward compatibility.
+    Pass ``neutral_texts`` to also store a neutral key bank (all tokens) that the contrastive
+    neutral-margin gate subtracts at routing time.
     """
     if prompts is None:
         if dataset is None:
@@ -535,6 +548,27 @@ def register_cartridge_keys(
     cartridge.keys[0] = bank
     cartridge.manifest["n_keys"] = int(bank.shape[0])
     cartridge.manifest["n_key_prompts"] = int(len(prompts))
+
+    if neutral_texts:
+        neutral_caps = []
+
+        def cap_neutral(mod, inp, out):
+            h = out[0] if isinstance(out, tuple) else out
+            h_flat = h.reshape(-1, h.shape[-1]).detach()
+            h_bus = runtime.encode_bus(h_flat, slot_idx=0)
+            neutral_caps.append(F.normalize(h_bus, dim=-1))
+
+        n_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(cap_neutral)
+        try:
+            for txt in neutral_texts:
+                enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
+                runtime.model(**enc)
+        finally:
+            n_handle.remove()
+        neutral_bank = torch.cat(neutral_caps, dim=0)
+        cartridge.neutral = neutral_bank
+        cartridge.manifest["n_neutral_keys"] = int(neutral_bank.shape[0])
+
     runtime.mode = saved_mode
 
 
@@ -580,6 +614,8 @@ def _collect_neutral_sim_samples(
     runtime.mode = "off"
     entry_layer = runtime.profile.slots[0].layer_idx
     key_banks, key_centers = runtime._key_banks_and_centers()
+    neutral_banks = runtime._neutral_banks()
+    margins = runtime.contrastive_margins
     sims_per: Dict[str, List[torch.Tensor]] = {mid: [] for mid in key_banks}
     try:
         if not key_banks:
@@ -597,6 +633,13 @@ def _collect_neutral_sim_samples(
                     bank = bank - center
                 query = F.normalize(query, dim=-1)
                 sim = torch.matmul(query, F.normalize(bank, dim=-1).T).max(dim=-1).values
+                lam = margins.get(mid, 0.0)
+                if lam and mid in neutral_banks:
+                    nb = F.normalize(neutral_banks[mid], dim=-1)
+                    if center is not None:
+                        nb = nb - center
+                    nb = F.normalize(nb, dim=-1)
+                    sim = sim - float(lam) * torch.matmul(query, nb.T).max(dim=-1).values
                 sims_per[mid].append(sim.reshape(-1))
 
         h_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(sim_hook)

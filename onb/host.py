@@ -58,6 +58,7 @@ class ONBRuntime:
         sim_thresholds: Optional[Dict[str, float]] = None,
         route_mode: str = "per_token",
         winner_take_all: bool = False,
+        contrastive_margin: Optional[float] = None,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -82,6 +83,10 @@ class ONBRuntime:
         self.route_mode = route_mode
         # Mutual-exclusion routing: only the top-similarity cartridge may fire per token.
         self.winner_take_all = winner_take_all
+        # Contrastive neutral margin: penalize generic neutral similarity when gating. ``None``
+        # defers to each cartridge's ``manifest['contrastive_margin']``; a float overrides globally.
+        self.contrastive_margin_override = contrastive_margin
+        self.contrastive_margins: Dict[str, float] = {}
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -145,9 +150,17 @@ class ONBRuntime:
         saved_z = cartridge.manifest.get("sim_threshold_z")
         if saved_z is not None:
             self.sim_z_thresholds[cartridge.module_id] = float(saved_z)
+        margin = self.contrastive_margin_override
+        if margin is None:
+            margin = cartridge.manifest.get("contrastive_margin", 0.0)
+        if margin:
+            self.contrastive_margins[cartridge.module_id] = float(margin)
+        else:
+            self.contrastive_margins.pop(cartridge.module_id, None)
 
     def unmount(self, module_id: str) -> None:
         self.cartridges.pop(module_id, None)
+        self.contrastive_margins.pop(module_id, None)
 
     def _key_banks_and_centers(self):
         banks: Dict[str, torch.Tensor] = {}
@@ -159,6 +172,9 @@ class ONBRuntime:
             if self.debias_keys:
                 _, centers[mid] = center_key_bank(cart.keys[0])
         return banks, centers
+
+    def _neutral_banks(self) -> Dict[str, torch.Tensor]:
+        return {mid: cart.neutral for mid, cart in self.cartridges.items() if cart.neutral is not None}
 
     def encode_bus(self, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         sb = self.profile.slots[slot_idx]
@@ -201,6 +217,8 @@ class ONBRuntime:
                     sim_thresholds=self.sim_thresholds or None,
                     key_centers=key_centers or None,
                     winner_take_all=self.winner_take_all,
+                    neutral_banks=self._neutral_banks() if self.contrastive_margins else None,
+                    contrastive_margins=self.contrastive_margins or None,
                 )
                 if self._forced_modules and self._force_from_pos is not None:
                     gates = dict(gates)
