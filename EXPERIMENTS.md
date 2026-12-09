@@ -69,9 +69,17 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
 - **No default-path regression:** `relative=False`, `batch_size=None`, `winner_take_all=False`
   all preserve the existing conformance code paths; every new knob is opt-in.
 
+### v33 (kernel v33, commit `0ac125a`) — higher-epoch N=500 capacity (no interference)
+- **N=500 @ 60 epochs (rank 64): `Answer=59.8%`** (cal off; `58.0%` with safe z, drift `2.80%`),
+  vs `32.4%` @30ep and `25.2%` @20ep. **Strong monotone climb — capacity is training-limited**,
+  not a storage wall; `N=500` is on track toward `N=100`'s `94%` with more epochs.
+- Route/Top1 stay `100%` throughout. PPL drift cal-off `0%`.
+- The bundled WTA conformance script failed on `NameError: os` (masked by a non-pipefail pipeline);
+  the conformance run was relaunched separately as kernel v34 (commit `5bef143`).
+
 ### GPU budget
-- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`
-- Weekly used after these runs: `484.1 / 1800 min` (soft cap `1440`)
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`
+- Weekly used after these runs: `522.4 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
