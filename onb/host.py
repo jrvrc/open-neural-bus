@@ -57,6 +57,7 @@ class ONBRuntime:
         debias_keys: bool = False,
         sim_thresholds: Optional[Dict[str, float]] = None,
         route_mode: str = "per_token",
+        winner_take_all: bool = False,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -66,6 +67,9 @@ class ONBRuntime:
         self.lam = lam
         self.sim_threshold = sim_threshold
         self.sim_thresholds: Dict[str, float] = dict(sim_thresholds or {})
+        # Per-cartridge neutral-similarity statistics (mu, sigma) and portable z thresholds.
+        self.sim_stats: Dict[str, Tuple[float, float]] = {}
+        self.sim_z_thresholds: Dict[str, float] = {}
         self.gain = gain
         self.lazy = lazy
         # Template-debiased routing: center both each cartridge's keys and the query on the
@@ -76,6 +80,8 @@ class ONBRuntime:
         if route_mode not in ("per_token", "final_query"):
             raise ValueError(f"Unknown route_mode {route_mode!r}.")
         self.route_mode = route_mode
+        # Mutual-exclusion routing: only the top-similarity cartridge may fire per token.
+        self.winner_take_all = winner_take_all
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -136,6 +142,9 @@ class ONBRuntime:
         saved_thr = cartridge.manifest.get("sim_threshold")
         if saved_thr is not None:
             self.sim_thresholds[cartridge.module_id] = float(saved_thr)
+        saved_z = cartridge.manifest.get("sim_threshold_z")
+        if saved_z is not None:
+            self.sim_z_thresholds[cartridge.module_id] = float(saved_z)
 
     def unmount(self, module_id: str) -> None:
         self.cartridges.pop(module_id, None)
@@ -191,6 +200,7 @@ class ONBRuntime:
                     sim_threshold=self.sim_threshold,
                     sim_thresholds=self.sim_thresholds or None,
                     key_centers=key_centers or None,
+                    winner_take_all=self.winner_take_all,
                 )
                 if self._forced_modules and self._force_from_pos is not None:
                     gates = dict(gates)
