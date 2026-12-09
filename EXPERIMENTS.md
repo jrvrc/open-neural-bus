@@ -56,13 +56,13 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
   false co-firing.
 - Safe-margin N=100 re-score: `Answer=91.0% Route=100% Top1=100% NeuFP=0%`.
 
-### Conclusion (v29-v35)
+### Conclusion (v29-v36)
 - **WTA routing solves close-domain interference.** Cross-fire `100% -> 0%` at zero Route/Top1/
   Answer cost; conformance guard passes (v34). Keep default `False` (opt-in) by policy.
-- **#2 (portable z calibration): strong partial win.** Best Host B zero-label paraphrase recall now
-  `77.1%` @0% FP (plain keys `75.0%`), up from `58.3%`; `Top-1=100%` on Host B means the residual
-  gap is purely the **absolute gate floor** — lower margins / a calibrated floor should close it.
-  Prototype clustering hurt Host A (`54.2%` vs `70.8%`), so plain keys + z is the cleaner recipe.
+- **#2 (portable z calibration): partial win + known tradeoff.** Best Host B zero-label paraphrase
+  recall `77.1%` @0% FP (v35/v36), up from `58.3%`. The v36 frontier shows `100%` recall **is**
+  reachable (`z(0.0)`, pp-keys) but only at `25%` FP; `0%` FP caps at `77.1%`. `Top-1=100%` and
+  overlapping paraphrase/neutral tails mean the last mile needs **better keys**, not a lower floor.
 - **#5a (capacity + interference): resolved.** Keys/routing are not the bottleneck up to `N=500`
   (`Route/Top1=100%`); recall is **optimizer-budget-limited**: `N=500` climbs
   `25.2% -> 32.4% -> 59.8% -> 86.6%` at 20/30/60/80 epochs. `N=500` is essentially storable.
@@ -116,9 +116,26 @@ templates disjoint from key-registration templates; `top1=100%` in every row):
 - **Prototype clustering hurt Host A** (`paraphrase-keys` `54.2%` vs plain `70.8%`): 8 prototypes
   compress paraphrase directions. Plain keys + z is the cleaner recipe cross-host.
 
+### v36 (kernel v36, commit `697ef6d`) — #2 gate-floor frontier (margin <1.0 + raw floors)
+Host B (1.5B), held-out paraphrase, `top1=100%` in every row:
+
+| Cartridge | floor 0.40 | z(0.0) | z(0.25) | z(0.50) | z(0.75) | z(1.0) | z(1.25) | z(1.50) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| plain route | 50.0% | 83.3% | 75.0% | 75.0% | 75.0% | 75.0% | 75.0% | 68.8% |
+| plain NeuFP | 0% | 8.3% | 8.3% | 8.3% | 0% | 0% | 0% | 0% |
+| pp-keys route | 50.0% | **100.0%** | **95.8%** | 89.6% | 83.3% | 77.1% | 75.0% | 75.0% |
+| pp-keys NeuFP | 0% | 25.0% | 8.3% | 8.3% | 8.3% | 0% | 0% | 0% |
+
+- **100% held-out paraphrase recall is reachable** (`pp-keys z(0.0)`) but costs `25%` neutral FP;
+  `95.8%` at `8.3%` FP; the **0% FP frontier caps at `77.1%`** (`pp-keys z(1.0)`; plain `75.0%`).
+- **Root cause is distribution overlap, not key ranking** (`top1=100%` everywhere): the paraphrase
+  and neutral similarity tails overlap, so a single per-cartridge floor cannot give `100%` recall
+  *and* `0%` FP. Raw absolute floors are strictly worse (`0.40 -> 50%` max). Closing the last
+  mile needs better keys (more paraphrase anchors / contrastive neutral margin), not just a margin.
+
 ### GPU budget
-- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`
-- Weekly used after these runs: `584.2 / 1800 min` (soft cap `1440`)
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`; v36 `8.8 min`
+- Weekly used after these runs: `593.0 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
