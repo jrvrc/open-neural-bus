@@ -11,6 +11,7 @@ iff drift <= 1.0%, Solo A >= 95%, Solo B >= 95%, and 2-Hop KV >= 90% with WTA on
 """
 
 import glob
+import os
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
