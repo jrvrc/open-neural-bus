@@ -589,6 +589,49 @@ def register_cartridge_keys(
     runtime.mode = saved_mode
 
 
+@torch.no_grad()
+def register_cascade_keys(
+    runtime: ONBRuntime,
+    cartridge: Cartridge,
+    prompts: Sequence[str],
+    slots: Sequence[int],
+    prefixes: Sequence[str] = PREFIX_POOL,
+) -> None:
+    """Register stage-2 keys from the *post-stage-1* bus state.
+
+    Run ``prompts`` with only the stage-1 cartridge mounted (so it writes its hop-1 answer), while
+    capturing the exact per-slot ``S_bus`` that routing sees. The captured banks become the target
+    cartridge's ``keys[slot]``, so a single-pass cascade at ``slot`` fires on the state that actually
+    occurs after hop 1 — unlike keys registered from hop-2 prompts, whose cosines collapse.
+    """
+    slots = [int(s) for s in slots]
+    saved_mode = runtime.mode
+    prev_capture = runtime._capture_slots
+    runtime.cascade_slot = None
+    runtime.mode = "eval"
+    runtime._capture_slots = set(slots)
+    runtime.captured_slot_buses = {}
+    try:
+        for prompt in prompts:
+            for pref in prefixes:
+                ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+                runtime.model(input_ids=ids)
+        for s in slots:
+            captured = runtime.captured_slot_buses.get(s)
+            if not captured:
+                continue
+            bank = torch.cat([t.reshape(-1, t.shape[-1]) for t in captured], dim=0)
+            cartridge.keys[s] = F.normalize(bank.float(), dim=-1).to(runtime.device)
+        cartridge.manifest["cascade_key_slots"] = slots
+        cartridge.manifest["n_cascade_keys"] = int(
+            sum(cartridge.keys[s].shape[0] for s in slots if s in cartridge.keys)
+        )
+    finally:
+        runtime._capture_slots = prev_capture
+        runtime.captured_slot_buses = {}
+        runtime.mode = saved_mode
+
+
 def _adaptive_threshold(
     sims: torch.Tensor,
     margin: float = 0.25,
