@@ -10,8 +10,10 @@ import torch.nn.functional as F
 from onb.cartridge import Cartridge, load_nmod, save_nmod
 from onb.host import ONBRuntime
 from onb.protocol import competitive_route
+from onb.eval import single_pass_two_hop_accuracy
 from onb.subspaces import HostProfile, SlotBasis
 from onb.trainer import (
+    register_cascade_keys,
     _relative_threshold,
     apply_relative_thresholds,
     auto_calibrate_threshold,
@@ -231,3 +233,65 @@ def test_train_cartridge_contrastive_registers_neutral_and_manifest():
     assert cart.neutral.shape[1] == runtime.profile.k_bus
     assert cart.manifest["contrastive_margin"] == pytest.approx(0.5)
     assert cart.manifest["n_neutral_keys"] > 0
+
+
+def test_register_per_slot_keys_and_manifest():
+    runtime = _make_runtime(n_slots=4)
+    dataset = [("prompt0 abc", "a"), ("prompt1 abd", "b")]
+
+    cart = train_cartridge(
+        runtime, "org.test.cascade", dataset, rank=2, steps=2, verbose=False,
+        key_slots=[0, 2],
+    )
+
+    assert 0 in cart.keys and 2 in cart.keys
+    assert cart.manifest["key_slots"] == [0, 2]
+    assert cart.keys[2].shape[1] == runtime.profile.k_bus
+
+
+def test_key_banks_for_slot_excludes_carts_without_slot_keys():
+    runtime = _mounted(n_slots=4, mids=())
+    a = Cartridge.create("org.test.a", k_bus=4, rank=2, n_slots=4)
+    a.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    a.keys[2] = F.normalize(torch.randn(3, 4), dim=-1)
+    b = Cartridge.create("org.test.b", k_bus=4, rank=2, n_slots=4)
+    b.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    runtime.mount(a)
+    runtime.mount(b)
+
+    banks0, _ = runtime._key_banks_and_centers(0)
+    banks2, _ = runtime._key_banks_and_centers(2)
+
+    assert set(banks0) == {"org.test.a", "org.test.b"}
+    assert set(banks2) == {"org.test.a"}
+    assert torch.equal(banks2["org.test.a"], a.keys[2])
+
+
+def test_single_pass_two_hop_accuracy_uses_first_hop_prompt():
+    hops = [("The homeland of Vaelor is", "France", "Blue")]
+
+    def good(p):
+        return ("Blue", 0.0)
+
+    def bad(p):
+        return ("France", 0.0)
+
+    assert single_pass_two_hop_accuracy(good, hops) == pytest.approx(1.0)
+    assert single_pass_two_hop_accuracy(bad, hops) == pytest.approx(0.0)
+    assert single_pass_two_hop_accuracy(good, []) == 0.0
+
+
+def test_register_cascade_keys_populates_post_stage_slots():
+    runtime = _mounted(n_slots=4, mids=())
+    stage1 = Cartridge.create("org.test.s1", k_bus=4, rank=2, n_slots=4)
+    stage1.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    runtime.mount(stage1)
+    target = Cartridge.create("org.test.s2", k_bus=4, rank=2, n_slots=4)
+
+    register_cascade_keys(runtime, target, ["prompt0 abc"], [2, 3], prefixes=[""])
+
+    assert 2 in target.keys and 3 in target.keys
+    for s in (2, 3):
+        norms = target.keys[s].norm(dim=-1)
+        assert torch.allclose(norms, torch.ones_like(norms), atol=1e-4)
+    assert target.manifest["cascade_key_slots"] == [2, 3]

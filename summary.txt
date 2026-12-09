@@ -2,11 +2,23 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: v41 DONE — contrastive margin integrated + e2e 100%@0%FP; conformance PASS; merged to main.
+State: v42/v43 per-slot cascade NEGATIVE + metric ill-posed (1-Pass conflicts with Solo A).
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v42/v43 DONE — single-pass 2-hop revisit: NEGATIVE / METRIC ILL-POSED (exp/per-slot-cascade).
+  v42 per-slot keys from hop-2 prompts: 1-Pass=0% all configs.
+  v43 stage-2 keys from ACTUAL post-hop-1 state (register_cascade_keys capture):
+    gate fires sim~1.0 12/12, 1-Pass=8.3% (=first nonzero) BUT Solo A=0%.
+  KEY INSIGHT: 2-Hop 1-Pass feeds same p_a expecting hop-2 answer; Solo A feeds p_a
+    expecting hop-1 answer -> contradictory for deterministic model. 1-Pass>0 AND
+    Solo A=100% are mutually exclusive by construction. STOP (2-run cap).
+  Kept (opt-in, 104 tests): key_slots, cascade_slot/cascade_threshold,
+    register_cascade_keys, single_pass_two_hop_accuracy. Budget 680.7/1800.
+  NEXT: redefine single-pass metric to a distinct composed query (e.g.
+    'The homeland of {e} has vault code') or explicit stage signal before more GPU.
 
 v41 DONE (commit 73f09a7, ~18.4 min) — contrastive margin INTEGRATED, e2e VERIFIED.
   ONBRuntime(contrastive_margin from .nmod manifest): z(m=0.75) => route 100.0% @ 0.0% NeuFP;
