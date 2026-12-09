@@ -15,8 +15,10 @@ closes the original #2 gap: does the portable z-floor transfer without labeled r
 
 Everything is env-configurable so the container boot overhead is paid once:
   ONB_CAP_FACTS=100,500        capacity N values
-  ONB_CAP_STEPS=300            optimizer steps per capacity cartridge
+  ONB_CAP_STEPS=300            optimizer steps per capacity cartridge (if EPOCHS=0)
+  ONB_CAP_EPOCHS=0             fixed epochs per capacity cartridge (overrides STEPS when >0)
   ONB_CAP_BATCH=8              facts sampled per capacity step
+  ONB_CAP_INTERFERENCE=1       run the interference + routing comparison section
   ONB_CAP_K=8                  cartridges co-fired in the interference test
   ONB_CAP_FACTS_PER_CART=32    facts per interference cartridge
   ONB_CAP_INT_STEPS=60         optimizer steps per interference cartridge
@@ -323,6 +325,22 @@ def main():
         print(f"  (no margin reached 0% neutral FP; using largest margin {choose_margin:.2f})")
     else:
         print(f"  -> selected portable z-margin = {choose_margin:.2f} (0% neutral FP)")
+
+    print("  -> routing comparison on the same interference bank (default vs winner-take-all)")
+    print("  routing | calib | Answer | Route | Top1 | CrossFire | NeuFP")
+    for wta in (False, True):
+        rt_a.winner_take_all = wta
+        for cal in ("off", "safe"):
+            if cal == "off":
+                set_calibration_off(rt_a)
+            else:
+                set_calibration_on(rt_a, margin_z=choose_margin)
+            met = interference_metrics(rt_a, tagged)
+            fp = neutral_fp(rt_a, neutral_eval)
+            label = "WTA" if wta else "default"
+            print(f"  {label:7s} | {cal:5s} | {met['answer']*100:6.1f}% | {met['route']*100:5.1f}% | "
+                  f"{met['top1']*100:5.1f}% | {met['crossfire']*100:5.1f}% | {fp*100:5.1f}%")
+    rt_a.winner_take_all = False
 
     # Re-score the capacity cartridge at the safe margin (portable z), reusing its keys/weights.
     for mid in list(rt_a.cartridges):

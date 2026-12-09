@@ -57,6 +57,7 @@ class ONBRuntime:
         debias_keys: bool = False,
         sim_thresholds: Optional[Dict[str, float]] = None,
         route_mode: str = "per_token",
+        winner_take_all: bool = False,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -79,6 +80,8 @@ class ONBRuntime:
         if route_mode not in ("per_token", "final_query"):
             raise ValueError(f"Unknown route_mode {route_mode!r}.")
         self.route_mode = route_mode
+        # Mutual-exclusion routing: only the top-similarity cartridge may fire per token.
+        self.winner_take_all = winner_take_all
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -197,6 +200,7 @@ class ONBRuntime:
                     sim_threshold=self.sim_threshold,
                     sim_thresholds=self.sim_thresholds or None,
                     key_centers=key_centers or None,
+                    winner_take_all=self.winner_take_all,
                 )
                 if self._forced_modules and self._force_from_pos is not None:
                     gates = dict(gates)
