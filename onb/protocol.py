@@ -50,8 +50,14 @@ def competitive_route(
     temperature: float = 0.025,
     sim_thresholds: Optional[Dict[str, float]] = None,
     key_centers: Optional[Dict[str, torch.Tensor]] = None,
+    winner_take_all: bool = False,
 ) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
-    """Per-token open-set routing with optional per-cartridge thresholds and key centering."""
+    """Per-token open-set routing with optional per-cartridge thresholds and key centering.
+
+    With ``winner_take_all=True`` only the single highest-similarity cartridge may fire at each
+    token position (mutual exclusion). This prevents semantically-close cartridges from all
+    firing on the same query while leaving a lone cartridge's behaviour unchanged.
+    """
     names = list(key_banks.keys())
     if not names:
         return {}, {}
@@ -71,13 +77,18 @@ def competitive_route(
     sim_stack = torch.stack(sims, dim=-1)
     probs = torch.ones_like(sim_stack) if len(names) == 1 else F.softmax(sim_stack / temperature, dim=-1)
 
+    top_idx = sim_stack.argmax(dim=-1) if winner_take_all and len(names) > 1 else None
+
     gates: Dict[str, torch.Tensor] = {}
     raw_sims: Dict[str, torch.Tensor] = {}
     for idx, n in enumerate(names):
         s_i = sim_stack[..., idx]
         thr = sim_threshold if sim_thresholds is None else sim_thresholds.get(n, sim_threshold)
         raw_sims[n] = s_i
-        gates[n] = probs[..., idx] * (s_i > thr).float()
+        open_ = s_i > thr
+        if top_idx is not None:
+            open_ = open_ & (top_idx == idx)
+        gates[n] = probs[..., idx] * open_.float()
     return gates, raw_sims
 
 

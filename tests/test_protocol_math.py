@@ -76,6 +76,21 @@ def test_competitive_routing_and_nmod_roundtrip():
         assert torch.allclose(loaded.slot_mlps["0"].down.weight, cart.slot_mlps["0"].down.weight)
 
 
+def test_winner_take_all_suppresses_close_cartridge():
+    q = torch.tensor([[[1.0, 0.0, 0.0]]])
+    kA = torch.tensor([[1.0, 0.0, 0.0]])
+    kB = torch.tensor([[0.9, 0.435889894, 0.0]])
+    base, _ = competitive_route(q, {"A": kA, "B": kB}, sim_threshold=0.5)
+    assert base["A"].item() > 0.0 and base["B"].item() > 0.0
+
+    wta, _ = competitive_route(q, {"A": kA, "B": kB}, sim_threshold=0.5, winner_take_all=True)
+    assert wta["A"].item() > 0.0
+    assert wta["B"].item() == 0.0
+
+    single, _ = competitive_route(q, {"A": kA}, sim_threshold=0.5, winner_take_all=True)
+    assert single["A"].item() > 0.0
+
+
 def test_resolve_slot_layers_scaling():
     assert len(resolve_slot_layers(24, n_slots=6)) == 6
     assert len(resolve_slot_layers(28, n_slots=6)) == 6
