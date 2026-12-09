@@ -51,12 +51,20 @@ def competitive_route(
     sim_thresholds: Optional[Dict[str, float]] = None,
     key_centers: Optional[Dict[str, torch.Tensor]] = None,
     winner_take_all: bool = False,
+    neutral_banks: Optional[Dict[str, torch.Tensor]] = None,
+    contrastive_margin: float = 0.0,
+    contrastive_margins: Optional[Dict[str, float]] = None,
 ) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
     """Per-token open-set routing with optional per-cartridge thresholds and key centering.
 
     With ``winner_take_all=True`` only the single highest-similarity cartridge may fire at each
     token position (mutual exclusion). This prevents semantically-close cartridges from all
     firing on the same query while leaving a lone cartridge's behaviour unchanged.
+
+    With a positive ``contrastive_margin`` (per-cartridge via ``contrastive_margins``) and a
+    ``neutral_banks`` entry for the cartridge, the gate score becomes
+    ``max_j cos(q, key_j) - lambda * max_n cos(q, neutral_n)``: generic neutral directions are
+    penalized, which separates overlapping paraphrase/neutral similarity tails.
     """
     names = list(key_banks.keys())
     if not names:
@@ -67,13 +75,23 @@ def competitive_route(
     for n in names:
         bank = F.normalize(key_banks[n], dim=-1)
         query = query_base
+        center = None
         if key_centers is not None and n in key_centers:
             center = key_centers[n]
             bank = bank - center
             query = query - center
         query = F.normalize(query, dim=-1)
         bank = F.normalize(bank, dim=-1)
-        sims.append(torch.matmul(query, bank.T).max(dim=-1).values)
+        s_pp = torch.matmul(query, bank.T).max(dim=-1).values
+        lam = contrastive_margin if contrastive_margins is None else contrastive_margins.get(n, contrastive_margin)
+        if lam and neutral_banks is not None and n in neutral_banks:
+            nb = F.normalize(neutral_banks[n], dim=-1)
+            if center is not None:
+                nb = nb - center
+            nb = F.normalize(nb, dim=-1)
+            s_neu = torch.matmul(query, nb.T).max(dim=-1).values
+            s_pp = s_pp - float(lam) * s_neu
+        sims.append(s_pp)
     sim_stack = torch.stack(sims, dim=-1)
     probs = torch.ones_like(sim_stack) if len(names) == 1 else F.softmax(sim_stack / temperature, dim=-1)
 
