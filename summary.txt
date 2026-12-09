@@ -2,11 +2,19 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: v40 DONE — #2 contrastive neutral margin reaches 100% paraphrase recall @0% NeuFP. [IMPROVEMENT]
+State: v41 DONE — contrastive margin integrated + e2e 100%@0%FP; conformance PASS; merged to main.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v41 DONE (commit 73f09a7, ~18.4 min) — contrastive margin INTEGRATED, e2e VERIFIED.
+  ONBRuntime(contrastive_margin from .nmod manifest): z(m=0.75) => route 100.0% @ 0.0% NeuFP;
+  z(m=1.0) 95.8%@0%. Conformance guard PASS: WTA off/on both BarePPL 21.91->21.91,
+  Solo 100/100, 2-Hop KV 100 (default path unchanged; margin opt-in, 0 disables).
+  Feature: Cartridge.neutral (keys.safetensors 'neutral'); competitive_route(neutral_banks,
+  contrastive_margins); ONBRuntime(contrastive_margin=None); train_cartridge(contrastive_margin,
+  neutral_texts); CLI 'onb train --contrastive-margin'. 100 tests pass. Budget 655.8/1800.
 
 v40 DONE (commit 675a636, ~5.1 min) — #2 CONTRASTIVE NEUTRAL MARGIN BREAKS CEILING.
   s(q)=max cos(q,keys) - lambda*max cos(q,neutral); lambda=0.5, mz=0.75 => 100.0% held-out

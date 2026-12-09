@@ -59,11 +59,12 @@ stored in `manifest.json` and re-applied on a new host using only an unlabeled n
 ### Conclusion (v29-v40)
 - **WTA routing solves close-domain interference.** Cross-fire `100% -> 0%` at zero Route/Top1/
   Answer cost; conformance guard passes (v34). Keep default `False` (opt-in) by policy.
-- **#2 (portable z calibration): SOLVED at the harness level.** Plain z-floor reached `77.1%` @0% FP;
-  v37 proved that is a hard ceiling for *any* key bank; v40's **contrastive neutral margin**
-  (`lambda=0.5`, `mz=0.75`) reaches **`100%` held-out paraphrase recall at `0%` neutral FP** — the
-  earlier `100%` point cost `25%` FP. Remaining work: wire the neutral bank + `lambda` into
-  `ONBRuntime`/`.nmod` (harness-verified only today).
+- **#2 (portable z calibration): SOLVED.** Plain z-floor reached `77.1%` @0% FP; v37 proved that is a
+  hard ceiling for *any* key bank; v40's **contrastive neutral margin** (`lambda=0.5`, `mz=0.75`)
+  reaches **`100%` held-out paraphrase recall at `0%` neutral FP**, and **v41 reproduces it end-to-end
+  through `ONBRuntime`** with the margin loaded from the `.nmod` manifest (`BarePPL 21.91 -> 21.91`
+  conformance unchanged). Now an opt-in library feature: `train_cartridge(contrastive_margin=...)`,
+  `ONBRuntime(contrastive_margin=...)`, CLI `onb train --contrastive-margin`.
 - **#5b (LoRA head-to-head): cartridge wins.** LoRA reaches `100%` recall but blows up PPL
   (`12.43 -> 384`, `+2991%` drift) while the cartridge holds `0.00%` drift at `82%` recall; LoRA
   is also host-locked (no `0.5B->1.5B` re-seat). LoRA merge is exact (`Δ≈0`).
@@ -202,9 +203,31 @@ the harness. Host B (1.5B), `top1=100%`:
 - v38/v39 were harness bugs (centered cosine; token-concat length mismatch), fixed without new
   hypothesis; v40 is the corrected measurement above.
 
+### v41 (kernel v41, commit `73f09a7`) — contrastive margin integrated + e2e **PASS**
+Library integration (opt-in): `Cartridge.neutral` persisted in `keys.safetensors`; `competitive_route`
+accepts `neutral_banks` / `contrastive_margins`; `ONBRuntime(contrastive_margin=None)` reads the
+per-cartridge `manifest['contrastive_margin']`; `train_cartridge(contrastive_margin=..., neutral_texts=...)`
+registers the neutral bank and `_collect_neutral_sim_samples` applies the same margin so the z-floor
+matches routing; CLI `onb train --contrastive-margin`. Default is `0` (unchanged path).
+
+`ONBRuntime` end-to-end (mounted cart, margin from manifest, Host B 1.5B):
+
+| operating point | route | top1 | NeuFP |
+|---|---:|---:|---:|
+| `z(m=0.50)` | `100.0%` | `100.0%` | `8.3%` |
+| **`z(m=0.75)`** | **`100.0%`** | `100.0%` | **`0.0%`** |
+| `z(m=1.00)` | `95.8%` | `100.0%` | `0.0%` |
+| `z(m=1.25)` | `89.6%` | `100.0%` | `0.0%` |
+
+- **The `100% @0%FP` result reproduces through the real runtime** (not just manual scoring), using the
+  neutral bank + margin loaded from the `.nmod` manifest.
+- **Conformance guard PASSES, default path unchanged:** WTA off *and* on → `BarePPL=21.91 ->
+  MountedPPL=21.91`, `Solo A/B=100%`, `2-Hop KV=100%` (`100` unit tests pass). Contrastive margin is
+  opt-in (`0` disables), so no baseline regression.
+
 ### GPU budget
-- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`; v36 `8.8 min`; v37 `24.4 min`; v38 `8.1 min`; v39 `6.8 min`; v40 `5.1 min`
-- Weekly used after these runs: `637.4 / 1800 min` (soft cap `1440`)
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`; v35 `53.9 min`; v36 `8.8 min`; v37 `24.4 min`; v38 `8.1 min`; v39 `6.8 min`; v40 `5.1 min`; v41 `18.4 min`
+- Weekly used after these runs: `655.8 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
