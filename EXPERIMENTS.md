@@ -1,5 +1,97 @@
 # Experiments
 
+## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
+
+**Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
+gate calibration. New code: portable per-cartridge z-score calibration
+(`auto_calibrate_threshold(relative=True)`, `apply_relative_thresholds`) with a z-margin that is
+stored in `manifest.json` and re-applied on a new host using only an unlabeled neutral sample;
+`train_cartridge(batch_size=...)` minibatching; and `scripts/kaggle_capacity_interference.py`.
+
+### v29 (kernel v29, commit `ad935be`) — first pass, fixed compute budget
+- Capacity, fixed `1600`-example budget per cartridge (`200` steps x batch `8`), calibration off:
+  `N=100 -> Answer 14.0%`, `N=500 -> 3.8%`; routing/top-1 stay `100%`, PPL drift `0`.
+- Interference `K=8` (32 facts each): cross-fire `100%` (every semantically-close cartridge fires
+  on every query); neutral FP `0%` (absolute floor).
+- z-calibration (`margin_z=1.0`): Host B paraphrase route `33.3% -> 66.7%` at `0%` FP, **but**
+  Host A neutral FP `25%` and PPL drift `3.1-4.8%` -> the margin was too permissive.
+
+### v30 (kernel v30, commit `a7a21af`) — N anchor + z-margin sweep
+- **`N=16` anchor `Answer=100%`** proves the capacity harness/training loop is correct.
+- Fixed-budget capacity still collapses at large `N` (`100 -> 12%`, `500 -> 3.6%`), but this is
+  **confounded by epochs** (`N=16` got `100` epochs; `N=500` got `~3`), not yet a clean capacity
+  limit.
+- **z-margin sweep (K=8 interference):** `1.0 -> NeuFP 25%`, `1.5/2.0/2.5/3.0 -> NeuFP 0%`.
+  Selected safe margin `1.5`.
+- **#2 portable transfer:** Host B paraphrase route `absolute 33.3% -> z-portable 58.3%` at
+  `0%` FP. Real but partial improvement (target is `100%`).
+
+### v31 (kernel v31, commit `7382ffe`) — fixed-epoch capacity (de-confounds convergence)
+- Capacity protocol switched to **fixed epochs** (`20` epochs, `steps = ceil(epochs*N/batch)`):
+
+| N | epochs | Answer (cal off) | Route | Top1 | PPL drift (cal off / z on @1.0) |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 16 | 20 | `100.0%` | `100.0%` | `100.0%` | `0.00%` / `0.35%` |
+| 100 | 20 | `32.0%` | `100.0%` | `100.0%` | `0.00%` / `1.11%` |
+| 500 | 20 | `25.2%` | `100.0%` | `100.0%` | `0.00%` / `2.22%` |
+
+- **Routing/keys scale perfectly to `N=500`** (`Route=Top1=100%`). The answer ceiling at
+  `20` epochs is **training-limited, not storage-limited**: at equal *epochs* (`N=100 -> 32%`,
+  `N=500 -> 25%`) recall is ~N-independent, so the earlier fixed-*budget* collapse was mostly
+  fewer epochs, not a hard capacity wall. Finding the real ceiling needs more epochs (next run).
+- **z-calibration PPL leakage scales with `N`** at `margin_z=1.0` (`0.35% -> 2.22%`); at the safe
+  `margin_z>=1.5` from v30 the neutral FP is `0%`, so the default absolute path stays clean and
+  z-cal must use a margin tuned to `N`.
+
+### v32 (kernel v32, commit `3046965`) — higher-epoch capacity + winner-take-all routing
+- Capacity at **30 epochs** (cal off): `N=100 -> 94.0%` (was `32%` @20ep), `N=500 -> 32.4%`
+  (was `25.2%`). **Confirms training-limited view**: `N=100` is near-saturated at 30 epochs,
+  `N=500` still far below (needs more epochs/rank). Routing/Top1 stay `100%` at both.
+- z-on (`margin_z=1.5`): `N=100 -> 91.0%` (PPL drift `2.80%`), `N=500 -> 31.6%` (drift `0.17%`);
+  large single-cartridge z-cal still leaks PPL, so keep `margin_z` higher / calibration off at scale.
+- Interference `K=8`: margin sweep consistent (`1.0 -> NeuFP 25%`, `1.5+ -> 0%`).
+- **WTA routing (opt-in `winner_take_all`) eliminates cross-fire:** `CrossFire 100.0% -> 0.0%`
+  with `Route=Top1=100%` and `Answer` unchanged (`7.4 -> 7.0%` cal-off; `6.6 -> 6.6%` safe-z).
+  No regression — the correct cartridge is always top-1, so mutual exclusion only removes
+  false co-firing.
+- Safe-margin N=100 re-score: `Answer=91.0% Route=100% Top1=100% NeuFP=0%`.
+
+### Conclusion (v29-v32)
+- **WTA routing solves close-domain interference.** Cross-fire `100% -> 0%` at zero Route/Top1/
+  Answer cost; fold it into the recommended routing config but keep the default `False` for
+  conformance safety (opt-in).
+- **#2 (portable z calibration): partial win.** `margin_z=1.5` removes the `25%` neutral-FP leak
+  and lifts Host B zero-label paraphrase gate recall `33.3% -> 58.3%` at `0%` FP — real transfer
+  gain, short of `100%`; the recall gap is the open #2 item.
+- **#5a (capacity + interference): resolved direction.** Keys/routing are not the bottleneck up to
+  `N=500`; token-emission recall is **training-limited** (N=100 `32% -> 94%` from 20 to 30 epochs;
+  N=500 `25% -> 32%`). Close-domain co-firing is fixed by WTA.
+- **No default-path regression:** `relative=False`, `batch_size=None`, `winner_take_all=False`
+  all preserve the existing conformance code paths; every new knob is opt-in.
+
+### v33 (kernel v33, commit `0ac125a`) — higher-epoch N=500 capacity (no interference)
+- **N=500 @ 60 epochs (rank 64): `Answer=59.8%`** (cal off; `58.0%` with safe z, drift `2.80%`),
+  vs `32.4%` @30ep and `25.2%` @20ep. **Strong monotone climb — capacity is training-limited**,
+  not a storage wall; `N=500` is on track toward `N=100`'s `94%` with more epochs.
+- Route/Top1 stay `100%` throughout. PPL drift cal-off `0%`.
+- The bundled WTA conformance script failed on `NameError: os` (masked by a non-pipefail pipeline);
+  the conformance run was relaunched separately as kernel v34 (commit `5bef143`).
+
+### v34 (kernel v34, commit `5bef143`) — WTA conformance guard (Host A) — PASS
+- Standard 2-cartridge guard, WTA off vs on (same mounted runtime):
+
+| Routing | BarePPL → MountedPPL | Solo A | Solo B | 2-Hop KV |
+|---|---:|---:|---:|---:|
+| WTA off (baseline) | `21.91 → 21.91` | `100.0%` | `100.0%` | `100.0%` |
+| WTA on (mutual excl.) | `21.91 → 21.91` | `100.0%` | `100.0%` | `100.0%` |
+
+- **No conformance regression**: drift `0%`, Solo A/B `100%`, 2-Hop KV `100%` with WTA on.
+  WTA is conformance-safe; still kept opt-in (`winner_take_all=False` default) by policy.
+
+### GPU budget
+- v29 `17.1 min`; v30 `17.4 min`; v31 `19.5 min`; v32 `31.6 min`; v33 `38.3 min`; v34 `7.9 min`
+- Weekly used after these runs: `530.3 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/kv-cache-batch` (commit `3ca18e3`) — VERIFIED IMPROVEMENT (leading-space fix + KV-cache/batched decode)
 
 **Milestone:** ROADMAP `v0.3.1` #4 — byte-faithful prompt-only completions + KV-cache/batched greedy decode.
