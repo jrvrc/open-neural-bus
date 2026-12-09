@@ -166,11 +166,18 @@ def main():
         r, t1 = route_stats(rt_b, eval_cases)
         fp = neutral_fp(rt_b, neutral_eval)
         print(f"  [Host B] {tag:15s} absolute   route={r*100:5.1f}% top1={t1*100:5.1f}% NeuFP={fp*100:5.1f}%")
-        for mz in (1.0, 1.5, 2.0, 2.5, 3.0):
+        for thr in (0.40, 0.45, 0.50, 0.55, 0.60, 0.65):
+            rt_b.sim_thresholds = {}
+            rt_b.sim_z_thresholds = {}
+            rt_b.sim_threshold = thr
+            r, t1 = route_stats(rt_b, eval_cases)
+            fp = neutral_fp(rt_b, neutral_eval)
+            print(f"  [Host B] {tag:15s} floor={thr:.2f} route={r*100:5.1f}% top1={t1*100:5.1f}% NeuFP={fp*100:5.1f}%")
+        for mz in (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5):
             auto_calibrate_threshold(rt_b, relative=True, margin_z=mz)
             r, t1 = route_stats(rt_b, eval_cases)
             fp = neutral_fp(rt_b, neutral_eval)
-            print(f"  [Host B] {tag:15s} z(m={mz:.1f}) route={r*100:5.1f}% top1={t1*100:5.1f}% NeuFP={fp*100:5.1f}%")
+            print(f"  [Host B] {tag:15s} z(m={mz:.2f}) route={r*100:5.1f}% top1={t1*100:5.1f}% NeuFP={fp*100:5.1f}%")
 
     print("\n=== #2 paraphrase transfer complete ===")
 
