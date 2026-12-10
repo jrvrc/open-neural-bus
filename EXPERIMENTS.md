@@ -191,6 +191,26 @@ conformance tests asserted an absolute `1e-6` delta tolerance that fp32 cuBLAS o
 
 Weekly used after v58-v60: `~1048 / 1800 min` (soft cap `1440`)
 
+**v61 (capacity-scaled N=24 -> still NEGATIVE, composed improves):** rank `64->128`, cart steps
+`250->600`, `k_kernel 48->64` at N=24 (commit `60f6146`):
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline | `41.7%` | `100%` | `62.5%` | `0%` |
+| register thr=0.2/0.3 | `41.7%` | `100%` | `58.3%` | `87.5%` |
+| register thr=0.5 | `41.7%` | `100%` | `58.3%` | **`91.7%`** |
+
+- More capacity+steps+`k_kernel` **did not recover the base cartridges**: `Solo A` stayed `41.7%`
+  (10/24) and `KV 66.7->62.5`; reader loss improved `1.94->0.91` and composed rose `75->91.7%`.
+- Because `Solo A 41.7%` is identical across very different slot-MLP capacity, the limiter is **not
+  the MLP** but **key routing / calibrated gating** at 24 facts (keys too close; threshold `0.64`
+  closes the gate for many prompts). N=24 still fails the native guard bar (`Solo A>=95%`,
+  `KV>=90%`) independent of the ABI.
+- Next diagnostic: measure `Solo A/B/KV` with the gate forced open (thr=0 / relative z-calibration)
+  and with fewer `k_kernel` to separate key separability from MLP capacity before re-tuning.
+
+Weekly used after v61: `~1089 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
