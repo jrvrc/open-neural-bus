@@ -60,6 +60,36 @@ eval-cascade forward). Result (N=12):
 - v42 `11.1 min`; v43 `13.8 min`; v44 `0.5 min` (stale-ref clone error); v45 `15.1 min`; v46 `10.5 min`.
   Weekly used after these runs: `706.8 / 1800 min` (soft cap `1440`)
 
+### v47-v49 (kernels v47-v49, commit `4223177`) — canonical register ABI (B2) prototype
+Wired the register ABI into the library and ran an independent writer/reader:
+- `CartridgeSlotMLP.enable_register_port()` (zero-init `reg_down`), `Cartridge.enable_register_writer()/reader()`,
+  serialization of `reg_down`/`register_head` in `.nmod` (backward compatible, `strict=False`);
+  host `register_writer_id` / `register` carry + `cascade_require_entry` intent gating.
+- **Writer** trained on hop-1 bus → canonical spec of the intermediate answer: `cos=1.000`.
+- **Reader** (`reg_down` only, slots `>= stage2`) trained on the composed prompt with the *fixed spec*
+  register (no partner weights): loss unstable (`1.38 -> 5.12 -> 2.64` over 120 steps).
+
+Result (Host A, N=12; baseline row had runtime `mode=off`, ignore it):
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| register thr=0.20 | `0%` | `100%` | `25%` | **`25%`** |
+| register thr=0.30 | `0%` | `100%` | `25%` | **`25%`** |
+| register thr=0.50 | `0%` | `100%` | `25%` | `8.3%` |
+
+- **First non-trivial one-pass composition via an independent writer/reader** (`25%`), and the writer
+  head is exact (`cos=1.0`) — the ABI contract itself is sound.
+- **But `Solo A = 0%`** because the stage-2 reroute replaces the active set and homeland has no
+  `keys[stage2]`, so hop-1 stops writing after stage-2 (infrastructure, not the register). Reader
+  training also needs a stable optimizer (full-batch / lower LR), and `reg_down`-only may be
+  under-capacity.
+- v47/v48 were trivial device/API bugs (`Cartridge` is a dataclass; writer head on CPU), fixed.
+- **Status: partial prototype.** Next: (1) union stage-2 gates with entry-active carts so hop-1
+  keeps writing (`Solo A`), (2) stabilize reader training, (3) then the free-text pooling rule
+  (ROADMAP `v0.4` bridge).
+
+Weekly used after v47-v49 (wall incl. queue): `~795 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase

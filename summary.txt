@@ -2,11 +2,20 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: v46 adapter diagnostic: composed 1-Pass 100% but Solo/KV collapse -> confirms per-pair coupling. B1 compose() + B2 register ABI shipped.
+State: B2 register ABI prototype (v49): writer cos=1.0, composed 25%, but SoloA=0 (needs union gating).
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v47-v49 DONE — canonical register ABI (B2) prototype (exp/per-slot-cascade, commit 4223177).
+  Plumbing: CartridgeSlotMLP.reg_down (zero-init, lazy), Cartridge.enable_register_writer/reader,
+  .nmod serializes reg_down/register_head (strict=False backcompat), host register_writer_id +
+  cascade_require_entry intent gating. Writer head trained on hop-1 bus -> spec: cos=1.000.
+  Reader (reg_down only) unstable loss. Eval: composed 1-Pass 25% (thr .2/.3), Solo B 100%,
+  KV 25%, Solo A 0% (stage-2 reroute drops homeland: no keys[stage2]); baseline row was mode=off.
+  NEXT: union stage-2 gates (keep hop-1 writing), stabilize reader optimizer, free-text pooling rule.
+  Budget ~795.4/1800 (wall incl queue). 113 tests.
 
 v46 DONE (commit ee34d0e, ~10.5 min) — trained cascade adapter (diagnostic).
   Fine-tune hop-2 up.weight on post-hop-1 state: composed 1-Pass 0% -> 91.7-100%.
