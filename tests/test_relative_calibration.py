@@ -10,7 +10,7 @@ import torch.nn.functional as F
 from onb.cartridge import Cartridge, load_nmod, save_nmod
 from onb.host import ONBRuntime
 from onb.protocol import competitive_route
-from onb.eval import single_pass_two_hop_accuracy
+from onb.eval import composed_two_hop_accuracy, single_pass_two_hop_accuracy
 from onb.subspaces import HostProfile, SlotBasis
 from onb.trainer import (
     register_cascade_keys,
@@ -295,3 +295,17 @@ def test_register_cascade_keys_populates_post_stage_slots():
         norms = target.keys[s].norm(dim=-1)
         assert torch.allclose(norms, torch.ones_like(norms), atol=1e-4)
     assert target.manifest["cascade_key_slots"] == [2, 3]
+
+
+def test_composed_two_hop_accuracy_uses_composed_prompt():
+    cases = [("The homeland of Vaelor has vault code", "Blue")]
+
+    def good(p):
+        return ("Blue", 0.0)
+
+    def bad(p):
+        return ("France", 0.0)
+
+    assert composed_two_hop_accuracy(good, cases) == pytest.approx(1.0)
+    assert composed_two_hop_accuracy(bad, cases) == pytest.approx(0.0)
+    assert composed_two_hop_accuracy(good, []) == 0.0
