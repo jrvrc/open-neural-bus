@@ -107,7 +107,18 @@ train/eval distribution mismatch. Lesson: the read port must be **register-only*
 the partner's residual `h_bus`) or trained with stage-1 simulated, otherwise it overfits the wrong
 state. Writer head remains exact. Next: register-only read path, then re-train.
 
-Weekly used after v50-v51 (wall incl. queue): `~862 / 1800 min` (soft cap `1440`)
+**v52 (register-only read port):** `reg_down` now depends only on `R` (partner-independent). Reader
+train loss `2.45 -> 0.23`; writer `cos=1.000`. Eval **worse**: composed `16.7%`, and `Solo B`/`KV`
+collapse to `16.7%`. **Cause:** the run left the entry gate threshold at `0.2` (from writer capture),
+so the writer writes `R` and the reader fires even on `Solo B` prompts; the register-only reader then
+overrides with the wrong code. This is a gating/threshold bug, not a register-math failure.
+- **Net:** best guard-clean register composition remains **v50 (`33.3%`, Solo A/B/KV preserved)**.
+  v51/v52 show the read path is very sensitive to (a) train/eval state match and (b) intent gating /
+  threshold calibration. Next needs a proper compose-intent signal (prompt class) and restored
+  calibrated thresholds before more compute; otherwise single-pass register ABI is not yet competitive
+  with the robust host-mediated `ONBRuntime.compose()` (B1).
+
+Weekly used after v50-v52 (wall incl. queue): `~879 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
