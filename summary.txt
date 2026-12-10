@@ -2,11 +2,19 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: v42/v43 per-slot cascade NEGATIVE + metric ill-posed (1-Pass conflicts with Solo A).
+State: v45 composed-query cascade NEGATIVE for keys-only; execution-bound -> needs trained adapter.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v45 DONE (commit 12e00ee, ~15.1 min) — composed-query single-pass 2-hop (exp/per-slot-cascade).
+  Redefined metric: 'The homeland of {e} has vault code' -> code (distinct from Solo A; no conflict).
+  Baseline composed 1-Pass=0%. Config B (both carts at stage2): SoloA 75%, SoloB 100%, KV 75-92%,
+  but composed 1-Pass still caps at 8.3% (1/12). Config A drops SoloA to 0-25%.
+  CONCLUSION: routing/keys solved; hop-2 slot MLP cannot map post-hop-1 bus -> code (execution-bound).
+  NEXT MILESTONE: trained cascade adapter (fine-tune hop-2 up.weight on post-hop-1 state,
+  stage-1 active). Infrastructure kept opt-in (105 tests). Budget 696.3/1800.
 
 v42/v43 DONE — single-pass 2-hop revisit: NEGATIVE / METRIC ILL-POSED (exp/per-slot-cascade).
   v42 per-slot keys from hop-2 prompts: 1-Pass=0% all configs.
