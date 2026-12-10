@@ -13,6 +13,7 @@ from onb.protocol import competitive_route
 from onb.eval import composed_two_hop_accuracy, single_pass_two_hop_accuracy
 from onb.subspaces import HostProfile, SlotBasis
 from onb.trainer import (
+    adapt_cascade_cartridge,
     register_cascade_keys,
     _relative_threshold,
     apply_relative_thresholds,
@@ -309,3 +310,45 @@ def test_composed_two_hop_accuracy_uses_composed_prompt():
     assert composed_two_hop_accuracy(good, cases) == pytest.approx(1.0)
     assert composed_two_hop_accuracy(bad, cases) == pytest.approx(0.0)
     assert composed_two_hop_accuracy(good, []) == 0.0
+
+
+def test_adapt_cascade_cartridge_runs_and_restores_state():
+    runtime = _mounted(n_slots=4, mids=())
+    stage1 = Cartridge.create("org.test.s1", k_bus=4, rank=2, n_slots=4)
+    stage1.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    runtime.mount(stage1)
+    target = Cartridge.create("org.test.s2", k_bus=4, rank=2, n_slots=4)
+    target.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    runtime.mount(target)
+    register_cascade_keys(runtime, target, ["prompt0 abc"], [2], prefixes=[""])
+
+    runtime.mode = "eval"
+    runtime.cascade_slot = None
+    before = {k: v.detach().clone() for k, v in target.slot_mlps.state_dict().items()}
+
+    adapt_cascade_cartridge(
+        runtime, "org.test.s2", [("prompt0 abc", "a")], stage2_slot=2,
+        steps=2, batch_size=1, verbose=False, train_slots=[2, 3],
+    )
+
+    assert runtime.mode == "eval"
+    assert runtime.cascade_slot is None
+    after = target.slot_mlps.state_dict()
+    assert torch.allclose(before["0.up.weight"], after["0.up.weight"])
+
+
+def test_compose_returns_final_and_intermediate():
+    runtime = _mounted()
+    calls = []
+
+    def fake_predict(prompt, entropy_thresh=None):
+        calls.append(prompt)
+        return (f"<{len(calls)}>", 0.0)
+
+    runtime.predict_next_token = fake_predict
+    final, intermediate = runtime.compose("PA prompt")
+
+    assert intermediate == "<1>"
+    assert calls[0] == "PA prompt"
+    assert calls[1] == "The vault code for <1> is"
+    assert final == "<2>"
