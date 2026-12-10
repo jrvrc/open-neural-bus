@@ -47,11 +47,15 @@ class Cartridge:
             self.register_head = self.register_head.to(device)
         return self
 
-    def enable_register_reader(self) -> "Cartridge":
-        """Create zero-init register read ports on every slot (B2 ABI reader side)."""
+    def enable_register_reader(self, register_only: bool = False) -> "Cartridge":
+        """Create zero-init register read ports on every slot (B2 ABI reader side).
+
+        ``register_only=True`` makes the port depend only on the register (partner-independent).
+        """
         for module in self.slot_mlps.values():
-            module.enable_register_port()
+            module.enable_register_port(register_only=register_only)
         self.manifest["register_reader"] = True
+        self.manifest["register_only"] = bool(register_only)
         return self
 
     def enable_register_writer(self) -> "Cartridge":
@@ -102,7 +106,7 @@ def load_nmod(directory: str, device: str | torch.device = "cpu") -> Cartridge:
     cart.manifest = manifest
     w_tensors = load_file(os.path.join(directory, "weights.safetensors"), device=str(device))
     if any(k.endswith("reg_down.weight") for k in w_tensors):
-        cart.enable_register_reader()
+        cart.enable_register_reader(register_only=bool(manifest.get("register_only", False)))
     mlp_keys = {k: v for k, v in w_tensors.items() if not k.startswith("register_head.")}
     cart.slot_mlps.load_state_dict(mlp_keys, strict=False)
     cart.slot_mlps.to(device)
