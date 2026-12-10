@@ -2,11 +2,19 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: v45 composed-query cascade NEGATIVE for keys-only; execution-bound -> needs trained adapter.
+State: v46 adapter diagnostic: composed 1-Pass 100% but Solo/KV collapse -> confirms per-pair coupling. B1 compose() + B2 register ABI shipped.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v46 DONE (commit ee34d0e, ~10.5 min) — trained cascade adapter (diagnostic).
+  Fine-tune hop-2 up.weight on post-hop-1 state: composed 1-Pass 0% -> 91.7-100%.
+  BUT Solo A 0-25%, Solo B 58-75%, KV 25% -> per-pair adapter overwrites independent behavior.
+  Confirms: per-pair adapter contradicts plug-and-play (kept diagnostic, not merged behavior).
+  SHIPPED instead (main a98cc25): ONBRuntime.compose() (B1, host-mediated, independent) +
+  onb/register.py canonical register ABI prototype (B2). 110 tests. Budget 706.8/1800.
+  B2 next: wire register write-head (hop-1) + read-concat (hop-2), trained to spec not pair.
 
 v45 DONE (commit 12e00ee, ~15.1 min) — composed-query single-pass 2-hop (exp/per-slot-cascade).
   Redefined metric: 'The homeland of {e} has vault code' -> code (distinct from Solo A; no conflict).
