@@ -35,9 +35,30 @@ trained adapter can be measured meaningfully.
   map the *post-hop-1* bus to the hop-2 code (1/12). This needs a **trained cascade adapter** —
   fine-tune the hop-2 `up.weight` on the post-hop-1 state with stage-1 active — not more key work.
 
+**Trained cascade adapter (v46, commit `ee34d0e`):** `adapt_cascade_cartridge` fine-tunes hop-2
+`up.weight` (slots `>= stage2`) on the composed prompt with stage-1 frozen/active (grad-enabled
+eval-cascade forward). Result (N=12):
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline | `75%` | `100%` | `83%` | `0%` |
+| adapt slot=2, thr=0.30 | `0%` | `75%` | `25%` | **`91.7%`** |
+| adapt slot=3, thr=0.30 | `0%` | `66.7%` | `25%` | **`91.7%`** |
+| adapt slot=4, thr=0.30 | `25%` | `58.3%` | `25%` | **`100%`** |
+
+- **The adapter solves execution** (`0% -> 100%` composed 1-Pass) — confirming v45's diagnosis that the
+  MLP, not routing, was the blocker.
+- **But it destroys the independent behaviors** (`Solo A 0–25%`, `Solo B 58–75%`, `KV 25%`): fine-tuning
+  hop-2 on hop-1's residual couples the pair and overwrites its standalone competence. This is the
+  empirical confirmation that a **per-pair adapter contradicts plug-and-play**. Kept as a diagnostic
+  upper bound, not a product feature.
+- **Product path chosen instead:** `ONBRuntime.compose()` (host-mediated, one call, independence
+  preserved) and the **canonical register ABI** prototype (`onb/register.py`); see README. The adapter
+  is not merged as a behavior.
+
 ### GPU budget
-- v42 `11.1 min`; v43 `13.8 min`; v44 `0.5 min` (stale-ref clone error); v45 `15.1 min`.
-  Weekly used after these runs: `696.3 / 1800 min` (soft cap `1440`)
+- v42 `11.1 min`; v43 `13.8 min`; v44 `0.5 min` (stale-ref clone error); v45 `15.1 min`; v46 `10.5 min`.
+  Weekly used after these runs: `706.8 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
