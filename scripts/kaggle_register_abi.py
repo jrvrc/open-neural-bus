@@ -24,9 +24,15 @@ pp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pp)
 
 COUNTRIES = ["France", "Japan", "Brazil", "Egypt", "Canada", "Italy",
-             "India", "Spain", "Norway", "Greece", "Mexico", "Poland"]
+             "India", "Spain", "Norway", "Greece", "Mexico", "Poland",
+             "Chile", "Peru", "Kenya", "Cuba", "Nepal", "Ghana",
+             "Qatar", "Yemen", "Sudan", "Mali", "Fiji", "Iraq",
+             "Iran", "Laos", "Oman", "Togo"]
 CODES = [" Red", " Blue", " Green", " Black", " White", " Gold",
-         " Silver", " Pink", " Brown", " Gray", " Yellow", " Orange"]
+         " Silver", " Pink", " Brown", " Gray", " Yellow", " Orange",
+         " Purple", " Cyan", " Teal", " Maroon", " Olive", " Navy",
+         " Lime", " Coral", " Beige", " Tan", " Ruby", " Jade",
+         " Amber", " Indigo", " Ivory", " Quartz"]
 
 
 def _acc(rt, cases):
@@ -74,8 +80,12 @@ def main():
     countries = [c for c in COUNTRIES if len(tok.encode(" " + c, add_special_tokens=False)) == 1]
     codes = [c for c in CODES if len(tok.encode(c, add_special_tokens=False)) == 1]
     entities = ["Vaelor", "Kaelen", "Zorath", "Lyris", "Draven", "Nyssa",
-                "Torin", "Selene", "Galen", "Mirek", "Astrid", "Corvus"]
-    n = min(len(entities), len(countries), len(codes))
+                "Torin", "Selene", "Galen", "Mirek", "Astrid", "Corvus",
+                "Riven", "Thalia", "Oberon", "Isolde", "Magnus", "Seraph",
+                "Valen", "Orin", "Kael", "Dax", "Nova", "Eira",
+                "Fable", "Oren", "Yara", "Bram"]
+    target_n = int(os.environ.get("ONB_N", "24"))
+    n = min(target_n, len(entities), len(countries), len(codes))
     entities, countries, codes = entities[:n], countries[:n], codes[:n]
 
     facts_a = [(f"The homeland of {e} is", countries[i]) for i, e in enumerate(entities)]
