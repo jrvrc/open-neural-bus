@@ -230,7 +230,7 @@ class ONBRuntime:
             if self.compose_intent_keys is not None and self.compose_intent_keys.numel() > 0:
                 qn = F.normalize(h_bus[:, -1, :].float(), dim=-1)
                 kn = F.normalize(self.compose_intent_keys.float(), dim=-1)
-                self.compose_intent = bool(float((qn @ kn.T).max()) >= self.compose_intent_threshold)
+                self.compose_intent = bool(float((qn @ kn.T).max().detach()) >= self.compose_intent_threshold)
 
         if self.mode == "train":
             if self.train_module_id not in self.cartridges:
