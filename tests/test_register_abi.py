@@ -1,5 +1,8 @@
 import torch
 
+from onb.cartridge import Cartridge, load_nmod, save_nmod
+from onb.protocol import CartridgeSlotMLP
+
 from onb.register import (
     read_register,
     read_register_scores,
@@ -56,3 +59,32 @@ def test_reader_degrades_when_writer_reader_bases_mismatch():
 
     agree = sum(int(read_register(bank_a[i], bank_b)[0] == i) for i in range(n))
     assert agree < n  # random misaligned bases are not cross-host portable
+
+
+def test_slot_mlp_register_port_zero_init_is_identity():
+    mlp = CartridgeSlotMLP(k_bus=8, rank=4).enable_register_port()
+    h = torch.randn(1, 3, 8)
+    reg = torch.randn(1, 8)
+    assert torch.allclose(mlp(h), mlp(h, register=reg), atol=1e-6)
+
+
+def test_nmod_roundtrip_register_reader_and_writer(tmp_path):
+    cart = Cartridge.create("org.test.reg", k_bus=8, rank=4, n_slots=2)
+    cart.keys[0] = torch.nn.functional.normalize(torch.randn(3, 8), dim=-1)
+    cart.enable_register_reader()
+    cart.enable_register_writer()
+    with torch.no_grad():
+        for module in cart.slot_mlps.values():
+            module.reg_down.weight.normal_()
+        cart.register_head.weight.normal_()
+
+    save_nmod(cart, str(tmp_path))
+    loaded = load_nmod(str(tmp_path), device="cpu")
+
+    assert loaded.manifest.get("register_reader") is True
+    assert loaded.manifest.get("register_writer") is True
+    assert loaded.register_head is not None
+    for key, module in loaded.slot_mlps.items():
+        assert module.reg_down is not None
+        assert torch.allclose(module.reg_down.weight, cart.slot_mlps[key].reg_down.weight, atol=1e-6)
+    assert torch.allclose(loaded.register_head.weight, cart.register_head.weight, atol=1e-6)

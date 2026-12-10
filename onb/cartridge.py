@@ -24,6 +24,7 @@ class Cartridge:
     keys: Dict[int, torch.Tensor]
     manifest: Dict = field(default_factory=dict)
     neutral: Optional[torch.Tensor] = None
+    register_head: Optional[nn.Module] = None
 
     @classmethod
     def create(cls, module_id: str, k_bus: int = 256, rank: int = 64, n_slots: int = 6) -> "Cartridge":
@@ -42,6 +43,23 @@ class Cartridge:
         self.keys = {k: v.to(device) for k, v in self.keys.items()}
         if self.neutral is not None:
             self.neutral = self.neutral.to(device)
+        if self.register_head is not None:
+            self.register_head = self.register_head.to(device)
+        return self
+
+    def enable_register_reader(self) -> "Cartridge":
+        """Create zero-init register read ports on every slot (B2 ABI reader side)."""
+        for module in self.slot_mlps.values():
+            module.enable_register_port()
+        self.manifest["register_reader"] = True
+        return self
+
+    def enable_register_writer(self) -> "Cartridge":
+        """Create a register write head (B2 ABI writer side)."""
+        if self.register_head is None:
+            device = next(self.slot_mlps.parameters()).device
+            self.register_head = nn.Linear(self.k_bus, self.k_bus, bias=False).to(device)
+        self.manifest["register_writer"] = True
         return self
 
 
@@ -61,6 +79,8 @@ def save_nmod(cartridge: Cartridge, directory: str) -> None:
         json.dump(manifest, f, indent=2)
 
     w_tensors = {k: v.detach().cpu() for k, v in cartridge.slot_mlps.state_dict().items()}
+    if cartridge.register_head is not None:
+        w_tensors["register_head.weight"] = cartridge.register_head.weight.detach().cpu()
     save_file(w_tensors, os.path.join(directory, "weights.safetensors"))
 
     k_tensors = {f"slot_{s}": v.detach().cpu() for s, v in cartridge.keys.items()}
@@ -81,8 +101,16 @@ def load_nmod(directory: str, device: str | torch.device = "cpu") -> Cartridge:
     )
     cart.manifest = manifest
     w_tensors = load_file(os.path.join(directory, "weights.safetensors"), device=str(device))
-    cart.slot_mlps.load_state_dict(w_tensors)
+    if any(k.endswith("reg_down.weight") for k in w_tensors):
+        cart.enable_register_reader()
+    mlp_keys = {k: v for k, v in w_tensors.items() if not k.startswith("register_head.")}
+    cart.slot_mlps.load_state_dict(mlp_keys, strict=False)
     cart.slot_mlps.to(device)
+    if "register_head.weight" in w_tensors:
+        head = nn.Linear(cart.k_bus, cart.k_bus, bias=False)
+        with torch.no_grad():
+            head.weight.copy_(w_tensors["register_head.weight"])
+        cart.register_head = head.to(device)
 
     k_path = os.path.join(directory, "keys.safetensors")
     if os.path.exists(k_path):

@@ -352,3 +352,19 @@ def test_compose_returns_final_and_intermediate():
     assert calls[0] == "PA prompt"
     assert calls[1] == "The vault code for <1> is"
     assert final == "<2>"
+
+
+def test_runtime_writer_emits_register_when_gate_open():
+    runtime = _mounted(n_slots=4, mids=())
+    writer = Cartridge.create("org.test.w", k_bus=4, rank=2, n_slots=4)
+    writer.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    writer.enable_register_writer()
+    runtime.mount(writer)
+    runtime.register_writer_id = "org.test.w"
+    runtime.sim_threshold = -1.0
+    runtime.mode = "eval"
+
+    runtime.model(input_ids=torch.tensor([[1, 2, 3]]))
+
+    assert runtime.register is not None
+    assert runtime.register.shape == (1, runtime.profile.k_bus)
