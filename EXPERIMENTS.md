@@ -168,6 +168,29 @@ so the reader (not the slot-0 writer) survives stage-2 filtering (v56). **v57 re
 
 Weekly used after v54-v57: `~1014 / 1800 min` (soft cap `1440`)
 
+**v58-v60 (scale to N=24 -> NEGATIVE / base-cartridge underfit):** two launches did not actually
+test N=24: v58's kernel still ran pinned `9b0099f` (N=12), and v59 aborted in pytest because the ABI
+conformance tests asserted an absolute `1e-6` delta tolerance that fp32 cuBLAS on the T4 exceeds
+(`~1.1e-4` at delta magnitude ~180); fixed by asserting fp32-*relative* tolerance (no bundle change).
+**v60 result (N=24, commit `ac219a6`):**
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline (cascade off) | `41.7%` | `100%` | `66.7%` | `0%` |
+| register thr=0.2/0.3 | `41.7%` | `100%` | `62.5–66.7%` | **`75%`** |
+| register thr=0.5 | `41.7%` | `100%` | `66.7%` | `62.5%` |
+
+- **Not a pass at N=24:** absolute guards regress vs N=12 (`Solo A 75->41.7`, `KV 91.7->66.7`), but
+  the *same-run baseline* is already `41.7 / 66.7` — the hop-1/hop-2 cartridges are **undertrained
+  for 24 facts**, not the register ABI. Writer still `cos=1.000`, but reader loss only reaches
+  `1.94` (vs `0.23` at N=12).
+- Relative to its own baseline the ABI holds guards and adds `composed 0 -> 75%` (thr 0.2/0.3), so
+  the composability invariant survives; absolute scale needs more cartridge capacity/steps.
+- Next: capacity-scaled N=24 rerun (steps `250->600`, `rank 64->128`, `k_kernel 48->64`) before
+  declaring `N>=24`.
+
+Weekly used after v58-v60: `~1048 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
