@@ -86,6 +86,7 @@ def main():
                 "Valen", "Orin", "Kael", "Dax", "Nova", "Eira",
                 "Fable", "Oren", "Yara", "Bram"]
     target_n = int(os.environ.get("ONB_N", "24"))
+    k_kernel = int(os.environ.get("ONB_K", "64"))
     n = min(target_n, len(entities), len(countries), len(codes))
     entities, countries, codes = entities[:n], countries[:n], codes[:n]
 
@@ -97,8 +98,8 @@ def main():
     stage2 = 3
     write_slot = stage2 - 1
 
-    print(f"\n=== register ABI: N={n}, stage2={stage2}, write_slot={write_slot} ===")
-    prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=64, k_bus=256, n_slots=6)
+    print(f"\n=== register ABI: N={n}, k_kernel={k_kernel}, stage2={stage2}, write_slot={write_slot} ===")
+    prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel, k_bus=256, n_slots=6)
     rt = ONBRuntime(model, tok, prof, device=device, eps=0.25)
 
     cart_a = train_cartridge(rt, "org.onb.homeland", facts_a, rank=128, steps=600, lr=3e-3, verbose=False)
@@ -179,6 +180,57 @@ def main():
             print(f"  [reader] step {step:3d} loss={loss.item():.4f}")
     (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
      rt.cascade_union, rt.register_writer_id, rt.sim_threshold) = saved
+
+    # --- gate/key diagnostic: is Solo accuracy limited by the slot MLP or by routing/gating? ---
+    cal_thr = rt.sim_threshold
+    cal_thrs = dict(rt.sim_thresholds)
+
+    def _reset_cascade():
+        rt.mode = "eval"
+        rt.cascade_slot, rt.cascade_threshold = None, None
+        rt.cascade_union, rt.cascade_require_entry = False, False
+        rt.register_writer_id, rt.compose_writer_id = None, None
+        rt._active_gates, rt._active_modes = {}, {}
+
+    def _force_thr(thr):
+        rt.sim_threshold = thr
+        rt.sim_thresholds = dict(cal_thrs) if thr == cal_thr else {}
+
+    def _solo_single(cart, cases, thr):
+        rt.unmount("org.onb.homeland")
+        rt.unmount("org.onb.vaultcode")
+        rt.mount(cart)
+        _reset_cascade()
+        _force_thr(thr)
+        return _acc(rt, cases)
+
+    print(f"\n=== gate/key diagnostic (N={n}, k_kernel={k_kernel}) ===")
+    for thr in (cal_thr, 0.0):
+        sa = _solo_single(cart_a, facts_a, thr)
+        sb = _solo_single(cart_b, facts_b, thr)
+        print(f"[solo single-cart thr={thr:.2f}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}%")
+
+    rt.unmount("org.onb.homeland")
+    rt.unmount("org.onb.vaultcode")
+    rt.mount(cart_a)
+    rt.mount(cart_b)
+    for thr in (0.0, 0.2, cal_thr):
+        _reset_cascade()
+        _force_thr(thr)
+        sa = _acc(rt, facts_a)
+        sb = _acc(rt, facts_b)
+        kv = _kv_acc(rt, hop_pairs)
+        print(f"[both thr={thr:.2f}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}% | KV={kv*100:5.1f}%")
+
+    for label, cart, cases in (("soloA", cart_a, facts_a), ("soloB", cart_b, facts_b)):
+        h = capture_h(rt, [p for p, _ in cases], 0).to(rt.device)
+        q = F.normalize(h.float(), dim=-1)
+        k = F.normalize(cart.keys[0].float(), dim=-1)
+        ms = (q @ k.T).max(dim=-1).values
+        frac = float((ms >= cal_thr).float().mean())
+        print(f"  [{label}] maxsim mean={ms.mean():.3f} min={ms.min():.3f} "
+              f"frac>=thr({cal_thr:.2f})={frac*100:.1f}%")
+    rt.sim_threshold, rt.sim_thresholds = cal_thr, dict(cal_thrs)
 
     # Intent diagnostic: homeland (writer) should open on composed prompts, close on Solo B.
     rt.mode, rt.cascade_slot, rt.cascade_union, rt.cascade_require_entry = "eval", stage2, True, False
