@@ -159,6 +159,10 @@ runtime.mode = "eval"
 
 pred, _ = runtime.predict_next_token("The homeland of Vaelor is")
 print(pred)  # -> " France"
+
+# 4. Single-call plug-and-play composition (hop-1 -> inject token -> hop-2)
+final, mid = runtime.compose("The homeland of Vaelor is")
+print(final, mid)  # -> " Blue", " France"
 ```
 
 ### 4. Run End-to-End 2-Hop & Cross-Host Demo
@@ -244,6 +248,7 @@ open-neural-bus/
 │   ├── trainer.py                   # Query-aligned trainer + `onb adapt` re-seating
 │   ├── eval.py                      # Conformance evaluation & logit-rank diagnostics
 │   ├── lora.py                      # Minimal dependency-free LoRA (head-to-head baseline)
+│   ├── register.py                  # Canonical register ABI prototype (plug-and-play composition)
 │   └── cli.py                       # `onb` CLI commands (calibrate, build-canon, train, adapt)
 ├── scripts/
 │   ├── kaggle_cross_host_demo.py    # 0.5B native certification + 0.5B -> 1.5B diagnostic
@@ -260,6 +265,7 @@ open-neural-bus/
     ├── test_relative_calibration.py # Portable z-floor calibration invariants
     ├── test_capacity_harness.py     # Capacity/interference harness invariants
     ├── test_contrastive_margin.py   # Contrastive neutral-margin math
+    ├── test_register_abi.py         # Canonical register write/read contract
     └── test_lora_smoke.py           # Minimal LoRA forward / merge equivalence
 ```
 

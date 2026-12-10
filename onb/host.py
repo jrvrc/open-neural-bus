@@ -312,6 +312,25 @@ class ONBRuntime:
         return self.tokenizer.decode([pred_id]), entropy
 
     @torch.no_grad()
+    def compose(
+        self,
+        prompt: str,
+        hop2_template: str = "The vault code for {pred1} is",
+        entropy_thresh: Optional[float] = None,
+    ) -> Tuple[str, str]:
+        """Plug-and-play composition primitive: hop-1 -> inject token -> hop-2, in one call.
+
+        This is the cartridge-agnostic single-call composition contract. Both cartridges stay
+        independently trained and are composed through the host (no co-training, no pairwise
+        adapter): the first hop predicts an intermediate token, which is written into a clean
+        hop-2 prompt, and the second hop predicts the final answer. Returns ``(final, intermediate)``.
+        """
+        pred1, _ = self.predict_next_token(prompt, entropy_thresh=entropy_thresh)
+        hop2_prompt = hop2_template.format(pred1=pred1.strip())
+        pred2, _ = self.predict_next_token(hop2_prompt, entropy_thresh=entropy_thresh)
+        return pred2, pred1
+
+    @torch.no_grad()
     def generate_ids_batch(
         self,
         prompts,
