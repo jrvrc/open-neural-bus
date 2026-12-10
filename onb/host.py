@@ -6,6 +6,7 @@ import warnings
 from typing import Dict, List, Optional, Tuple
 
 import torch
+import torch.nn.functional as F
 
 from .arch import get_hidden_layers
 from .cartridge import Cartridge
@@ -61,6 +62,8 @@ class ONBRuntime:
         contrastive_margin: Optional[float] = None,
         cascade_slot: Optional[int] = None,
         cascade_threshold: Optional[float] = None,
+        register_writer_id: Optional[str] = None,
+        cascade_require_entry: bool = False,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -97,6 +100,13 @@ class ONBRuntime:
         # cascade keys from the *post-stage-1* state).
         self._capture_slots: Optional[set] = None
         self.captured_slot_buses: Dict[int, List[torch.Tensor]] = {}
+        # Canonical register ABI (B2): the writer cartridge emits a register at an early slot; reader
+        # cartridges consume it at/after ``cascade_slot`` via their ``reg_down`` port.
+        self.register_writer_id = register_writer_id
+        self.register: Optional[torch.Tensor] = None
+        # Only let a cartridge re-route at stage-2 if it was already open at the entry slot
+        # (prompt-level "compose intent"); prevents a reader from firing on unrelated prompts.
+        self.cascade_require_entry = cascade_require_entry
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -224,6 +234,12 @@ class ONBRuntime:
             stage2 = self.cascade_slot is not None and slot_idx == self.cascade_slot
             if slot_idx == 0 or stage2:
                 key_banks, key_centers = self._key_banks_and_centers(slot_idx)
+                if stage2 and self.cascade_require_entry and self._active_gates:
+                    key_banks = {
+                        m: b for m, b in key_banks.items()
+                        if m in self._active_gates and float(self._active_gates[m].max()) > 0
+                    }
+                    key_centers = {m: c for m, c in key_centers.items() if m in key_banks}
                 stage_thr = self.cascade_threshold if (stage2 and self.cascade_threshold is not None) else None
                 gates, sims = competitive_route(
                     h_bus,
@@ -265,6 +281,25 @@ class ONBRuntime:
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
                 self.last_sims = {mid: float(s[0, -1].item()) for mid, s in sims.items()}
 
+            if (
+                self.mode == "eval"
+                and slot_idx == (self.cascade_slot - 1 if self.cascade_slot is not None else 0)
+                and self.register_writer_id in self.cartridges
+            ):
+                writer = self.cartridges[self.register_writer_id]
+                writer_gate = self._active_gates.get(self.register_writer_id)
+                writer_open = writer_gate is not None and float(writer_gate.max()) > 0
+                if writer.register_head is not None and writer_open:
+                    reg = F.normalize(writer.register_head(h_bus[:, -1, :]).float(), dim=-1)
+                    self.register = reg
+                elif self.register_writer_id in self.cartridges:
+                    self.register = None
+
+            read_register = (
+                self.register
+                if (self.cascade_slot is not None and slot_idx >= self.cascade_slot)
+                else None
+            )
             deltas = []
             gates_list = []
             for mid, cart in self.cartridges.items():
@@ -278,12 +313,15 @@ class ONBRuntime:
                     # Lazy execution: closed gates never touch slot MLP weights.
                     continue
                 if mode == "full" or not self.lazy:
-                    delta_bus = cart.slot_mlps[str(slot_idx)](h_bus)
+                    mlp = cart.slot_mlps[str(slot_idx)]
+                    delta_bus = mlp(h_bus, register=read_register) if read_register is not None else mlp(h_bus)
                     deltas.append(self.decode_bus(delta_bus, h, slot_idx).float())
                 else:
                     # Partial routing: run the MLP only on triggered query positions.
                     active = gate > 0
-                    delta_bus = cart.slot_mlps[str(slot_idx)](h_bus[active])
+                    mlp = cart.slot_mlps[str(slot_idx)]
+                    delta_bus = (mlp(h_bus[active], register=read_register)
+                                 if read_register is not None else mlp(h_bus[active]))
                     delta = torch.zeros_like(h, dtype=torch.float32)
                     delta[active] = self.decode_bus(delta_bus, h[active], slot_idx).float()
                     deltas.append(delta)
