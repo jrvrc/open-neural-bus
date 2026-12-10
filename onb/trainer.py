@@ -611,6 +611,7 @@ def register_cascade_keys(
     runtime.mode = "eval"
     runtime._capture_slots = set(slots)
     runtime.captured_slot_buses = {}
+    banks: Dict[int, torch.Tensor] = {}
     try:
         for prompt in prompts:
             for pref in prefixes:
@@ -621,7 +622,8 @@ def register_cascade_keys(
             if not captured:
                 continue
             bank = torch.cat([t.reshape(-1, t.shape[-1]) for t in captured], dim=0)
-            cartridge.keys[s] = F.normalize(bank.float(), dim=-1).to(runtime.device)
+            banks[s] = F.normalize(bank.float(), dim=-1).to(runtime.device)
+            cartridge.keys[s] = banks[s]
         cartridge.manifest["cascade_key_slots"] = slots
         cartridge.manifest["n_cascade_keys"] = int(
             sum(cartridge.keys[s].shape[0] for s in slots if s in cartridge.keys)
@@ -630,6 +632,7 @@ def register_cascade_keys(
         runtime._capture_slots = prev_capture
         runtime.captured_slot_buses = {}
         runtime.mode = saved_mode
+    return banks
 
 
 def _adaptive_threshold(
