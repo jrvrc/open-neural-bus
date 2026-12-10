@@ -335,3 +335,20 @@ def test_adapt_cascade_cartridge_runs_and_restores_state():
     assert runtime.cascade_slot is None
     after = target.slot_mlps.state_dict()
     assert torch.allclose(before["0.up.weight"], after["0.up.weight"])
+
+
+def test_compose_returns_final_and_intermediate():
+    runtime = _mounted()
+    calls = []
+
+    def fake_predict(prompt, entropy_thresh=None):
+        calls.append(prompt)
+        return (f"<{len(calls)}>", 0.0)
+
+    runtime.predict_next_token = fake_predict
+    final, intermediate = runtime.compose("PA prompt")
+
+    assert intermediate == "<1>"
+    assert calls[0] == "PA prompt"
+    assert calls[1] == "The vault code for <1> is"
+    assert final == "<2>"
