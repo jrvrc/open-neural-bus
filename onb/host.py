@@ -64,6 +64,7 @@ class ONBRuntime:
         cascade_threshold: Optional[float] = None,
         register_writer_id: Optional[str] = None,
         cascade_require_entry: bool = False,
+        cascade_union: bool = False,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -107,6 +108,9 @@ class ONBRuntime:
         # Only let a cartridge re-route at stage-2 if it was already open at the entry slot
         # (prompt-level "compose intent"); prevents a reader from firing on unrelated prompts.
         self.cascade_require_entry = cascade_require_entry
+        # Union stage-2 gates with the entry gates so stage-1 cartridges keep writing (preserves
+        # Solo A); without union, the reroute replaces the active set.
+        self.cascade_union = cascade_union
 
         self.cartridges: Dict[str, Cartridge] = {}
         self.mode: str = "off"          # "off" | "train" | "eval"
@@ -276,6 +280,11 @@ class ONBRuntime:
                         gates[mid] = g * (1.0 - m) + forced * m
                 if self.route_mode == "final_query":
                     gates = _final_query_gates(gates)
+                if stage2 and self.cascade_union and self._active_gates:
+                    merged = dict(self._active_gates)
+                    for mid, g in gates.items():
+                        merged[mid] = torch.maximum(merged[mid], g) if mid in merged else g
+                    gates = merged
                 self._active_gates = gates
                 self._active_modes = _classify_gate_activity(gates)
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
