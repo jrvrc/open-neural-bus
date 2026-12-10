@@ -57,7 +57,8 @@ class Cartridge:
     def enable_register_writer(self) -> "Cartridge":
         """Create a register write head (B2 ABI writer side)."""
         if self.register_head is None:
-            self.register_head = nn.Linear(self.k_bus, self.k_bus, bias=False)
+            device = next(self.slot_mlps.parameters()).device
+            self.register_head = nn.Linear(self.k_bus, self.k_bus, bias=False).to(device)
         self.manifest["register_writer"] = True
         return self
 
