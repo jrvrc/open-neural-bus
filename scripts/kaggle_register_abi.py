@@ -1,0 +1,173 @@
+"""Canonical register ABI (B2): independently trained writer/reader, composed in one pass.
+
+Writer (hop-1) head maps its late-slot bus state to a canonical register that matches the *spec*
+encoding of the intermediate answer token. Reader (hop-2) gets a zero-init ``reg_down`` port trained on
+the composed prompt using the spec register (gold intermediate), never the writer's weights. If both
+target the same fixed spec, cartridges stay independent (plug-and-play) yet compose in one forward pass.
+
+Host A (Qwen2.5-0.5B), N=12. Composed query: "The homeland of {e} has vault code" -> code.
+"""
+
+import importlib.util
+import os
+
+import torch
+import torch.nn.functional as F
+
+from onb import ONBRuntime, calibrate_host, train_cartridge
+from onb.eval import composed_two_hop_accuracy
+from onb.trainer import auto_calibrate_threshold, register_cascade_keys
+
+_PP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kaggle_paraphrase_transfer.py")
+_spec = importlib.util.spec_from_file_location("pp_transfer", _PP_PATH)
+pp = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pp)
+
+COUNTRIES = ["France", "Japan", "Brazil", "Egypt", "Canada", "Italy",
+             "India", "Spain", "Norway", "Greece", "Mexico", "Poland"]
+CODES = [" Red", " Blue", " Green", " Black", " White", " Gold",
+         " Silver", " Pink", " Brown", " Gray", " Yellow", " Orange"]
+
+
+def _acc(rt, cases):
+    ok = 0
+    for prompt, target in cases:
+        pred, _ = rt.predict_next_token(prompt)
+        ok += int(pred.strip() == target.strip())
+    return ok / max(1, len(cases))
+
+
+def _kv_acc(rt, hop_pairs):
+    ok = 0
+    for p_a, _, ans_b in hop_pairs:
+        pred1, _ = rt.predict_next_token(p_a)
+        pred2, _ = rt.predict_next_token(f"The vault code for {pred1.strip()} is")
+        ok += int(pred2.strip() == ans_b.strip())
+    return ok / max(1, len(hop_pairs))
+
+
+def spec_register(rt, token_text, slot):
+    """Fixed ABI target: normalized canonical encoding of an intermediate answer token."""
+    tid = rt.tokenizer.encode(token_text, add_special_tokens=False)[0]
+    emb = rt.model.get_input_embeddings()(torch.tensor([tid], device=rt.device))
+    with torch.no_grad():
+        return F.normalize(rt.encode_bus(emb.float(), slot_idx=slot), dim=-1)
+
+
+def capture_h(rt, prompts, slot):
+    saved_mode, saved_slot, saved_writer = rt.mode, rt.cascade_slot, rt.register_writer_id
+    rt.mode, rt.cascade_slot, rt.register_writer_id = "eval", None, None
+    rt._capture_slots, rt.captured_slot_buses = {slot}, {}
+    try:
+        for p in prompts:
+            rt.model(input_ids=rt.tokenizer(p, return_tensors="pt").input_ids.to(rt.device))
+        return torch.cat(rt.captured_slot_buses[slot], dim=0)
+    finally:
+        rt._capture_slots = None
+        rt.mode, rt.cascade_slot, rt.register_writer_id = saved_mode, saved_slot, saved_writer
+
+
+def main():
+    device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    tok, model = pp.load_frozen(pp.find_qwen("0.5b", "Qwen/Qwen2.5-0.5B"), device)
+
+    countries = [c for c in COUNTRIES if len(tok.encode(" " + c, add_special_tokens=False)) == 1]
+    codes = [c for c in CODES if len(tok.encode(c, add_special_tokens=False)) == 1]
+    entities = ["Vaelor", "Kaelen", "Zorath", "Lyris", "Draven", "Nyssa",
+                "Torin", "Selene", "Galen", "Mirek", "Astrid", "Corvus"]
+    n = min(len(entities), len(countries), len(codes))
+    entities, countries, codes = entities[:n], countries[:n], codes[:n]
+
+    facts_a = [(f"The homeland of {e} is", countries[i]) for i, e in enumerate(entities)]
+    facts_b = [(f"The vault code for {c} is", codes[i]) for i, c in enumerate(countries)]
+    hop_pairs = [(facts_a[i][0], countries[i], codes[i]) for i in range(n)]
+    composed = [(f"The homeland of {e} has vault code", codes[i]) for i, e in enumerate(entities)]
+
+    stage2 = 3
+    write_slot = stage2 - 1
+
+    print(f"\n=== register ABI: N={n}, stage2={stage2}, write_slot={write_slot} ===")
+    prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=48, k_bus=256, n_slots=6)
+    rt = ONBRuntime(model, tok, prof, device=device, eps=0.25)
+
+    cart_a = train_cartridge(rt, "org.onb.homeland", facts_a, rank=64, steps=250, lr=3e-3, verbose=False)
+    rt.unmount("org.onb.homeland")
+    cart_b = train_cartridge(rt, "org.onb.vaultcode", facts_b, rank=64, steps=250, lr=3e-3, verbose=False)
+    rt.mount(cart_a)
+    auto_calibrate_threshold(rt)
+
+    # Reader must exist at stage-2: register post-hop-1 keys (homeland mounted, vaultcode absent).
+    rt.unmount("org.onb.vaultcode")
+    register_cascade_keys(rt, cart_b, [p for p, _ in facts_a], [stage2])
+    rt.mount(cart_b)
+
+    cart_a.enable_register_writer()
+    cart_b.enable_register_reader()
+
+    # Writer: learn W so W(h) matches the canonical spec of the intermediate answer.
+    rt.unmount("org.onb.vaultcode")
+    rt.sim_threshold = 0.2
+    X = capture_h(rt, [p for p, _ in facts_a], write_slot).to(rt.device)  # (n, k)
+    specs = torch.cat([spec_register(rt, countries[i], write_slot) for i in range(n)], dim=0)
+    for p in cart_a.parameters():
+        p.requires_grad_(False)
+    cart_a.register_head.weight.requires_grad_(True)
+    opt = torch.optim.AdamW([cart_a.register_head.weight], lr=1e-2)
+    for step in range(1, 201):
+        reg = F.normalize(cart_a.register_head(X), dim=-1)
+        loss = 1.0 - (reg * specs).sum(dim=-1).mean()
+        opt.zero_grad(); loss.backward(); opt.step()
+        if step % 50 == 0 or step == 200:
+            cos = (reg.detach() * specs).sum(dim=-1).mean().item()
+            print(f"  [writer] step {step:3d} loss={loss.item():.4f} cos={cos:.3f}")
+    rt.mount(cart_b)
+
+    # Reader: train zero-init reg_down on the composed prompt using the fixed spec register.
+    for p in cart_b.parameters():
+        p.requires_grad_(False)
+    reader_params = []
+    for s in range(stage2, len(rt.profile.slots)):
+        module = cart_b.slot_mlps[str(s)]
+        module.reg_down.weight.requires_grad_(True)
+        reader_params.append(module.reg_down.weight)
+    opt = torch.optim.AdamW(reader_params, lr=5e-3)
+    saved = (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry, rt.register_writer_id)
+    rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", stage2, 0.0
+    rt.cascade_require_entry, rt.register_writer_id = False, None
+    for step in range(1, 121):
+        i = step % n
+        rt.register = spec_register(rt, countries[i], write_slot)
+        enc = rt.tokenizer(composed[i][0], return_tensors="pt").to(rt.device)
+        logits = rt.model(**enc).logits[0, -1, :]
+        tid = rt.tokenizer.encode(codes[i], add_special_tokens=False)[0]
+        loss = F.cross_entropy(logits, torch.tensor(tid, device=rt.device))
+        opt.zero_grad(); loss.backward(); opt.step()
+        if step % 40 == 0 or step == 120:
+            print(f"  [reader] step {step:3d} loss={loss.item():.4f}")
+    rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry, rt.register_writer_id = saved
+
+    # Evaluate: writer -> register -> reader, in one forward pass.
+    def report(label, thr, require_entry):
+        rt.cascade_slot, rt.cascade_threshold = stage2, thr
+        rt.cascade_require_entry = require_entry
+        rt.register_writer_id = "org.onb.homeland"
+        rt.mode = "eval"
+        sa = _acc(rt, facts_a); sb = _acc(rt, facts_b); kv = _kv_acc(rt, hop_pairs)
+        comp = composed_two_hop_accuracy(rt.predict_next_token, composed)
+        print(f"[{label}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}% | KV={kv*100:5.1f}% | "
+              f"composed 1-Pass={comp*100:5.1f}%")
+
+    print("\n=== evaluation (writer head + reader port, one pass) ===")
+    rt.cascade_slot, rt.cascade_threshold = None, None
+    rt.register_writer_id = None
+    sa = _acc(rt, facts_a); sb = _acc(rt, facts_b); kv = _kv_acc(rt, hop_pairs)
+    comp = composed_two_hop_accuracy(rt.predict_next_token, composed)
+    print(f"[baseline] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}% | KV={kv*100:5.1f}% | "
+          f"composed 1-Pass={comp*100:5.1f}%")
+    for thr in (0.2, 0.3, 0.5):
+        report(f"register thr={thr:.2f} entry-gate", thr, True)
+    print("\n=== register ABI complete ===")
+
+
+if __name__ == "__main__":
+    main()
