@@ -101,3 +101,80 @@ def test_register_only_port_ignores_hidden_state():
     out2 = mlp(h2, register=reg)
     assert out1.shape == (1, 3, 8)
     assert torch.allclose(out1, out2, atol=1e-6)
+
+
+import importlib.util
+import os
+
+import pytest
+
+from onb.register_abi import (
+    REGISTER_ABI_VERSION,
+    is_supported_register_abi,
+    load_register_abi,
+    verify_register_abi,
+)
+
+_SPEC_DIR = os.path.join(os.path.dirname(__file__), "..", "specs", "register-abi-v1")
+
+
+def _reference():
+    path = os.path.join(_SPEC_DIR, "reference_register_abi.py")
+    spec = importlib.util.spec_from_file_location("onb_register_abi_ref", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_golden_vectors_match_reference():
+    bundle = load_register_abi(_SPEC_DIR)
+    ref = _reference()
+    checks = ref.conformance_check(bundle.vectors)
+    assert checks["register_max_abs_err"] < 1e-6
+    assert checks["delta_additive_max_abs_err"] < 1e-6
+    assert checks["delta_register_only_max_abs_err"] < 1e-6
+    report = verify_register_abi(bundle)
+    assert report["register_dim_ok"] == 1.0
+    assert report["register_unit_norm_max_err"] < 1e-5
+
+
+def test_slot_mlp_matches_abi_reference():
+    bundle = load_register_abi(_SPEC_DIR)
+    v = bundle.vectors
+    k_bus, rank = v["R"].shape[-1], v["w_down"].shape[0]
+
+    mlp = CartridgeSlotMLP(k_bus=k_bus, rank=rank).enable_register_port()
+    with torch.no_grad():
+        mlp.down.weight.copy_(v["w_down"])
+        mlp.up.weight.copy_(v["w_up"])
+        mlp.reg_down.weight.copy_(v["w_reg_down"])
+    out = mlp(v["h_bus"], register=v["R"])
+    assert torch.allclose(out, v["delta_add"], atol=1e-5)
+
+    mlp_only = CartridgeSlotMLP(k_bus=k_bus, rank=rank).enable_register_port(register_only=True)
+    with torch.no_grad():
+        mlp_only.down.weight.copy_(v["w_down"])
+        mlp_only.up.weight.copy_(v["w_up"])
+        mlp_only.reg_down.weight.copy_(v["w_reg_down"])
+    out_only = mlp_only(v["h_bus"], register=v["R"])
+    assert torch.allclose(out_only, v["delta_only"], atol=1e-5)
+
+
+def test_manifest_carries_register_abi(tmp_path):
+    cart = Cartridge.create("org.test.abi", k_bus=8, rank=4, n_slots=2)
+    cart.enable_register_reader()
+    cart.enable_register_writer()
+    assert cart.manifest["register_abi"] == REGISTER_ABI_VERSION
+    save_nmod(cart, str(tmp_path))
+    loaded = load_nmod(str(tmp_path), device="cpu")
+    assert loaded.manifest["register_abi"] == REGISTER_ABI_VERSION
+    assert is_supported_register_abi(loaded.manifest["register_abi"])
+
+
+def test_unknown_register_abi_warns_on_load(tmp_path):
+    cart = Cartridge.create("org.test.abiunk", k_bus=8, rank=4, n_slots=2)
+    cart.manifest["register_abi"] = "99"
+    save_nmod(cart, str(tmp_path))
+    assert not is_supported_register_abi("99")
+    with pytest.warns(UserWarning, match="register_abi"):
+        load_nmod(str(tmp_path), device="cpu")

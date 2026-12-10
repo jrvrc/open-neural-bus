@@ -161,8 +161,10 @@ so the reader (not the slot-0 writer) survives stage-2 filtering (v56). **v57 re
   `soloA: 1/0` — i.e. the writer fires only on compose intent and is disabled from stage-2.
 - **This is the B2 milestone working**: independent cartridges compose in one forward pass via the
   canonical register. Regression test: `test_compose_intent_forces_writer_then_disables_at_stage2`.
+- ABI frozen as `ONB-Register-ABI-v1` (spec + golden vectors bundled, published separately) and
+  loaded/verified via `onb.register_abi.load_register_abi`; `manifest.register_abi="1"`.
 - Remaining: scale `N` (>12) to confirm underfit isn't masking (`Solo A 75%` at `N=12`), and the
-  free-text/multi-token intermediate pooling rule for the `v0.4` bridge.
+  free-text/multi-token intermediate pooling rule as `register_abi="2"` (`v0.4` bridge).
 
 Weekly used after v54-v57: `~1014 / 1800 min` (soft cap `1440`)
 

@@ -2,7 +2,7 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: B2 register ABI WORKS (v57): single-pass composed 1-Pass 0->100%, guards unchanged. Next: scale N.
+State: B2 WORKS (v57) + ABI frozen as ONB-Register-ABI-v1 (spec/golden vectors/loader). Next: scale N, v2 span pooling.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
