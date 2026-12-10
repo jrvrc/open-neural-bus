@@ -105,6 +105,13 @@ class ONBRuntime:
         # cartridges consume it at/after ``cascade_slot`` via their ``reg_down`` port.
         self.register_writer_id = register_writer_id
         self.register: Optional[torch.Tensor] = None
+        # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
+        # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
+        self.compose_intent_keys: Optional[torch.Tensor] = None
+        self.compose_intent_threshold: float = 0.6
+        self.compose_writer_id: Optional[str] = None
+        self.compose_stage: Optional[int] = None
+        self.compose_intent: bool = False
         # Only let a cartridge re-route at stage-2 if it was already open at the entry slot
         # (prompt-level "compose intent"); prevents a reader from firing on unrelated prompts.
         self.cascade_require_entry = cascade_require_entry
@@ -218,6 +225,12 @@ class ONBRuntime:
         h_bus = self.encode_bus(h, slot_idx)
         if self._capture_slots and slot_idx in self._capture_slots and self.mode == "eval":
             self.captured_slot_buses.setdefault(slot_idx, []).append(h_bus[:, -1, :].detach())
+        if slot_idx == 0:
+            self.compose_intent = False
+            if self.compose_intent_keys is not None and self.compose_intent_keys.numel() > 0:
+                qn = F.normalize(h_bus[:, -1, :].float(), dim=-1)
+                kn = F.normalize(self.compose_intent_keys.float(), dim=-1)
+                self.compose_intent = bool(float((qn @ kn.T).max().detach()) >= self.compose_intent_threshold)
 
         if self.mode == "train":
             if self.train_module_id not in self.cartridges:
@@ -285,6 +298,13 @@ class ONBRuntime:
                     for mid, g in gates.items():
                         merged[mid] = torch.maximum(merged[mid], g) if mid in merged else g
                     gates = merged
+                if self.compose_intent and self.compose_writer_id in gates:
+                    g = gates[self.compose_writer_id]
+                    if self.compose_stage is not None and slot_idx >= self.compose_stage:
+                        # Writer supplied hop-1 already; let the reader produce the final token.
+                        gates[self.compose_writer_id] = torch.zeros_like(g)
+                    else:
+                        gates[self.compose_writer_id] = torch.ones_like(g)
                 self._active_gates = gates
                 self._active_modes = _classify_gate_activity(gates)
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}

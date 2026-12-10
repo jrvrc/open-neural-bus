@@ -2,11 +2,17 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: B2 register ABI — v53 root cause: composed phrasing never opens writer gate, so R never written. Needs compose-intent key + forced writer.
+State: B2 register ABI WORKS (v57): single-pass composed 1-Pass 0->100%, guards unchanged. Next: scale N.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v54-v57 DONE — B2 SUCCESS. Compose-intent key forces writer from pos0; writer disabled at stage2;
+  stage2 reader keys from real composed state; writer trained on inference-time state; eval
+  require_entry=False. v57: SoloA 75/B 100/KV 83.3 unchanged, composed 1-Pass 0%->100%.
+  Writer cos=1.0, reader loss 3.47->0.39. Regression test added (115 tests).
+  Budget ~1013.6/1800. Next: scale N>12, then free-text pooling rule.
 
 v53 DONE — restored calibrated thr (0.61) + expects_register + writer-in-loop reader.
   Gates: composed homeland=0.00/vault=0.00; soloB 0/1; soloA 1/1. So composed never writes R => 0%.

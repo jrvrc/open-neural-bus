@@ -141,6 +141,31 @@ gate probe at `thr=0.61`:
 
 Weekly used after v50-v53 (wall incl. queue): `~896 / 1800 min` (soft cap `1440`)
 
+**v54-v57 (compose-intent routing -> SUCCESS):** added an explicit single-pass intent route
+(`compose_intent_keys` at slot 0 -> force the writer active from pos 0) and disabled the writer at
+`stage2` so the reader emits the final token, with stage-2 reader keys registered from the real
+composed state and the writer trained on that same inference-time state. Two bugs found on the way:
+intent capture needs a mounted cart (v54 `KeyError: 0`), and eval must use `cascade_require_entry=False`
+so the reader (not the slot-0 writer) survives stage-2 filtering (v56). **v57 result (N=12, commit
+`9b0099f`):**
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline (cascade off) | `75%` | `100%` | `83.3%` | `0%` |
+| register thr=0.2/0.3/0.5 | `75%` | `100%` | `83.3%` | **`100%`** |
+
+- **First guard-clean single-pass 2-hop composition:** `composed 1-Pass 0% -> 100%` while
+  `Solo A 75 / Solo B 100 / KV 83.3` are unchanged vs the same-run baseline. Writer `cos=1.000`;
+  reader loss `3.47 -> 0.39`.
+- Gate probe confirms intent routing: `composed: homeland=1.00 vault=1.00`; `soloB: 0/1`;
+  `soloA: 1/0` — i.e. the writer fires only on compose intent and is disabled from stage-2.
+- **This is the B2 milestone working**: independent cartridges compose in one forward pass via the
+  canonical register. Regression test: `test_compose_intent_forces_writer_then_disables_at_stage2`.
+- Remaining: scale `N` (>12) to confirm underfit isn't masking (`Solo A 75%` at `N=12`), and the
+  free-text/multi-token intermediate pooling rule for the `v0.4` bridge.
+
+Weekly used after v54-v57: `~1014 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase

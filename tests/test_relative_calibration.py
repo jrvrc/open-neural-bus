@@ -368,3 +368,26 @@ def test_runtime_writer_emits_register_when_gate_open():
 
     assert runtime.register is not None
     assert runtime.register.shape == (1, runtime.profile.k_bus)
+
+
+def test_compose_intent_forces_writer_then_disables_at_stage2():
+    runtime = _mounted(n_slots=4, mids=())
+    writer = Cartridge.create("org.test.w", k_bus=4, rank=2, n_slots=4)
+    writer.keys[0] = F.normalize(torch.randn(3, 4), dim=-1)
+    writer.enable_register_writer()
+    runtime.mount(writer)
+    runtime.mode = "eval"
+    runtime.cascade_slot = 2
+    runtime.cascade_threshold = None
+    runtime.register_writer_id = "org.test.w"
+    runtime.compose_intent_keys = torch.randn(2, runtime.profile.k_bus)
+    runtime.compose_intent_threshold = -1.0  # force intent true
+    runtime.compose_writer_id = "org.test.w"
+    runtime.compose_stage = 2
+    runtime.sim_threshold = 0.99  # writer's own gate would be closed
+
+    runtime.model(input_ids=torch.tensor([[1, 2, 3]]))
+
+    assert runtime.register is not None
+    wgate = runtime._active_gates.get("org.test.w")
+    assert wgate is None or float(wgate.max()) == 0.0
