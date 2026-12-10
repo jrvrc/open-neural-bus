@@ -589,6 +589,70 @@ def register_cartridge_keys(
     runtime.mode = saved_mode
 
 
+def adapt_cascade_cartridge(
+    runtime: ONBRuntime,
+    target_id: str,
+    dataset: List[Tuple[str, str]],
+    stage2_slot: int,
+    steps: int = 80,
+    lr: float = 5e-3,
+    batch_size: int = 4,
+    verbose: bool = True,
+    seed: int = 0,
+    train_slots: Optional[Sequence[int]] = None,
+) -> Cartridge:
+    """Trains the hop-2 cartridge's slot ``up.weight`` on the *post-hop-1* state.
+
+    Stage-1 cartridges stay mounted and write their hop-1 answer (frozen); at ``stage2_slot`` the
+    target cartridge re-routes (its cascade keys) and writes its trained delta. Gradients flow only
+    into the target's ``up.weight``. This is the "trained cascade adapter": keys alone can fire the
+    gate, but the MLP must learn to map the post-hop-1 bus to the hop-2 target.
+    """
+    if target_id not in runtime.cartridges:
+        raise ValueError(f"{target_id} is not mounted.")
+    target = runtime.cartridges[target_id]
+    for mid, cart in runtime.cartridges.items():
+        if mid != target_id:
+            for p in cart.slot_mlps.parameters():
+                p.requires_grad_(False)
+    params = freeze_for_adaptation(target)
+    if train_slots is not None:
+        keep = {int(s) for s in train_slots}
+        for key, module in target.slot_mlps.items():
+            module.up.weight.requires_grad_(int(key) in keep)
+        params = [target.slot_mlps[str(s)].up.weight for s in sorted(keep)]
+    opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
+
+    saved_mode = runtime.mode
+    saved_slot = runtime.cascade_slot
+    saved_thr = runtime.cascade_threshold
+    runtime.mode = "eval"
+    runtime.cascade_slot = int(stage2_slot)
+    runtime.cascade_threshold = 0.0
+    rng = random.Random(seed)
+    try:
+        for step in range(1, steps + 1):
+            chosen = rng.sample(dataset, min(batch_size, len(dataset)))
+            opt.zero_grad()
+            total = 0.0
+            for prompt, target_text in chosen:
+                enc = runtime.tokenizer(prompt, return_tensors="pt").to(runtime.device)
+                logits = runtime.model(**enc).logits[0, -1, :]
+                tid = runtime.tokenizer.encode(target_text, add_special_tokens=False)[0]
+                total = total + F.cross_entropy(logits, torch.tensor(tid, device=runtime.device))
+            loss = total / len(chosen)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(params, 1.0)
+            opt.step()
+            if verbose and (step % 20 == 0 or step == steps):
+                print(f"[cascade-adapt {target_id}] step {step:3d}/{steps} loss={loss.item():.4f}")
+    finally:
+        runtime.mode = saved_mode
+        runtime.cascade_slot = saved_slot
+        runtime.cascade_threshold = saved_thr
+    return target
+
+
 @torch.no_grad()
 def register_cascade_keys(
     runtime: ONBRuntime,
