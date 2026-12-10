@@ -101,13 +101,12 @@ def main():
 
     # 1) Compose-intent keys from the composed prompts (raw slot-0 host state, no carts).
     rt.unmount("org.onb.vaultcode")
-    rt.unmount("org.onb.homeland")
+    rt.mount(cart_a)
     intent_keys = capture_h(rt, [p for p, _ in composed], 0).to(rt.device)
     rt.compose_intent_keys = intent_keys
     rt.compose_intent_threshold = 0.6
     rt.compose_writer_id = "org.onb.homeland"
     rt.compose_stage = stage2
-    rt.mount(cart_a)
 
     # 2) Writer: train W on the SAME state it sees at inference (composed prompt, homeland forced).
     rt.unmount("org.onb.vaultcode")
