@@ -102,7 +102,7 @@ def main():
     rt.mount(cart_b)
 
     cart_a.enable_register_writer()
-    cart_b.enable_register_reader()
+    cart_b.enable_register_reader(register_only=True)
 
     # Writer: learn W so W(h) matches the canonical spec of the intermediate answer.
     rt.unmount("org.onb.vaultcode")
