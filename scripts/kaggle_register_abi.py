@@ -201,7 +201,7 @@ def main():
     print(f"[baseline] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}% | KV={kv*100:5.1f}% | "
           f"composed 1-Pass={comp*100:5.1f}%")
     for thr in (0.2, 0.3, 0.5):
-        report(f"register thr={thr:.2f} entry-gate", thr, True)
+        report(f"register thr={thr:.2f} entry-gate", thr, False)
     print("\n=== register ABI complete ===")
 
 
