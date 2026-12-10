@@ -135,7 +135,7 @@ def main():
              rt.cascade_union, rt.register_writer_id)
     rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", stage2, 0.0
     rt.cascade_require_entry, rt.cascade_union, rt.register_writer_id = False, False, None
-    for step in range(1, 61):
+    for step in range(1, 301):
         opt.zero_grad()
         total = 0.0
         for i in range(n):
@@ -146,7 +146,7 @@ def main():
             total = total + F.cross_entropy(logits, torch.tensor(tid, device=rt.device))
         loss = total / n
         loss.backward(); torch.nn.utils.clip_grad_norm_(reader_params, 1.0); opt.step()
-        if step % 10 == 0 or step == 60:
+        if step % 40 == 0 or step == 300:
             print(f"  [reader] step {step:3d} loss={loss.item():.4f}")
     (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
      rt.cascade_union, rt.register_writer_id) = saved
