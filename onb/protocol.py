@@ -16,12 +16,28 @@ class CartridgeSlotMLP(nn.Module):
         super().__init__()
         self.down = nn.Linear(k_bus, rank, bias=False)
         self.up = nn.Linear(rank, k_bus, bias=False)
+        # Optional canonical-register read port (B2 ABI). Lazily enabled so default carts are
+        # unchanged (and carry no extra parameters).
+        self.reg_down = None
         # Unit-norm h_bus requires O(0.45) weight std so SiLU starts in its active region
         nn.init.normal_(self.down.weight, std=0.45)
         nn.init.zeros_(self.up.weight)
 
-    def forward(self, h_bus: torch.Tensor) -> torch.Tensor:
-        return self.up(F.silu(self.down(h_bus)))
+    def enable_register_port(self) -> "CartridgeSlotMLP":
+        if self.reg_down is None:
+            self.reg_down = nn.Linear(self.down.in_features, self.down.out_features, bias=False)
+            nn.init.zeros_(self.reg_down.weight)
+            self.reg_down.to(self.down.weight.device)
+        return self
+
+    def forward(self, h_bus: torch.Tensor, register: Optional[torch.Tensor] = None) -> torch.Tensor:
+        d = self.down(h_bus)
+        if register is not None and self.reg_down is not None:
+            r = self.reg_down(register)
+            if r.dim() == d.dim() - 1:
+                r = r.unsqueeze(-2)
+            d = d + r
+        return self.up(F.silu(d))
 
 
 def spherical_cap(
