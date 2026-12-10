@@ -184,6 +184,22 @@ def evaluate_single_pass_two_hop(
     return {"solo_a": acc_a, "solo_b": acc_b, "kv": kv, "one_pass": one_pass}
 
 
+def composed_two_hop_accuracy(predict, cases: List[Tuple[str, str]]) -> float:
+    """Single-pass composition on a *distinct* composed query (not the hop-1 prompt).
+
+    ``cases`` are ``(composed_prompt, hop2_target)`` pairs, e.g.
+    ``("The homeland of Vaelor has vault code", " Blue")``. Because the prompt differs from the
+    ``Solo A`` prompt, this does not contradict hop-1 recall.
+    """
+    if not cases:
+        return 0.0
+    ok = 0
+    for prompt, target in cases:
+        pred, _ = predict(prompt)
+        ok += int(pred.strip() == target.strip())
+    return ok / len(cases)
+
+
 def _two_hop_breakdown(predict, hop_pairs: List[Tuple[str, str, str]], hop2_template: str, entropy_thresh=None):
     """Per-hop breakdown: Hop-1 answer recall, final 2-hop recall, and P(final | Hop-1)."""
     rows = []
