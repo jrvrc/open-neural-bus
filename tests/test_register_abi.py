@@ -88,3 +88,16 @@ def test_nmod_roundtrip_register_reader_and_writer(tmp_path):
         assert module.reg_down is not None
         assert torch.allclose(module.reg_down.weight, cart.slot_mlps[key].reg_down.weight, atol=1e-6)
     assert torch.allclose(loaded.register_head.weight, cart.register_head.weight, atol=1e-6)
+
+
+def test_register_only_port_ignores_hidden_state():
+    mlp = CartridgeSlotMLP(k_bus=8, rank=4).enable_register_port(register_only=True)
+    with torch.no_grad():
+        mlp.reg_down.weight.normal_()
+    reg = torch.randn(1, 8)
+    h1 = torch.randn(1, 3, 8)
+    h2 = torch.randn(1, 3, 8)
+    out1 = mlp(h1, register=reg)
+    out2 = mlp(h2, register=reg)
+    assert out1.shape == (1, 3, 8)
+    assert torch.allclose(out1, out2, atol=1e-6)

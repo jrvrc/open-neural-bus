@@ -2,11 +2,16 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: B2 register ABI: v50 union => composed 33.3% w/ guards preserved; v51 longer reader overfit/mismatch (16.7%).
+State: B2 register ABI — best guard-clean v50 (composed 33.3%); v51/v52 regress. Not yet competitive with B1 compose().
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v52 DONE — register-only read port: composed 16.7% and SoloB/KV 16.7% (gating bug: entry thr left 0.2,
+  writer/reader fire on non-compose prompts). Best guard-clean remains v50 (33.3%, SoloA/B/KV preserved).
+  Lesson: register ABI needs a proper compose-intent signal + calibrated thresholds; not yet competitive
+  with B1 ONBRuntime.compose() (robust, host-mediated). Budget ~879/1800. 114 tests.
 
 v50/v51 DONE — register ABI with union gating.
   v50: cascade_union (stage-2 OR entry gates) + full-batch reader => SoloA 75/B 100/KV 91.7
