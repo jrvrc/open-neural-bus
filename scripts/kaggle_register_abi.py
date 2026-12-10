@@ -5,7 +5,8 @@ encoding of the intermediate answer token. Reader (hop-2) gets a zero-init ``reg
 the composed prompt using the spec register (gold intermediate), never the writer's weights. If both
 target the same fixed spec, cartridges stay independent (plug-and-play) yet compose in one forward pass.
 
-Host A (Qwen2.5-0.5B), N=12. Composed query: "The homeland of {e} has vault code" -> code.
+Host A (Qwen2.5-0.5B), N=24 (capacity-scaled: rank 128, steps 600, k_kernel 64) sized via ONB_N.
+Composed query: "The homeland of {e} has vault code" -> code.
 """
 
 import importlib.util
@@ -97,12 +98,12 @@ def main():
     write_slot = stage2 - 1
 
     print(f"\n=== register ABI: N={n}, stage2={stage2}, write_slot={write_slot} ===")
-    prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=48, k_bus=256, n_slots=6)
+    prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=64, k_bus=256, n_slots=6)
     rt = ONBRuntime(model, tok, prof, device=device, eps=0.25)
 
-    cart_a = train_cartridge(rt, "org.onb.homeland", facts_a, rank=64, steps=250, lr=3e-3, verbose=False)
+    cart_a = train_cartridge(rt, "org.onb.homeland", facts_a, rank=128, steps=600, lr=3e-3, verbose=False)
     rt.unmount("org.onb.homeland")
-    cart_b = train_cartridge(rt, "org.onb.vaultcode", facts_b, rank=64, steps=250, lr=3e-3, verbose=False)
+    cart_b = train_cartridge(rt, "org.onb.vaultcode", facts_b, rank=128, steps=600, lr=3e-3, verbose=False)
     rt.mount(cart_a)
     auto_calibrate_threshold(rt)
 
