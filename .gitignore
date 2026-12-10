@@ -4,3 +4,4 @@ kaggle_out/
 __pycache__/
 *.pyc
 .venv/
+dist/

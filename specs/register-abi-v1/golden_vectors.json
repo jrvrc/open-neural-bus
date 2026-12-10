@@ -1,0 +1,54 @@
+{
+  "abi": "ONB-Register-ABI-v1",
+  "register_abi": "1",
+  "seed": 20261210,
+  "k_bus": 256,
+  "rank": 64,
+  "n": 4,
+  "dtype": "float32",
+  "tensors": {
+    "h_bus": [
+      4,
+      256
+    ],
+    "w_write": [
+      256,
+      256
+    ],
+    "w_down": [
+      64,
+      256
+    ],
+    "w_reg_down": [
+      64,
+      256
+    ],
+    "w_up": [
+      256,
+      64
+    ],
+    "R": [
+      4,
+      256
+    ],
+    "delta_add": [
+      4,
+      256
+    ],
+    "delta_only": [
+      4,
+      256
+    ]
+  },
+  "descriptions": {
+    "h_bus": "canonical S_bus hidden vectors at the slot",
+    "w_write": "writer head weight",
+    "w_down": "reader down-projection weight",
+    "w_reg_down": "reader register-projection weight",
+    "w_up": "reader up-projection weight",
+    "R": "expected normalize(W_write @ h_bus^T)",
+    "delta_add": "expected additive reader delta",
+    "delta_only": "expected register-only reader delta"
+  },
+  "golden_vectors_sha256": "a81c6acb06b10fea53505a121c3b1fcaac8d04ce78371bcaf0419665a7f95004"
+}
