@@ -321,16 +321,17 @@ class ONBRuntime:
                 if mode == "skip" and self.lazy:
                     # Lazy execution: closed gates never touch slot MLP weights.
                     continue
+                cart_reg = read_register if getattr(cart, "expects_register", False) else None
                 if mode == "full" or not self.lazy:
                     mlp = cart.slot_mlps[str(slot_idx)]
-                    delta_bus = mlp(h_bus, register=read_register) if read_register is not None else mlp(h_bus)
+                    delta_bus = mlp(h_bus, register=cart_reg) if cart_reg is not None else mlp(h_bus)
                     deltas.append(self.decode_bus(delta_bus, h, slot_idx).float())
                 else:
                     # Partial routing: run the MLP only on triggered query positions.
                     active = gate > 0
                     mlp = cart.slot_mlps[str(slot_idx)]
-                    delta_bus = (mlp(h_bus[active], register=read_register)
-                                 if read_register is not None else mlp(h_bus[active]))
+                    delta_bus = (mlp(h_bus[active], register=cart_reg)
+                                 if cart_reg is not None else mlp(h_bus[active]))
                     delta = torch.zeros_like(h, dtype=torch.float32)
                     delta[active] = self.decode_bus(delta_bus, h[active], slot_idx).float()
                     deltas.append(delta)
