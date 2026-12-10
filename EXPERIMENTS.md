@@ -25,8 +25,19 @@ use a **distinct composed query** (e.g. `"The homeland of {e} has vault code"`) 
 stage/mode signal — not `p_a` alone — so it is not contradictory with Solo A; then the cascade + a
 trained adapter can be measured meaningfully.
 
+**Composed-query follow-up (v45, commit `12e00ee`):** new metric uses the distinct prompt
+`"The homeland of {e} has vault code"` -> hop-2 code (no longer conflicts with Solo A; `105` tests).
+- Baseline composed 1-Pass `0.0%`; Solo A `75%`, Solo B `100%`, KV `100%`.
+- **Config A** (hop-2 only re-routes at stage-2): composed `8.3%` max, but Solo A drops to `0–25%`.
+- **Config B** (both cartridges re-route at stage-2): guards hold (`Solo A 75%`, `Solo B 100%`,
+  `KV 75–92%`) yet composed 1-Pass still caps at **`8.3%`** (1/12).
+- **Interpretation:** routing/keys are no longer the bottleneck; the hop-2 cartridge's slot MLP cannot
+  map the *post-hop-1* bus to the hop-2 code (1/12). This needs a **trained cascade adapter** —
+  fine-tune the hop-2 `up.weight` on the post-hop-1 state with stage-1 active — not more key work.
+
 ### GPU budget
-- v42 `11.1 min`; v43 `13.8 min`. Weekly used after these runs: `680.7 / 1800 min` (soft cap `1440`)
+- v42 `11.1 min`; v43 `13.8 min`; v44 `0.5 min` (stale-ref clone error); v45 `15.1 min`.
+  Weekly used after these runs: `696.3 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
