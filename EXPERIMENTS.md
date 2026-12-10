@@ -118,7 +118,28 @@ overrides with the wrong code. This is a gating/threshold bug, not a register-ma
   calibrated thresholds before more compute; otherwise single-pass register ABI is not yet competitive
   with the robust host-mediated `ONBRuntime.compose()` (B1).
 
-Weekly used after v50-v52 (wall incl. queue): `~879 / 1800 min` (soft cap `1440`)
+**v53 (explicit intent + writer-in-loop + threshold restore):** restored the calibrated
+`sim_threshold` (was leaking at `0.2`), added an `expects_register` route (only the reader cartridge
+consumes `R`), and trained the reader with the frozen writer in the loop. **Decisive diagnosis** — the
+gate probe at `thr=0.61`:
+
+```
+[gate] composed: homeland=0.00 vault=0.00
+[gate] soloB   : homeland=0.00 vault=1.00
+[gate] soloA   : homeland=1.00 vault=1.00
+```
+
+- Guards are now correct (`Solo A 75 / Solo B 100 / KV 83.3`; `composed 0%`).
+- **Real blocker found:** the composed phrasing `"The homeland of E has vault code"` does **not** open the
+  homeland (writer) token gate (`0.00`), so no register is ever written. v50's `33%` was an artifact of
+  `thr=0.2` forcing the writer open. Also, stage-2 keys were registered from hop-1 prompts, so the
+  reader fires on `Solo A` (`vault=1.00`) — wrong intent.
+- **Next (concrete):** (1) register the reader's stage-2 keys from the *composed* prompts so it detects
+  compose intent; (2) add an early (slot-0) compose-intent key that **forces the writer cartridge active
+  from pos 0** so it actually computes hop-1 and writes `R`; (3) then reader consumes `R`. This is the
+  missing single-pass routing piece, not a register-math problem.
+
+Weekly used after v50-v53 (wall incl. queue): `~896 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 

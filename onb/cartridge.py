@@ -25,6 +25,7 @@ class Cartridge:
     manifest: Dict = field(default_factory=dict)
     neutral: Optional[torch.Tensor] = None
     register_head: Optional[nn.Module] = None
+    expects_register: bool = False
 
     @classmethod
     def create(cls, module_id: str, k_bus: int = 256, rank: int = 64, n_slots: int = 6) -> "Cartridge":
@@ -54,8 +55,10 @@ class Cartridge:
         """
         for module in self.slot_mlps.values():
             module.enable_register_port(register_only=register_only)
+        self.expects_register = True
         self.manifest["register_reader"] = True
         self.manifest["register_only"] = bool(register_only)
+        self.manifest["expects_register"] = True
         return self
 
     def enable_register_writer(self) -> "Cartridge":

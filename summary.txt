@@ -2,11 +2,18 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: B2 register ABI — best guard-clean v50 (composed 33.3%); v51/v52 regress. Not yet competitive with B1 compose().
+State: B2 register ABI — v53 root cause: composed phrasing never opens writer gate, so R never written. Needs compose-intent key + forced writer.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v53 DONE — restored calibrated thr (0.61) + expects_register + writer-in-loop reader.
+  Gates: composed homeland=0.00/vault=0.00; soloB 0/1; soloA 1/1. So composed never writes R => 0%.
+  Guards correct (SoloA 75/B 100/KV 83.3). v50's 33% was thr=0.2 leak (forced writer open).
+  Next: register reader stage-2 keys from COMPOSED prompts + early slot-0 compose-intent key that
+  forces writer active from pos 0; then reader consumes R. Not a register-math issue.
+  Budget ~895.6/1800. 114 tests.
 
 v52 DONE — register-only read port: composed 16.7% and SoloB/KV 16.7% (gating bug: entry thr left 0.2,
   writer/reader fire on non-compose prompts). Best guard-clean remains v50 (33.3%, SoloA/B/KV preserved).

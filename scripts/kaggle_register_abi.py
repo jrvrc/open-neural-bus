@@ -102,11 +102,10 @@ def main():
     rt.mount(cart_b)
 
     cart_a.enable_register_writer()
-    cart_b.enable_register_reader(register_only=True)
+    cart_b.enable_register_reader()
 
     # Writer: learn W so W(h) matches the canonical spec of the intermediate answer.
     rt.unmount("org.onb.vaultcode")
-    rt.sim_threshold = 0.2
     X = capture_h(rt, [p for p, _ in facts_a], write_slot).to(rt.device)  # (n, k)
     specs = torch.cat([spec_register(rt, countries[i], write_slot) for i in range(n)], dim=0)
     for p in cart_a.slot_mlps.parameters():
@@ -120,9 +119,11 @@ def main():
         if step % 50 == 0 or step == 200:
             cos = (reg.detach() * specs).sum(dim=-1).mean().item()
             print(f"  [writer] step {step:3d} loss={loss.item():.4f} cos={cos:.3f}")
+    cart_a.register_head.weight.requires_grad_(False)
     rt.mount(cart_b)
 
-    # Reader: train zero-init reg_down on the composed prompt using the fixed spec register.
+    # Reader: train additive reg_down with the *frozen writer in the loop*, so the training
+    # distribution matches inference (writer computes R from the composed prompt; reader consumes it).
     for p in cart_b.slot_mlps.parameters():
         p.requires_grad_(False)
     reader_params = []
@@ -132,14 +133,14 @@ def main():
         reader_params.append(module.reg_down.weight)
     opt = torch.optim.AdamW(reader_params, lr=2e-3)
     saved = (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
-             rt.cascade_union, rt.register_writer_id)
-    rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", stage2, 0.0
-    rt.cascade_require_entry, rt.cascade_union, rt.register_writer_id = False, False, None
+             rt.cascade_union, rt.register_writer_id, rt.sim_threshold)
+    rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", stage2, None
+    rt.cascade_require_entry, rt.cascade_union = False, True
+    rt.register_writer_id = "org.onb.homeland"
     for step in range(1, 301):
         opt.zero_grad()
         total = 0.0
         for i in range(n):
-            rt.register = spec_register(rt, countries[i], write_slot)
             enc = rt.tokenizer(composed[i][0], return_tensors="pt").to(rt.device)
             logits = rt.model(**enc).logits[0, -1, :]
             tid = rt.tokenizer.encode(codes[i], add_special_tokens=False)[0]
@@ -149,7 +150,15 @@ def main():
         if step % 40 == 0 or step == 300:
             print(f"  [reader] step {step:3d} loss={loss.item():.4f}")
     (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
-     rt.cascade_union, rt.register_writer_id) = saved
+     rt.cascade_union, rt.register_writer_id, rt.sim_threshold) = saved
+
+    # Intent diagnostic: homeland (writer) should open on composed prompts, close on Solo B.
+    rt.mode, rt.cascade_slot, rt.cascade_union, rt.cascade_require_entry = "eval", stage2, True, False
+    rt.register_writer_id = "org.onb.homeland"
+    for label, prompt in (("composed", composed[0][0]), ("soloB", facts_b[0][0]), ("soloA", facts_a[0][0])):
+        rt.predict_next_token(prompt)
+        print(f"  [gate] {label:8s}: homeland={rt.last_gates.get('org.onb.homeland', 0.0):.2f} "
+              f"vault={rt.last_gates.get('org.onb.vaultcode', 0.0):.2f} thr={rt.sim_threshold:.2f}")
 
     # Evaluate: writer -> register -> reader, in one forward pass.
     def report(label, thr, require_entry, union=True):
