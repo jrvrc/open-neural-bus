@@ -130,26 +130,32 @@ def main():
         module = cart_b.slot_mlps[str(s)]
         module.reg_down.weight.requires_grad_(True)
         reader_params.append(module.reg_down.weight)
-    opt = torch.optim.AdamW(reader_params, lr=5e-3)
-    saved = (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry, rt.register_writer_id)
+    opt = torch.optim.AdamW(reader_params, lr=2e-3)
+    saved = (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
+             rt.cascade_union, rt.register_writer_id)
     rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", stage2, 0.0
-    rt.cascade_require_entry, rt.register_writer_id = False, None
-    for step in range(1, 121):
-        i = step % n
-        rt.register = spec_register(rt, countries[i], write_slot)
-        enc = rt.tokenizer(composed[i][0], return_tensors="pt").to(rt.device)
-        logits = rt.model(**enc).logits[0, -1, :]
-        tid = rt.tokenizer.encode(codes[i], add_special_tokens=False)[0]
-        loss = F.cross_entropy(logits, torch.tensor(tid, device=rt.device))
-        opt.zero_grad(); loss.backward(); opt.step()
-        if step % 40 == 0 or step == 120:
+    rt.cascade_require_entry, rt.cascade_union, rt.register_writer_id = False, False, None
+    for step in range(1, 61):
+        opt.zero_grad()
+        total = 0.0
+        for i in range(n):
+            rt.register = spec_register(rt, countries[i], write_slot)
+            enc = rt.tokenizer(composed[i][0], return_tensors="pt").to(rt.device)
+            logits = rt.model(**enc).logits[0, -1, :]
+            tid = rt.tokenizer.encode(codes[i], add_special_tokens=False)[0]
+            total = total + F.cross_entropy(logits, torch.tensor(tid, device=rt.device))
+        loss = total / n
+        loss.backward(); torch.nn.utils.clip_grad_norm_(reader_params, 1.0); opt.step()
+        if step % 10 == 0 or step == 60:
             print(f"  [reader] step {step:3d} loss={loss.item():.4f}")
-    rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry, rt.register_writer_id = saved
+    (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
+     rt.cascade_union, rt.register_writer_id) = saved
 
     # Evaluate: writer -> register -> reader, in one forward pass.
-    def report(label, thr, require_entry):
+    def report(label, thr, require_entry, union=True):
         rt.cascade_slot, rt.cascade_threshold = stage2, thr
         rt.cascade_require_entry = require_entry
+        rt.cascade_union = union
         rt.register_writer_id = "org.onb.homeland"
         rt.mode = "eval"
         sa = _acc(rt, facts_a); sb = _acc(rt, facts_b); kv = _kv_acc(rt, hop_pairs)
@@ -158,7 +164,9 @@ def main():
               f"composed 1-Pass={comp*100:5.1f}%")
 
     print("\n=== evaluation (writer head + reader port, one pass) ===")
+    rt.mode = "eval"
     rt.cascade_slot, rt.cascade_threshold = None, None
+    rt.cascade_union = False
     rt.register_writer_id = None
     sa = _acc(rt, facts_a); sb = _acc(rt, facts_b); kv = _kv_acc(rt, hop_pairs)
     comp = composed_two_hop_accuracy(rt.predict_next_token, composed)
