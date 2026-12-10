@@ -88,7 +88,26 @@ Result (Host A, N=12; baseline row had runtime `mode=off`, ignore it):
   keeps writing (`Solo A`), (2) stabilize reader training, (3) then the free-text pooling rule
   (ROADMAP `v0.4` bridge).
 
-Weekly used after v47-v49 (wall incl. queue): `~795 / 1800 min` (soft cap `1440`)
+**v50 (union gating, 60-step reader):** added `cascade_union` (stage-2 gates OR'd with entry gates so
+hop-1 keeps writing) and a full-batch reader objective. Result (N=12):
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline (cascade off) | `75%` | `100%` | `91.7%` | `8.3%` |
+| register thr=0.2–0.5 | `75%` | `100%` | `91.7%` | **`33.3%`** |
+
+- **Union gating fixes the Solo regression:** `Solo A 75%`, `Solo B 100%`, `KV 91.7%` all preserved,
+  and composed 1-Pass rises `8.3% -> 33.3%`. First config with a guard-clean register composition.
+- Reader loss still decreasing (`4.9 -> 2.1`); writer `cos=1.000`.
+
+**v51 (reader 300 steps):** reader converges on the training objective (`loss 4.9 -> 0.08`) but eval
+**regresses**: composed `16.7%`, `Solo B 91.7%`, `KV 83.3%`. **Cause:** reader training ran with only
+the hop-2 cartridge mounted (no stage-1 writes), while eval includes homeland's stage-1 deltas — a
+train/eval distribution mismatch. Lesson: the read port must be **register-only** (depend on `R`, not
+the partner's residual `h_bus`) or trained with stage-1 simulated, otherwise it overfits the wrong
+state. Writer head remains exact. Next: register-only read path, then re-train.
+
+Weekly used after v50-v51 (wall incl. queue): `~862 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 

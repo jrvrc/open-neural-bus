@@ -2,11 +2,19 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: B2 register ABI prototype (v49): writer cos=1.0, composed 25%, but SoloA=0 (needs union gating).
+State: B2 register ABI: v50 union => composed 33.3% w/ guards preserved; v51 longer reader overfit/mismatch (16.7%).
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+
+v50/v51 DONE — register ABI with union gating.
+  v50: cascade_union (stage-2 OR entry gates) + full-batch reader => SoloA 75/B 100/KV 91.7
+       preserved; composed 1-Pass 8.3%->33.3%. Writer cos=1.000. (Positive, guard-clean.)
+  v51: reader 300 steps converged (loss .08) but eval composed 16.7%, SoloB 91.7/KV 83.3 =>
+       train/eval mismatch: reader trained without stage-1 writes. Fix: register-only read
+       port (depend on R not partner h_bus) or simulate stage-1 in training.
+  Budget ~861.6/1800 (wall incl queue). 113 tests.
 
 v47-v49 DONE — canonical register ABI (B2) prototype (exp/per-slot-cascade, commit 4223177).
   Plumbing: CartridgeSlotMLP.reg_down (zero-init, lazy), Cartridge.enable_register_writer/reader,
