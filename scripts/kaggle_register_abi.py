@@ -96,17 +96,22 @@ def main():
     rt.mount(cart_a)
     auto_calibrate_threshold(rt)
 
-    # Reader must exist at stage-2: register post-hop-1 keys (homeland mounted, vaultcode absent).
-    rt.unmount("org.onb.vaultcode")
-    register_cascade_keys(rt, cart_b, [p for p, _ in facts_a], [stage2])
-    rt.mount(cart_b)
-
     cart_a.enable_register_writer()
     cart_b.enable_register_reader()
 
-    # Writer: learn W so W(h) matches the canonical spec of the intermediate answer.
+    # 1) Compose-intent keys from the composed prompts (raw slot-0 host state, no carts).
     rt.unmount("org.onb.vaultcode")
-    X = capture_h(rt, [p for p, _ in facts_a], write_slot).to(rt.device)  # (n, k)
+    rt.unmount("org.onb.homeland")
+    intent_keys = capture_h(rt, [p for p, _ in composed], 0).to(rt.device)
+    rt.compose_intent_keys = intent_keys
+    rt.compose_intent_threshold = 0.6
+    rt.compose_writer_id = "org.onb.homeland"
+    rt.compose_stage = stage2
+    rt.mount(cart_a)
+
+    # 2) Writer: train W on the SAME state it sees at inference (composed prompt, homeland forced).
+    rt.unmount("org.onb.vaultcode")
+    X = capture_h(rt, [p for p, _ in composed], write_slot).to(rt.device)
     specs = torch.cat([spec_register(rt, countries[i], write_slot) for i in range(n)], dim=0)
     for p in cart_a.slot_mlps.parameters():
         p.requires_grad_(False)
@@ -120,6 +125,19 @@ def main():
             cos = (reg.detach() * specs).sum(dim=-1).mean().item()
             print(f"  [writer] step {step:3d} loss={loss.item():.4f} cos={cos:.3f}")
     cart_a.register_head.weight.requires_grad_(False)
+
+    # 3) Reader stage-2 keys from the actual composed single-pass state (homeland forced + writing).
+    rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", stage2, None
+    rt.cascade_union, rt.cascade_require_entry = True, False
+    rt.register_writer_id = "org.onb.homeland"
+    rt._capture_slots, rt.captured_slot_buses = {stage2}, {}
+    for p, _ in composed:
+        ids = rt.tokenizer(p, return_tensors="pt").input_ids.to(rt.device)
+        rt.model(input_ids=ids)
+    cap = rt.captured_slot_buses.get(stage2)
+    bank = torch.cat([t.reshape(-1, t.shape[-1]) for t in cap], dim=0)
+    cart_b.keys[stage2] = F.normalize(bank.float(), dim=-1).to(rt.device)
+    rt._capture_slots, rt.captured_slot_buses = None, {}
     rt.mount(cart_b)
 
     # Reader: train additive reg_down with the *frozen writer in the loop*, so the training
@@ -162,6 +180,7 @@ def main():
 
     # Evaluate: writer -> register -> reader, in one forward pass.
     def report(label, thr, require_entry, union=True):
+        rt.compose_writer_id = "org.onb.homeland"
         rt.cascade_slot, rt.cascade_threshold = stage2, thr
         rt.cascade_require_entry = require_entry
         rt.cascade_union = union
@@ -177,6 +196,7 @@ def main():
     rt.cascade_slot, rt.cascade_threshold = None, None
     rt.cascade_union = False
     rt.register_writer_id = None
+    rt.compose_writer_id = None
     sa = _acc(rt, facts_a); sb = _acc(rt, facts_b); kv = _kv_acc(rt, hop_pairs)
     comp = composed_two_hop_accuracy(rt.predict_next_token, composed)
     print(f"[baseline] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}% | KV={kv*100:5.1f}% | "
