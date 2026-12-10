@@ -211,6 +211,23 @@ Weekly used after v58-v60: `~1048 / 1800 min` (soft cap `1440`)
 
 Weekly used after v61: `~1089 / 1800 min` (soft cap `1440`)
 
+**v62 (gate/key diagnostic, k_kernel=32 -> limiter isolated):** commit `e038b5c`, N=24:
+
+- `[solo single-cart]` with the gate **forced fully open** (`thr=0`) gives `Solo A=41.7% / Solo B=100%`,
+  identical to calibrated. **Routing/gating is not the limiter** — the hop-1 cartridge does not fit the
+  24 entity->country facts even alone; hop-2 (country->code) fits `100%`.
+- `both-thr` sweep: `Solo A 41.7 / Solo B 100` at thr `0/0.2/0.62`; `KV 50-54` -> no cross-cart
+  interference on solo; `KV` simply tracks hop-1 accuracy.
+- Register composition still works: composed `79.2 / 91.7 / 95.8%` at thr `0.2/0.3/0.5` (`k=32`).
+- `k_kernel=32` vs `64`: Solo A unchanged (`41.7`), `KV` worse (`50-54` vs `62.5`) -> keep `k=64`.
+- Diagnostic caveat: `maxsim` self-match is trivially `1.0` (query is its own key); measure the
+  second-best **margin** next time.
+- Conclusion: the N=24 blocker is **hop-1 memorization** (entity->country), not the register ABI, not
+  standardization, and not gating. Next: instrument `cart_a` fit + eval-time `eps/gain` sweep (the
+  spherical-cap may bound the logit shift) + a longer/higher-lr hop-1 train.
+
+Weekly used after v62: `~1129 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
