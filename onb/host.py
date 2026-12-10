@@ -299,7 +299,12 @@ class ONBRuntime:
                         merged[mid] = torch.maximum(merged[mid], g) if mid in merged else g
                     gates = merged
                 if self.compose_intent and self.compose_writer_id in gates:
-                    gates[self.compose_writer_id] = torch.ones_like(gates[self.compose_writer_id])
+                    g = gates[self.compose_writer_id]
+                    if self.compose_stage is not None and slot_idx >= self.compose_stage:
+                        # Writer supplied hop-1 already; let the reader produce the final token.
+                        gates[self.compose_writer_id] = torch.zeros_like(g)
+                    else:
+                        gates[self.compose_writer_id] = torch.ones_like(g)
                 self._active_gates = gates
                 self._active_modes = _classify_gate_activity(gates)
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
