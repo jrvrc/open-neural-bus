@@ -109,7 +109,7 @@ def main():
     rt.sim_threshold = 0.2
     X = capture_h(rt, [p for p, _ in facts_a], write_slot).to(rt.device)  # (n, k)
     specs = torch.cat([spec_register(rt, countries[i], write_slot) for i in range(n)], dim=0)
-    for p in cart_a.parameters():
+    for p in cart_a.slot_mlps.parameters():
         p.requires_grad_(False)
     cart_a.register_head.weight.requires_grad_(True)
     opt = torch.optim.AdamW([cart_a.register_head.weight], lr=1e-2)
@@ -123,7 +123,7 @@ def main():
     rt.mount(cart_b)
 
     # Reader: train zero-init reg_down on the composed prompt using the fixed spec register.
-    for p in cart_b.parameters():
+    for p in cart_b.slot_mlps.parameters():
         p.requires_grad_(False)
     reader_params = []
     for s in range(stage2, len(rt.profile.slots)):
