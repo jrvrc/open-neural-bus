@@ -60,7 +60,12 @@ class TrainingVariant:
 
 
 def _build_training_variants(runtime: ONBRuntime, dataset: List[Tuple[str, str]]) -> List[TrainingVariant]:
-    """Tokenizes targets as arbitrary-length sequences (single- or multi-token)."""
+    """Tokenizes targets verbatim (single- or multi-token).
+
+    Targets MUST be written as they appear **in context** -- include the leading space for a word
+    that follows a prompt (``" France"``, not ``"France"``). Otherwise training fits the
+    prefix/subword token instead of the token the model emits at inference.
+    """
     variants: List[TrainingVariant] = []
     for prompt, target in dataset:
         t_ids = runtime.tokenizer.encode(target, add_special_tokens=False)
