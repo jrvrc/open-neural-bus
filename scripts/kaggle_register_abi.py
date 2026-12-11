@@ -5,7 +5,7 @@ encoding of the intermediate answer token. Reader (hop-2) gets a zero-init ``reg
 the composed prompt using the spec register (gold intermediate), never the writer's weights. If both
 target the same fixed spec, cartridges stay independent (plug-and-play) yet compose in one forward pass.
 
-Host A (Qwen2.5-0.5B), N=24 (capacity-scaled: rank 128, steps 600, k_kernel 64) sized via ONB_N.
+Host A (Qwen2.5-0.5B), N sized via ONB_N (default 24; scale check N=48); rank 128, k_kernel 64.
 Composed query: "The homeland of {e} has vault code" -> code.
 """
 
@@ -24,16 +24,30 @@ _spec = importlib.util.spec_from_file_location("pp_transfer", _PP_PATH)
 pp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pp)
 
-COUNTRIES = ["France", "Japan", "Brazil", "Egypt", "Canada", "Italy",
-             "India", "Spain", "Norway", "Greece", "Mexico", "Poland",
-             "Chile", "Peru", "Kenya", "Cuba", "Nepal", "Ghana",
-             "Qatar", "Yemen", "Sudan", "Mali", "Fiji", "Iraq",
-             "Iran", "Laos", "Oman", "Togo"]
-CODES = [" Red", " Blue", " Green", " Black", " White", " Gold",
-         " Silver", " Pink", " Brown", " Gray", " Yellow", " Orange",
-         " Purple", " Cyan", " Teal", " Maroon", " Olive", " Navy",
-         " Lime", " Coral", " Beige", " Tan", " Ruby", " Jade",
-         " Amber", " Indigo", " Ivory", " Quartz"]
+COUNTRIES = [
+    'France', 'Japan', 'Brazil', 'Egypt', 'Canada', 'Italy',
+    'India', 'Spain', 'Norway', 'Greece', 'Mexico', 'Poland',
+    'Chile', 'Peru', 'Kenya', 'Cuba', 'Nepal', 'Ghana',
+    'Qatar', 'Yemen', 'Sudan', 'Mali', 'Fiji', 'Iraq',
+    'Iran', 'Laos', 'Oman', 'Sweden', 'Finland', 'Denmark',
+    'Ireland', 'Portugal', 'Belgium', 'Austria', 'Hungary', 'Romania',
+    'Bulgaria', 'Croatia', 'Serbia', 'Ukraine', 'Russia', 'Turkey',
+    'Israel', 'Jordan', 'Morocco', 'Algeria', 'Tunisia', 'Libya',
+    'Nigeria', 'Uganda', 'Zambia', 'Angola', 'Bolivia', 'Ecuador',
+    'Uruguay', 'Panama',
+]
+CODES = [
+    ' Red', ' Blue', ' Green', ' Black', ' White', ' Gold',
+    ' Silver', ' Pink', ' Brown', ' Gray', ' Yellow', ' Orange',
+    ' Purple', ' Cyan', ' Olive', ' Navy', ' Lime', ' Coral',
+    ' Tan', ' Ruby', ' Jade', ' Amber', ' Ivory', ' Quartz',
+    ' Scarlet', ' Crimson', ' Azure', ' Emerald', ' Violet', ' Slate',
+    ' Copper', ' Bronze', ' Cream', ' Peach', ' Plum', ' Rose',
+    ' Mint', ' Pearl', ' Auburn', ' Stone', ' River', ' Cloud',
+    ' Storm', ' Flame', ' Frost', ' Light', ' Shadow', ' Golden',
+    ' Iron', ' Steel', ' Glass', ' Sand', ' Dust', ' Ash',
+    ' Snow', ' Rain',
+]
 
 
 def _acc(rt, cases):
@@ -80,11 +94,18 @@ def main():
 
     countries = [c for c in COUNTRIES if len(tok.encode(" " + c, add_special_tokens=False)) == 1]
     codes = [c for c in CODES if len(tok.encode(c, add_special_tokens=False)) == 1]
-    entities = ["Vaelor", "Kaelen", "Zorath", "Lyris", "Draven", "Nyssa",
-                "Torin", "Selene", "Galen", "Mirek", "Astrid", "Corvus",
-                "Riven", "Thalia", "Oberon", "Isolde", "Magnus", "Seraph",
-                "Valen", "Orin", "Kael", "Dax", "Nova", "Eira",
-                "Fable", "Oren", "Yara", "Bram"]
+    entities = [
+    'Vaelor', 'Kaelen', 'Zorath', 'Lyris', 'Draven', 'Nyssa',
+    'Torin', 'Selene', 'Galen', 'Mirek', 'Astrid', 'Corvus',
+    'Riven', 'Thalia', 'Oberon', 'Isolde', 'Magnus', 'Seraph',
+    'Valen', 'Orin', 'Kael', 'Dax', 'Nova', 'Eira',
+    'Fable', 'Oren', 'Yara', 'Bram', 'Caelum', 'Darian',
+    'Elara', 'Fenris', 'Garrick', 'Helena', 'Ivar', 'Jorah',
+    'Kira', 'Lucian', 'Maeve', 'Nadir', 'Orla', 'Percival',
+    'Quinn', 'Rowan', 'Soren', 'Tessa', 'Ulric', 'Vesper',
+    'Wren', 'Xander', 'Yvonne', 'Zane', 'Alaric', 'Briar',
+    'Cato', 'Della',
+]
     target_n = int(os.environ.get("ONB_N", "24"))
     k_kernel = int(os.environ.get("ONB_K", "64"))
     steps_a = int(os.environ.get("ONB_STEPS_A", "600"))
@@ -98,6 +119,9 @@ def main():
     facts_b = [(f"The vault code for {c} is", codes[i]) for i, c in enumerate(countries)]
     hop_pairs = [(facts_a[i][0], countries[i], codes[i]) for i in range(n)]
     composed = [(f"The homeland of {e} has vault code", codes[i]) for i, e in enumerate(entities)]
+    for _p, _t in facts_a + facts_b:
+        assert len(tok.encode(_t, add_special_tokens=False)) == 1, (
+            f"target {_t!r} must be a single in-context token (include the leading space)")
 
     stage2 = 3
     write_slot = stage2 - 1
