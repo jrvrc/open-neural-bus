@@ -346,6 +346,48 @@ Weekly used after residency bench: `~1166 / 1800 min` (window reset `2026-12-11`
 
 Weekly used after N=1000 bench: `~1167 / 1800 min` (window reset `2026-12-11`)
 
+## 2026-12-11 — `exp/cofiring-stress` (v0.4.x hardening #2) — NEGATIVE (diagnostic)
+
+**Setup (`cf07563`):** 16 cartridges, disjoint similar-looking entities, **same country answer set**
+(keys template-close, outputs overlap); train once, evaluate subsets K=4/8/16
+(`scripts/kaggle_cofiring_stress.py`).
+
+| K | single | all (WTA off) | all (WTA on) | fired | top1 | lam=0 | lam=0.5 | lam=0.85 | lam=1.0 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | `100%` | `93.8%` | `93.8%` | `4.00` | `100%` | `100%` | `93.8%` | `93.8%` | `93.8%` |
+| 8 | `100%` | `75.0%` | `81.2%` | `8.00` | `100%` | `96.9%` | `81.2%` | `75.0%` | `71.9%` |
+| 16 | `100%` | `43.8%` | `29.7%` | `16.00` | `100%` | `70.3%` | `54.7%` | `40.6%` | `34.4%` |
+
+- **All mounted carts fire** at calibrated thresholds (`fired=K`) even though **top-1 routing is 100%
+  correct** -> the gate is too permissive for template-close keys; it is a *threshold/consistency*
+  problem, not a routing-identification problem.
+- WTA does **not** recover accuracy (`K=16: 29.7%`): gates are re-decided per slot, so different carts
+  win at different slots and inject conflicting deltas.
+- **`lam=0.85` decorrelation hurts under heavy co-fire** (`K=16: 40.6%` vs `lam=0: 70.3%`); the default
+  Gram-Schmidt strength is counterproductive when many close carts fire.
+
+**Next:** (a) route **once at slot 0** and hold the active set for the pass (slot-consistent top-1);
+(b) relative/z-score thresholds to stop all-fire; (c) make `lam` adaptive or default 0 when co-firing.
+
+Weekly used after co-firing stress: `~1179 / 1800 min` (window reset `2026-12-11`)
+
+**Co-firing follow-up (v73/v74, `67502c0`) — WTA bug fixed:** relative thresholds + `lam=0` still
+left `fired=K` and WTA at `29.7%` (K=16); the cause was `winner_take_all` gating the winner by its
+**softmax share** (`probs*open`), which shrinks with K. Fix: winner fires at **hard 1.0** (mutual
+exclusion). Rerun:
+
+| K | single | WTA off | **WTA on** | fired off/on | lam=0 forced | lam=0.85 forced |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4 | `100%` | `87.5%` | **`100%`** | `4/1` | `87.5%` | `81.2%` |
+| 8 | `100%` | `90.6%` | **`96.9%`** | `8/1` | `90.6%` | `68.8%` |
+| 16 | `98.4%` | `75.0%` | **`98.4%`** | `16/1` | `70.3%` | `45.3%` |
+
+- **WTA now matches single-cart accuracy** at K=4/8/16 -> multi-tenant serving should use WTA.
+- `lam=0` is best under heavy co-fire; **`lam=0.85` hurts** (`K=16: 45.3%` vs `70.3%`).
+- All-fire without WTA stays degraded -> co-firing needs mutual exclusion, not decorrelation.
+
+Weekly used after co-firing fix: `~1203 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase

@@ -11,6 +11,11 @@ All notable changes to open-neural-bus are documented here.
   output-equivalence, lazy activation, and LRU eviction. Benchmark (T4): N=128 `~100.7 MB` saved (4.8%); N=1000 sparse `786 MB` saved (28%),
   output-identical, no latency penalty. `+17%` only in the all-fire worst case.
 
+### Fixed
+- **`winner_take_all` winner strength:** the winner gate is now a hard `1.0` (mutual exclusion)
+  instead of its softmax share (which shrank as more close cartridges mounted). WTA co-firing
+  `K=4/8/16` recovers to `100/96.9/98.4%`; `lam=0` beats `lam=0.85` under heavy co-fire.
+
 ## [0.4.0] - 2026-12-11
 
 Single-pass, plug-and-play 2-hop composition via the canonical register ABI, validated at N=24 and N=48.
