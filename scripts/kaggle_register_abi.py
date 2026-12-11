@@ -94,7 +94,7 @@ def main():
     n = min(target_n, len(entities), len(countries), len(codes))
     entities, countries, codes = entities[:n], countries[:n], codes[:n]
 
-    facts_a = [(f"The homeland of {e} is", countries[i]) for i, e in enumerate(entities)]
+    facts_a = [(f"The homeland of {e} is", f" {countries[i]}") for i, e in enumerate(entities)]
     facts_b = [(f"The vault code for {c} is", codes[i]) for i, c in enumerate(countries)]
     hop_pairs = [(facts_a[i][0], countries[i], codes[i]) for i in range(n)]
     composed = [(f"The homeland of {e} has vault code", codes[i]) for i, e in enumerate(entities)]
@@ -164,7 +164,7 @@ def main():
     # 2) Writer: train W on the SAME state it sees at inference (composed prompt, homeland forced).
     rt.unmount("org.onb.vaultcode")
     X = capture_h(rt, [p for p, _ in composed], write_slot).to(rt.device)
-    specs = torch.cat([spec_register(rt, countries[i], write_slot) for i in range(n)], dim=0)
+    specs = torch.cat([spec_register(rt, f" {countries[i]}", write_slot) for i in range(n)], dim=0)
     for p in cart_a.slot_mlps.parameters():
         p.requires_grad_(False)
     cart_a.register_head.weight.requires_grad_(True)
