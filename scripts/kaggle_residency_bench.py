@@ -5,7 +5,8 @@ Measures GPU memory and single-token latency for N mounted cartridges under:
   - residency="streamed" : keys resident; slot MLPs streamed on fire behind an LRU cache
 Also checks greedy-output equivalence between the two modes for one cartridge.
 
-N = ONB_N (default 128), cache size = ONB_CACHE (default 4). No training needed: random weights of
+N = ONB_N (default 128), cache size = ONB_CACHE (default 4), fire = ONB_FIRE (0 = all fire;
+>0 = only that many carts fire, the realistic sparse multi-tenant case). No training needed: random weights of
 the same shape are sufficient for a memory/overhead benchmark.
 """
 
@@ -53,10 +54,11 @@ def main():
 
     n = int(os.environ.get("ONB_N", "128"))
     cache = int(os.environ.get("ONB_CACHE", "4"))
+    fire = int(os.environ.get("ONB_FIRE", "0"))
     base = _random_cart("org.bench.base", prof.k_bus, 64, len(prof.slots))
     carts = [base] + [_clone(base, f"org.bench.{i}", seed=i) for i in range(1, n)]
     prompt = "The homeland of Vaelor is"
-    print(f"\n=== residency bench: N={n}, cache={cache}, device={device} ===")
+    print(f"\n=== residency bench: N={n}, cache={cache}, fire={fire or 'all'}, device={device} ===")
 
     def run(mode, cache_size):
         rt = ONBRuntime(model, tok, prof, device=device, eps=0.25, residency=mode,
@@ -64,7 +66,11 @@ def main():
         for c in carts:
             rt.mount(c)
         rt.mode = "eval"
-        rt.sim_threshold = -1.0  # force all mounted cartridges to fire
+        if fire > 0:
+            # Sparse multi-tenant: only the first ``fire`` carts open; the rest stay closed.
+            rt.sim_thresholds = {c.module_id: (-1.0 if i < fire else 2.0) for i, c in enumerate(carts)}
+        else:
+            rt.sim_threshold = -1.0  # force all mounted cartridges to fire
         if torch.cuda.is_available():
             torch.cuda.synchronize()
             mount_alloc = torch.cuda.memory_allocated()
@@ -88,8 +94,10 @@ def main():
             ms = (time.perf_counter() - wall0) * 1000.0
             peak = peak_all = 0
         resident = len(rt.resident_cartridges)
+        fired = sum(1 for g in rt.last_gates.values() if g > 0)
         print(f"[{mode:8s}] mount_alloc={_mb(mount_alloc)} MB | after_predict={_mb(peak)} MB | "
-              f"peak={_mb(peak_all)} MB | resident={resident} | predict={ms:.1f} ms | pred={pred!r}")
+              f"peak={_mb(peak_all)} MB | resident={resident} | fired={fired} | "
+              f"predict={ms:.1f} ms | pred={pred!r}")
         for c in carts:
             rt.unmount(c.module_id)
         rt.detach()
