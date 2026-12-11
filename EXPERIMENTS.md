@@ -333,6 +333,19 @@ output-equivalence, lazy closed-gate no-activation, LRU eviction (`123` pass). B
 
 Weekly used after residency bench: `~1166 / 1800 min` (window reset `2026-12-11`)
 
+**N=1000 sparse (v71, `7582936`):** 4 of 1000 carts fire (realistic multi-tenant):
+
+| mode | mount | peak | resident | fired | predict |
+|---|---:|---:|---:|---:|---:|
+| gpu (pinned) | `2797.8 MB` | `2802.8 MB` | `1000` | `4` | `473.7 ms` |
+| streamed | `2011.4 MB` | `2019.5 MB` | `4` | `4` | `344.1 ms` |
+
+- **`786.4 MB` saved (`28%` of mounted memory)** at `N=1000`, output-identical; LRU holds `4`.
+- No latency penalty in the sparse case (streamed actually faster; pinned variance).
+- Validates the `v0.5.0` "1,000+ cartridges" serving target on a single T4 (0.5B host).
+
+Weekly used after N=1000 bench: `~1167 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
