@@ -1,0 +1,26 @@
+{
+  "register_abi": "1",
+  "abi_name": "ONB-Register-ABI-v1",
+  "onb_spec": "0.1.0",
+  "k_bus": 256,
+  "rank": 64,
+  "canon_id_required": "ONB-Canon-v1",
+  "write_slot_convention": "cascade_slot - 1",
+  "read_slots": "slot >= cascade_slot",
+  "intermediate": "single_token",
+  "writer": "register_head: R = normalize(W_write @ h_bus[write_slot])",
+  "reader_default": "additive: delta_bus = W_up @ SiLU(W_down @ h_bus + W_reg_down @ R)",
+  "reader_register_only": "delta_bus = W_up @ SiLU(W_reg_down @ R)",
+  "manifest_fields": [
+    "register_abi",
+    "register_writer",
+    "register_reader",
+    "register_only",
+    "expects_register"
+  ],
+  "golden_vectors": "golden_vectors.safetensors",
+  "golden_vectors_sha256": "a81c6acb06b10fea53505a121c3b1fcaac8d04ce78371bcaf0419665a7f95004",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/jrvrc/open-neural-bus/releases/tag/register-abi-v1",
+  "huggingface_dataset": null
+}

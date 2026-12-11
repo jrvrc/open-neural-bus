@@ -2,7 +2,7 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-09
 Branch: exp/capacity-interference (base: main f57b843)
-State: B2 register ABI WORKS (v57): single-pass composed 1-Pass 0->100%, guards unchanged. Next: scale N.
+State: B2 WORKS + ABI frozen (ONB-Register-ABI-v1) + N=24 FULL PASS (v65, 7093b63): Solo A/B/KV=100%, composed 1-Pass 0->100%. Root cause of prior underfit was hop-1 target tokenization (missing leading space). Next: N=48 scale, v2 span pooling, merge.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)

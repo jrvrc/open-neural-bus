@@ -161,10 +161,115 @@ so the reader (not the slot-0 writer) survives stage-2 filtering (v56). **v57 re
   `soloA: 1/0` — i.e. the writer fires only on compose intent and is disabled from stage-2.
 - **This is the B2 milestone working**: independent cartridges compose in one forward pass via the
   canonical register. Regression test: `test_compose_intent_forces_writer_then_disables_at_stage2`.
+- ABI frozen as `ONB-Register-ABI-v1` (spec + golden vectors bundled, published separately) and
+  loaded/verified via `onb.register_abi.load_register_abi`; `manifest.register_abi="1"`.
 - Remaining: scale `N` (>12) to confirm underfit isn't masking (`Solo A 75%` at `N=12`), and the
-  free-text/multi-token intermediate pooling rule for the `v0.4` bridge.
+  free-text/multi-token intermediate pooling rule as `register_abi="2"` (`v0.4` bridge).
 
 Weekly used after v54-v57: `~1014 / 1800 min` (soft cap `1440`)
+
+**v58-v60 (scale to N=24 -> NEGATIVE / base-cartridge underfit):** two launches did not actually
+test N=24: v58's kernel still ran pinned `9b0099f` (N=12), and v59 aborted in pytest because the ABI
+conformance tests asserted an absolute `1e-6` delta tolerance that fp32 cuBLAS on the T4 exceeds
+(`~1.1e-4` at delta magnitude ~180); fixed by asserting fp32-*relative* tolerance (no bundle change).
+**v60 result (N=24, commit `ac219a6`):**
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline (cascade off) | `41.7%` | `100%` | `66.7%` | `0%` |
+| register thr=0.2/0.3 | `41.7%` | `100%` | `62.5–66.7%` | **`75%`** |
+| register thr=0.5 | `41.7%` | `100%` | `66.7%` | `62.5%` |
+
+- **Not a pass at N=24:** absolute guards regress vs N=12 (`Solo A 75->41.7`, `KV 91.7->66.7`), but
+  the *same-run baseline* is already `41.7 / 66.7` — the hop-1/hop-2 cartridges are **undertrained
+  for 24 facts**, not the register ABI. Writer still `cos=1.000`, but reader loss only reaches
+  `1.94` (vs `0.23` at N=12).
+- Relative to its own baseline the ABI holds guards and adds `composed 0 -> 75%` (thr 0.2/0.3), so
+  the composability invariant survives; absolute scale needs more cartridge capacity/steps.
+- Next: capacity-scaled N=24 rerun (steps `250->600`, `rank 64->128`, `k_kernel 48->64`) before
+  declaring `N>=24`.
+
+Weekly used after v58-v60: `~1048 / 1800 min` (soft cap `1440`)
+
+**v61 (capacity-scaled N=24 -> still NEGATIVE, composed improves):** rank `64->128`, cart steps
+`250->600`, `k_kernel 48->64` at N=24 (commit `60f6146`):
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline | `41.7%` | `100%` | `62.5%` | `0%` |
+| register thr=0.2/0.3 | `41.7%` | `100%` | `58.3%` | `87.5%` |
+| register thr=0.5 | `41.7%` | `100%` | `58.3%` | **`91.7%`** |
+
+- More capacity+steps+`k_kernel` **did not recover the base cartridges**: `Solo A` stayed `41.7%`
+  (10/24) and `KV 66.7->62.5`; reader loss improved `1.94->0.91` and composed rose `75->91.7%`.
+- Because `Solo A 41.7%` is identical across very different slot-MLP capacity, the limiter is **not
+  the MLP** but **key routing / calibrated gating** at 24 facts (keys too close; threshold `0.64`
+  closes the gate for many prompts). N=24 still fails the native guard bar (`Solo A>=95%`,
+  `KV>=90%`) independent of the ABI.
+- Next diagnostic: measure `Solo A/B/KV` with the gate forced open (thr=0 / relative z-calibration)
+  and with fewer `k_kernel` to separate key separability from MLP capacity before re-tuning.
+
+Weekly used after v61: `~1089 / 1800 min` (soft cap `1440`)
+
+**v62 (gate/key diagnostic, k_kernel=32 -> limiter isolated):** commit `e038b5c`, N=24:
+
+- `[solo single-cart]` with the gate **forced fully open** (`thr=0`) gives `Solo A=41.7% / Solo B=100%`,
+  identical to calibrated. **Routing/gating is not the limiter** — the hop-1 cartridge does not fit the
+  24 entity->country facts even alone; hop-2 (country->code) fits `100%`.
+- `both-thr` sweep: `Solo A 41.7 / Solo B 100` at thr `0/0.2/0.62`; `KV 50-54` -> no cross-cart
+  interference on solo; `KV` simply tracks hop-1 accuracy.
+- Register composition still works: composed `79.2 / 91.7 / 95.8%` at thr `0.2/0.3/0.5` (`k=32`).
+- `k_kernel=32` vs `64`: Solo A unchanged (`41.7`), `KV` worse (`50-54` vs `62.5`) -> keep `k=64`.
+- Diagnostic caveat: `maxsim` self-match is trivially `1.0` (query is its own key); measure the
+  second-best **margin** next time.
+- Conclusion: the N=24 blocker is **hop-1 memorization** (entity->country), not the register ABI, not
+  standardization, and not gating. Next: instrument `cart_a` fit + eval-time `eps/gain` sweep (the
+  spherical-cap may bound the logit shift) + a longer/higher-lr hop-1 train.
+
+Weekly used after v62: `~1129 / 1800 min` (soft cap `1440`)
+
+**v63 (hop-1 per-fact dump + eps sweep, k=64, steps_a=1500 -> READOUT alignment is the limiter):**
+commit `13692c6`, N=24:
+
+- More hop-1 steps did not move `Solo A` (`41.7%`, calibrated; `37.5%` gate-open).
+- `eps` is not too tight: raising it destroys accuracy (`0.25->37.5`, `0.5->8.3`, `0.75->0.0` for Solo A;
+  Solo B `91.7->20.8->4.2`). `eps=0.25` is already near-optimal.
+- Key margins do **not** explain it: `soloA margin mean 0.052` vs `soloB 0.012`, yet Solo B is `100%`.
+- Per-fact hop-1 dump: every "wrong" output is a **different subword token** (`M`, `Nor`, `Pol`, `Per`,
+  `Ken`, ...), and *all 24 country targets are single-token* (verified locally). So the cartridge
+  reaches the right neighborhood but not the target's argmax -> **readout/unembedding-logit
+  alignment**, not capacity, keys, gating, or steps.
+- Register composition unchanged/robust: composed `95.8%` at thr `0.2/0.3/0.5`; `KV` baseline `75%`
+  (better than v62's `50-54%` at `k=32`, confirming keep `k=64`).
+- Next: add a **logit/CE fine-tune of hop-1** (bus-space regression does not maximize the target
+  token logit; fine-tune `cart_a` slot MLPs with cross-entropy on the answer token, as done for the
+  reader), then re-run the N=24 diagnostic.
+
+Weekly used after v63: `~1195 / 1800 min` (soft cap `1440`)
+
+**v64 (hop-1 CE fine-tune, wrong target ids -> exposes the real bug):** commit `1e14fec`.
+CE loss reached `0.0000` but accuracy stayed `41.7%`; the misses were still prefix tokens (`Nor`,
+`Pol`, `Per`, ...). Cause: the CE targets used `tok.encode(t)[0]` **without a leading space**, so 15
+countries were trained on their prefix token. This mirrored `train_cartridge`, which tokenizes the
+target **verbatim** (`_build_training_variants`); hop-1 targets were `"France"` while the in-context
+next token is `" France"`. Hop-2 codes already carried a leading space (`" Red"`) -> `Solo B=100%`.
+**This also explains v57 `Solo A=75%` at N=12** (9/12 countries are single-token without a space).
+
+**v65 (space-prefix fix -> N=24 FULL PASS):** commit `7093b63`; prefix hop-1 targets (`" France"`) and
+the register spec with the in-context token. Result:
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline | `100%` | `100%` | `100%` | `0%` |
+| register thr=0.2/0.3/0.5 | `100%` | `100%` | `100%` | **`100%`** |
+
+- `[hop1-ce]` acc `100%` by step 50; per-fact hop-1 dump: all 24 `OK`.
+- Guards and composition are now both perfect at `N=24`: `Solo A/B/KV=100%`, composed `0->100%`.
+- Key margins unchanged (`soloA 0.052`, `soloB 0.012`) -> confirms keys/gating were never the issue.
+- `eps=0.25` remains optimal (`0.5->54.2`, `0.75->12.5` for Solo A).
+- Root cause was **data/tokenization**, not capacity, gating, ABI/standardization, or steps.
+
+Weekly used after v65: `~1296 / 1800 min` (soft cap `1440`)
 
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 

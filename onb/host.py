@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from .arch import get_hidden_layers
 from .cartridge import Cartridge
 from .protocol import center_key_bank, competitive_route, decorrelate_deltas, spherical_cap
+from .register_abi import is_supported_register_abi
 from .subspaces import HostProfile
 
 
@@ -168,6 +169,12 @@ class ONBRuntime:
             raise ValueError(f"Cartridge k_bus={cartridge.k_bus} != host k_bus={self.profile.k_bus}")
         if cartridge.n_slots != len(self.profile.slots):
             raise ValueError(f"Cartridge n_slots={cartridge.n_slots} != host n_slots={len(self.profile.slots)}")
+        rabi = cartridge.manifest.get("register_abi")
+        if rabi is not None and not is_supported_register_abi(rabi):
+            warnings.warn(
+                f"Cartridge '{cartridge.module_id}' declares unsupported register_abi={rabi!r}; "
+                f"register support will be ignored."
+            )
         cart_canon = cartridge.manifest.get("canon_id")
         if self.profile.canon_id and cart_canon and cart_canon != self.profile.canon_id:
             warnings.warn(
