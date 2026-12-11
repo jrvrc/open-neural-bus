@@ -63,6 +63,7 @@ def main():
                         residency_cache_size=cache_size)
         for c in carts:
             rt.mount(c)
+        rt.mode = "eval"
         rt.sim_threshold = -1.0  # force all mounted cartridges to fire
         if torch.cuda.is_available():
             torch.cuda.synchronize()
