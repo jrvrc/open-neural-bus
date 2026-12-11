@@ -271,6 +271,22 @@ the register spec with the in-context token. Result:
 
 Weekly used after v65: `~1296 / 1800 min` (soft cap `1440`)
 
+**v66 (N=48 -> base scales perfectly, composition reader-limited):** commit `af73970`, N=48:
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline | `100%` | `100%` | `100%` | `0%` |
+| register thr=0.2/0.3 | `91.7%` | `100%` | `91.7%` | `37.5%` |
+| register thr=0.5 | `97.9%` | `100%` | `97.9%` | `47.9%` |
+
+- **Hop-1/keys/routing scale cleanly to N=48:** CE acc `100%` by step 50, all 48 per-fact `OK`, base
+  `Solo A/B/KV=100%`, key margins unchanged, `eps=0.25` still optimal.
+- **Composition is reader-bound:** reader loss only reaches `2.89` (vs `0.38` at N=24) in 300 steps, so
+  composed caps at `37.5-47.9%`. Not an ABI/hop-1 issue.
+- Fix: scale reader optimization at N=48 (steps `300->900`, lr `2e-3->3e-3`), same as the hop-1 fix.
+
+Weekly used after v66: `~1017 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
