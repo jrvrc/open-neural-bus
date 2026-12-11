@@ -247,6 +247,30 @@ commit `13692c6`, N=24:
 
 Weekly used after v63: `~1195 / 1800 min` (soft cap `1440`)
 
+**v64 (hop-1 CE fine-tune, wrong target ids -> exposes the real bug):** commit `1e14fec`.
+CE loss reached `0.0000` but accuracy stayed `41.7%`; the misses were still prefix tokens (`Nor`,
+`Pol`, `Per`, ...). Cause: the CE targets used `tok.encode(t)[0]` **without a leading space**, so 15
+countries were trained on their prefix token. This mirrored `train_cartridge`, which tokenizes the
+target **verbatim** (`_build_training_variants`); hop-1 targets were `"France"` while the in-context
+next token is `" France"`. Hop-2 codes already carried a leading space (`" Red"`) -> `Solo B=100%`.
+**This also explains v57 `Solo A=75%` at N=12** (9/12 countries are single-token without a space).
+
+**v65 (space-prefix fix -> N=24 FULL PASS):** commit `7093b63`; prefix hop-1 targets (`" France"`) and
+the register spec with the in-context token. Result:
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline | `100%` | `100%` | `100%` | `0%` |
+| register thr=0.2/0.3/0.5 | `100%` | `100%` | `100%` | **`100%`** |
+
+- `[hop1-ce]` acc `100%` by step 50; per-fact hop-1 dump: all 24 `OK`.
+- Guards and composition are now both perfect at `N=24`: `Solo A/B/KV=100%`, composed `0->100%`.
+- Key margins unchanged (`soloA 0.052`, `soloB 0.012`) -> confirms keys/gating were never the issue.
+- `eps=0.25` remains optimal (`0.5->54.2`, `0.75->12.5` for Solo A).
+- Root cause was **data/tokenization**, not capacity, gating, ABI/standardization, or steps.
+
+Weekly used after v65: `~1296 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
