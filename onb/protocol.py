@@ -129,8 +129,11 @@ def competitive_route(
         raw_sims[n] = s_i
         open_ = s_i > thr
         if top_idx is not None:
-            open_ = open_ & (top_idx == idx)
-        gates[n] = probs[..., idx] * open_.float()
+            # Mutual exclusion: the top cartridge fires at full strength (hard 1), not a
+            # softmax share that shrinks as more close cartridges are mounted.
+            gates[n] = (open_ & (top_idx == idx)).float()
+        else:
+            gates[n] = probs[..., idx] * open_.float()
     return gates, raw_sims
 
 

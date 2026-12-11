@@ -84,7 +84,7 @@ def test_winner_take_all_suppresses_close_cartridge():
     assert base["A"].item() > 0.0 and base["B"].item() > 0.0
 
     wta, _ = competitive_route(q, {"A": kA, "B": kB}, sim_threshold=0.5, winner_take_all=True)
-    assert wta["A"].item() > 0.0
+    assert wta["A"].item() == 1.0, "WTA winner must fire at full strength (not a softmax share)"
     assert wta["B"].item() == 0.0
 
     single, _ = competitive_route(q, {"A": kA}, sim_threshold=0.5, winner_take_all=True)
