@@ -62,6 +62,8 @@ def main():
     k_max = int(os.environ.get("ONB_KMAX", "16"))
     f = int(os.environ.get("ONB_F", "4"))
     steps = int(os.environ.get("ONB_STEPS", "120"))
+    rel = int(os.environ.get("ONB_REL", "1"))
+    lam0 = float(os.environ.get("ONB_LAM", "0.0"))
     countries = [c for c in COUNTRIES if len(tok.encode(c, add_special_tokens=False)) == 1][:f]
     f = len(countries)
     ents = _entities(k_max, f)
@@ -71,7 +73,14 @@ def main():
         chunk = ents[i * f:(i + 1) * f]
         facts.append([(f"The homeland of {e} is", countries[j]) for j, e in enumerate(chunk)])
 
-    print(f"\n=== co-firing stress: Kmax={k_max}, facts/cart={f}, steps={steps} ===")
+    print(f"\n=== co-firing stress: Kmax={k_max}, facts/cart={f}, steps={steps}, "
+          f"relative={bool(rel)}, lam={lam0} ===")
+
+    def calibrate():
+        if rel:
+            auto_calibrate_threshold(rt, per_cartridge=True, relative=True, margin_z=1.0)
+        else:
+            auto_calibrate_threshold(rt)
     carts = []
     for i in range(k_max):
         c = train_cartridge(rt, f"org.cofire.{i:02d}", facts[i], rank=64, steps=steps,
@@ -88,13 +97,15 @@ def main():
             _mount(rt, carts, 0)
             rt.mount(carts[i])
             rt.mode = "eval"
-            auto_calibrate_threshold(rt)
+            rt.lam = lam0
+            calibrate()
             single.append(_acc(rt, facts[i]))
         single_acc = sum(single) / len(single)
 
         _mount(rt, carts, k)
         rt.mode = "eval"
-        auto_calibrate_threshold(rt)
+        rt.lam = lam0
+        calibrate()
 
         def eval_all(wta):
             rt.winner_take_all = wta
@@ -112,7 +123,7 @@ def main():
             return ok / n, fired / n, top1 / n
 
         acc_off, fired, top1 = eval_all(False)
-        acc_on, _, _ = eval_all(True)
+        acc_on, fired_on, _ = eval_all(True)
 
         forced = {}
         for lam in (0.0, 0.5, 0.85, 1.0):
@@ -129,9 +140,10 @@ def main():
             forced[lam] = ok / n
 
         print(f"\n[K={k}] single={single_acc*100:5.1f}% | all(WTA off)={acc_off*100:5.1f}% | "
-              f"all(WTA on)={acc_on*100:5.1f}% | fired={fired:.2f} | top1={top1*100:5.1f}%")
-        rt.lam = 0.85
-        auto_calibrate_threshold(rt)
+              f"all(WTA on)={acc_on*100:5.1f}% | fired={fired:.2f}/{fired_on:.2f} | "
+              f"top1={top1*100:5.1f}%")
+        rt.lam = lam0
+        calibrate()
         print(f"      forced-all-fire lam: " +
               " | ".join(f"lam={lam:.2f}:{v*100:5.1f}%" for lam, v in forced.items()))
 
