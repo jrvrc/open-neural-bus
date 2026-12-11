@@ -301,6 +301,13 @@ Weekly used after v66: `~1017 / 1800 min` (window reset `2026-12-11`)
 
 Weekly used after v67: `~1152 / 1800 min` (window reset `2026-12-11`)
 
+**v68 (release conformance gate -> PASS):** commit `9baae9a`, `kaggle_cross_host_demo.py`:
+- Host A (0.5B): `BarePPL 21.91 -> MountedPPL 21.91` (**0% drift**), `Solo A/B=100%`, `2-Hop KV=100%`.
+- Host B (1.5B): `22.84 -> 22.84` (0% drift), zero-shot `0/0/0` (baseline), `onb adapt` `83.3/100/83.3`.
+- All release gates pass: `pytest` 120, PPL drift `<=1%`, `Solo A/B>=95%`, `KV>=90%`.
+
+Weekly used after v68: `~1162 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
