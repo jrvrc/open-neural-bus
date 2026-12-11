@@ -87,6 +87,8 @@ def main():
                 "Fable", "Oren", "Yara", "Bram"]
     target_n = int(os.environ.get("ONB_N", "24"))
     k_kernel = int(os.environ.get("ONB_K", "64"))
+    steps_a = int(os.environ.get("ONB_STEPS_A", "600"))
+    steps_b = int(os.environ.get("ONB_STEPS_B", "600"))
     n = min(target_n, len(entities), len(countries), len(codes))
     entities, countries, codes = entities[:n], countries[:n], codes[:n]
 
@@ -98,13 +100,13 @@ def main():
     stage2 = 3
     write_slot = stage2 - 1
 
-    print(f"\n=== register ABI: N={n}, k_kernel={k_kernel}, stage2={stage2}, write_slot={write_slot} ===")
+    print(f"\n=== register ABI: N={n}, k_kernel={k_kernel}, steps_a={steps_a}, steps_b={steps_b}, stage2={stage2}, write_slot={write_slot} ===")
     prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel, k_bus=256, n_slots=6)
     rt = ONBRuntime(model, tok, prof, device=device, eps=0.25)
 
-    cart_a = train_cartridge(rt, "org.onb.homeland", facts_a, rank=128, steps=600, lr=3e-3, verbose=False)
+    cart_a = train_cartridge(rt, "org.onb.homeland", facts_a, rank=128, steps=steps_a, lr=3e-3, verbose=False)
     rt.unmount("org.onb.homeland")
-    cart_b = train_cartridge(rt, "org.onb.vaultcode", facts_b, rank=128, steps=600, lr=3e-3, verbose=False)
+    cart_b = train_cartridge(rt, "org.onb.vaultcode", facts_b, rank=128, steps=steps_b, lr=3e-3, verbose=False)
     rt.mount(cart_a)
     auto_calibrate_threshold(rt)
 
@@ -210,6 +212,22 @@ def main():
         sb = _solo_single(cart_b, facts_b, thr)
         print(f"[solo single-cart thr={thr:.2f}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}%")
 
+    # per-fact hop-1 dump (gate open, single cart): which entities fail?
+    _solo_single(cart_a, facts_a, 0.0)
+    print("  [soloA per-fact @thr=0, cart_a only]")
+    for p, t in facts_a:
+        pred, _ = rt.predict_next_token(p)
+        tag = "OK " if pred.strip() == t.strip() else "BAD"
+        print(f"    {tag} {p!r} -> {pred.strip()!r} (want {t.strip()!r})")
+
+    # eval-time spherical-cap sweep (same trained carts; gate open, single cart)
+    for eps in (0.25, 0.5, 0.75):
+        rt.eps = eps
+        sa = _solo_single(cart_a, facts_a, 0.0)
+        sb = _solo_single(cart_b, facts_b, 0.0)
+        print(f"  [eps={eps:.2f}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}%")
+    rt.eps = 0.25
+
     rt.unmount("org.onb.homeland")
     rt.unmount("org.onb.vaultcode")
     rt.mount(cart_a)
@@ -226,10 +244,10 @@ def main():
         h = capture_h(rt, [p for p, _ in cases], 0).to(rt.device)
         q = F.normalize(h.float(), dim=-1)
         k = F.normalize(cart.keys[0].float(), dim=-1)
-        ms = (q @ k.T).max(dim=-1).values
-        frac = float((ms >= cal_thr).float().mean())
-        print(f"  [{label}] maxsim mean={ms.mean():.3f} min={ms.min():.3f} "
-              f"frac>=thr({cal_thr:.2f})={frac*100:.1f}%")
+        top2 = (q @ k.T).topk(2, dim=-1).values
+        margin = top2[:, 0] - top2[:, 1]
+        print(f"  [{label}] key margin mean={margin.mean():.3f} min={margin.min():.3f} "
+              f"frac>0.10={float((margin > 0.10).float().mean())*100:.1f}%")
     rt.sim_threshold, rt.sim_thresholds = cal_thr, dict(cal_thrs)
 
     # Intent diagnostic: homeland (writer) should open on composed prompts, close on Solo B.
