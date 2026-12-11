@@ -112,6 +112,8 @@ def main():
     steps_b = int(os.environ.get("ONB_STEPS_B", "600"))
     ce_steps = int(os.environ.get("ONB_CE_STEPS", "300"))
     ce_lr = float(os.environ.get("ONB_CE_LR", "1e-3"))
+    reader_steps = int(os.environ.get("ONB_READER_STEPS", "300"))
+    reader_lr = float(os.environ.get("ONB_READER_LR", "2e-3"))
     n = min(target_n, len(entities), len(countries), len(codes))
     entities, countries, codes = entities[:n], countries[:n], codes[:n]
 
@@ -126,7 +128,7 @@ def main():
     stage2 = 3
     write_slot = stage2 - 1
 
-    print(f"\n=== register ABI: N={n}, k_kernel={k_kernel}, steps_a={steps_a}, steps_b={steps_b}, ce_steps={ce_steps}, stage2={stage2}, write_slot={write_slot} ===")
+    print(f"\n=== register ABI: N={n}, k_kernel={k_kernel}, steps_a={steps_a}, steps_b={steps_b}, ce_steps={ce_steps}, reader_steps={reader_steps}, stage2={stage2}, write_slot={write_slot} ===")
     prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel, k_bus=256, n_slots=6)
     rt = ONBRuntime(model, tok, prof, device=device, eps=0.25)
 
@@ -225,13 +227,13 @@ def main():
         module = cart_b.slot_mlps[str(s)]
         module.reg_down.weight.requires_grad_(True)
         reader_params.append(module.reg_down.weight)
-    opt = torch.optim.AdamW(reader_params, lr=2e-3)
+    opt = torch.optim.AdamW(reader_params, lr=reader_lr)
     saved = (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
              rt.cascade_union, rt.register_writer_id, rt.sim_threshold)
     rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", stage2, None
     rt.cascade_require_entry, rt.cascade_union = False, True
     rt.register_writer_id = "org.onb.homeland"
-    for step in range(1, 301):
+    for step in range(1, reader_steps + 1):
         opt.zero_grad()
         total = 0.0
         for i in range(n):
@@ -241,7 +243,7 @@ def main():
             total = total + F.cross_entropy(logits, torch.tensor(tid, device=rt.device))
         loss = total / n
         loss.backward(); torch.nn.utils.clip_grad_norm_(reader_params, 1.0); opt.step()
-        if step % 40 == 0 or step == 300:
+        if step % 40 == 0 or step == reader_steps:
             print(f"  [reader] step {step:3d} loss={loss.item():.4f}")
     (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
      rt.cascade_union, rt.register_writer_id, rt.sim_threshold) = saved
