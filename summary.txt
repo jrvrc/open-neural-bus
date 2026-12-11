@@ -6,9 +6,9 @@ State: v0.4.0 released (tag v0.4.0); main now e5dce45 after v0.4.x hardening.
 N=24 & N=48 single-pass composition: composed 1-Pass 100%, Solo A/B/KV=100 (thr0.5), 0% PPL drift.
 Hardening: (1) streamed residency opt-in -> N=1000 sparse saves 786MB (28%), output-identical;
 (2) co-firing K=4/8/16 with WTA hard-1 winner -> 100/96.9/98.4% (bug: winner was softmax-diluted;
-lam=0 beats lam=0.85 under co-fire). Cross-family cert on v0.4.0: v75 FAILED (pinned commit not on
-the old exp/cross-family-cert branch); retrying on exp/cross-family-cert-v04.
-Next: cert results, soft-KL/PyPI, then v0.5.0 span pooling (register_abi="2") + N=1000 serving.
+lam=0 beats lam=0.85 under co-fire). Cross-family cert on v0.4.0 DONE: Pythia 100/100/100, Granite 100/100/100,
+Phi 100/91.7/91.7; all 0.00 PPL drift; prompt-only == labeled. (v75 pin/branch error fixed via v04.)
+Next: merge cert docs, then soft-KL/PyPI, then v0.5.0 span pooling (register_abi="2") + N=1000 serving.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)

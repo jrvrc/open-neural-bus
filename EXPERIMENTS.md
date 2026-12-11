@@ -388,6 +388,24 @@ exclusion). Rerun:
 
 Weekly used after co-firing fix: `~1203 / 1800 min` (window reset `2026-12-11`)
 
+## 2026-12-11 — `exp/cross-family-cert-v04` (v0.4.x hardening #3) — POSITIVE
+
+**Re-certified on v0.4.0** (`b71664b`, `scripts/kaggle_cross_family_cert.py`; canon + prompt-only key
+recal + 30-step `onb adapt`):
+
+| Host | BarePPL -> MountedPPL | Solo A | Solo B | 2-Hop KV |
+|---|---:|---:|---:|---:|
+| Pythia-1.4B (fp32, GPT-NeoX) | `30.84 -> 30.84` | `100%` | `100%` | `100%` |
+| Granite-3.3-2B (fp16) | `10.73 -> 10.73` | `100%` | `100%` | `100%` |
+| Phi-4-mini (fp16, 200K vocab) | `22.69 -> 22.69` | `100%` | `91.7%` | `91.7%` |
+
+- **All three families: 0.00 PPL drift**; cross-tokenizer prompt-only (zero target labels) matches the
+  labeled `onb adapt` leg. Pythia clean-context `2-Hop KV 66.7 -> 100%` resolves the prior carried-prefix
+  caveat. Phi has one Solo B miss (`91.7%`).
+- Host A unchanged (`21.91 -> 21.91`, `100/100/100`).
+
+Weekly used after cross-family recert: `~1244 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
