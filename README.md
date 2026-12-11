@@ -2,7 +2,7 @@
 
 **Spec:** `ONB-0.1.0` | **Reference Runtime:** `v0.4.0` | **Source:** [`github.com/jrvrc/open-neural-bus`](https://github.com/jrvrc/open-neural-bus) | **Canonical Frame:** [`ONB-Canon-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | **Register ABI:** [`ONB-Register-ABI-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/register-abi-v1) ([HF mirror](https://huggingface.co/datasets/jrvr16f84/ONB-Register-ABI-v1)) | **Docs:** [`WHITEPAPER.md`](WHITEPAPER.md) | **License:** Apache 2.0
 
-[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-2-0-cross-host-demo)
+[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-4-0)
 
 An open Application Binary Interface (ABI) for **plug-and-play parametric expert cartridges (`.nmod`)** over frozen attention layers in a Transformer backbone.
 
@@ -51,7 +51,7 @@ Two `.nmod` cartridges trained **completely independently** (`org.onb.homeland` 
 
 ## Measured Results (`Qwen2.5-0.5B` & `0.5B -> 1.5B`)
 
-Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-2-0-cross-host-demo)** on two independently trained `.nmod` cartridges (`org.onb.homeland` and `org.onb.vaultcode`, zero co-training, zero router training):
+Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-4-0)** on two independently trained `.nmod` cartridges (`org.onb.homeland` and `org.onb.vaultcode`, zero co-training, zero router training):
 
 | Experiment | Bare PPL | Mounted PPL | Solo A | Solo B | 2-Hop KV | Target Rank & Notes |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -168,7 +168,7 @@ print(final, mid)  # -> " Blue", " France"
 ```
 
 ### 4. Run End-to-End 2-Hop & Cross-Host Demo
-Run directly in your browser via **[Open in Kaggle](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-2-0-cross-host-demo)**, or locally:
+Run directly in your browser via **[Open in Kaggle](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-4-0)**, or locally:
 
 ```bash
 python scripts/kaggle_cross_host_demo.py
