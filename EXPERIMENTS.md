@@ -228,6 +228,25 @@ Weekly used after v61: `~1089 / 1800 min` (soft cap `1440`)
 
 Weekly used after v62: `~1129 / 1800 min` (soft cap `1440`)
 
+**v63 (hop-1 per-fact dump + eps sweep, k=64, steps_a=1500 -> READOUT alignment is the limiter):**
+commit `13692c6`, N=24:
+
+- More hop-1 steps did not move `Solo A` (`41.7%`, calibrated; `37.5%` gate-open).
+- `eps` is not too tight: raising it destroys accuracy (`0.25->37.5`, `0.5->8.3`, `0.75->0.0` for Solo A;
+  Solo B `91.7->20.8->4.2`). `eps=0.25` is already near-optimal.
+- Key margins do **not** explain it: `soloA margin mean 0.052` vs `soloB 0.012`, yet Solo B is `100%`.
+- Per-fact hop-1 dump: every "wrong" output is a **different subword token** (`M`, `Nor`, `Pol`, `Per`,
+  `Ken`, ...), and *all 24 country targets are single-token* (verified locally). So the cartridge
+  reaches the right neighborhood but not the target's argmax -> **readout/unembedding-logit
+  alignment**, not capacity, keys, gating, or steps.
+- Register composition unchanged/robust: composed `95.8%` at thr `0.2/0.3/0.5`; `KV` baseline `75%`
+  (better than v62's `50-54%` at `k=32`, confirming keep `k=64`).
+- Next: add a **logit/CE fine-tune of hop-1** (bus-space regression does not maximize the target
+  token logit; fine-tune `cart_a` slot MLPs with cross-entropy on the answer token, as done for the
+  reader), then re-run the N=24 diagnostic.
+
+Weekly used after v63: `~1195 / 1800 min` (soft cap `1440`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
