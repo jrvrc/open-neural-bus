@@ -371,6 +371,23 @@ Weekly used after N=1000 bench: `~1167 / 1800 min` (window reset `2026-12-11`)
 
 Weekly used after co-firing stress: `~1179 / 1800 min` (window reset `2026-12-11`)
 
+**Co-firing follow-up (v73/v74, `67502c0`) — WTA bug fixed:** relative thresholds + `lam=0` still
+left `fired=K` and WTA at `29.7%` (K=16); the cause was `winner_take_all` gating the winner by its
+**softmax share** (`probs*open`), which shrinks with K. Fix: winner fires at **hard 1.0** (mutual
+exclusion). Rerun:
+
+| K | single | WTA off | **WTA on** | fired off/on | lam=0 forced | lam=0.85 forced |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4 | `100%` | `87.5%` | **`100%`** | `4/1` | `87.5%` | `81.2%` |
+| 8 | `100%` | `90.6%` | **`96.9%`** | `8/1` | `90.6%` | `68.8%` |
+| 16 | `98.4%` | `75.0%` | **`98.4%`** | `16/1` | `70.3%` | `45.3%` |
+
+- **WTA now matches single-cart accuracy** at K=4/8/16 -> multi-tenant serving should use WTA.
+- `lam=0` is best under heavy co-fire; **`lam=0.85` hurts** (`K=16: 45.3%` vs `70.3%`).
+- All-fire without WTA stays degraded -> co-firing needs mutual exclusion, not decorrelation.
+
+Weekly used after co-firing fix: `~1203 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
