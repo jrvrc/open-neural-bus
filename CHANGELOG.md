@@ -2,6 +2,15 @@
 
 All notable changes to open-neural-bus are documented here.
 
+## [Unreleased]
+
+### Added
+- **Streamed residency (opt-in, benchmarked):** `ONBRuntime(residency="streamed", residency_cache_size=...)` keeps
+  keys/neutral/register_head resident on the device and streams a cartridge's slot MLPs on gate-fire
+  behind a bounded LRU GPU cache. Default `"gpu"` (pinned) is unchanged. CPU tests assert
+  output-equivalence, lazy activation, and LRU eviction. Benchmark (N=128, T4): `~100.7 MB` saved
+  (4.8%, ~0.79 MB/cartridge) with output-identical results; `+17%` latency only when all carts fire.
+
 ## [0.4.0] - 2026-12-11
 
 Single-pass, plug-and-play 2-hop composition via the canonical register ABI, validated at N=24 and N=48.

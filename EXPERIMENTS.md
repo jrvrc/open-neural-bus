@@ -308,6 +308,31 @@ Weekly used after v67: `~1152 / 1800 min` (window reset `2026-12-11`)
 
 Weekly used after v68: `~1162 / 1800 min` (window reset `2026-12-11`)
 
+## 2026-12-11 — `exp/residency-split` (v0.4.x hardening #1) — POSITIVE
+
+**Hypothesis:** keep only keys/neutral/register_head resident on GPU and stream a cartridge's slot
+MLPs on gate-fire behind a bounded LRU cache -> lower VRAM with identical outputs.
+
+**Code (`08bdfa7`/`f6280e2`):** `ONBRuntime(residency="streamed", residency_cache_size=4)` (default
+`"gpu"` unchanged); activation on fire, LRU eviction, `resident_cartridges` diagnostic. CPU tests:
+output-equivalence, lazy closed-gate no-activation, LRU eviction (`123` pass). Benchmark:
+`scripts/kaggle_residency_bench.py` (random same-shape carts; all-fire worst case).
+
+**Result (Host A 0.5B, N=128, T4):**
+
+| mode | mount | after predict | peak | resident | predict |
+|---|---:|---:|---:|---:|---:|
+| gpu (pinned) | `2104.9 MB` | `2104.97 MB` | `2118.1 MB` | `128` | `4988 ms` |
+| streamed | `2004.2 MB` | `2007.45 MB` | `2020.6 MB` | `4` | `5845 ms` |
+
+- **`~100.7 MB` saved (`4.8%`) at N=128**, output-identical (`the`), LRU holds `4`.
+- Scales to **`~0.79 MB/cartridge`** -> ~`786 MB` at `N=1000` (the `v0.5.0` target).
+- `+17%` latency is the **worst case where all 128 carts fire**; sparse routing should be far cheaper.
+- Next: per-slot cache granularity / prefetch, stream `register_head` too, and an `N=1000` multi-tenant
+  benchmark.
+
+Weekly used after residency bench: `~1166 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
