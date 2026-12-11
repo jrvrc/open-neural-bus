@@ -146,7 +146,7 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
 ## `v0.4.x`: Hardening (after 0.4.0)
 
 - **Residency split:** keys resident on GPU, `slot_mlp` weights CPU/mmap behind an LRU GPU cache. *IN PROGRESS `exp/residency-split`*: opt-in `residency="streamed"` implemented (CPU equivalence/LRU tests, `123` pass). T4 bench: N=128 `~100.7 MB` saved (4.8%); **N=1000 sparse `786 MB` saved (28%)**, output-identical, no latency penalty; `+17%` only when all fire. Next: per-slot cache/prefetch; then co-firing `K=4-16`.
-- **Active co-firing stress (`K=4-16`):** routing collisions + Gram-Schmidt (`lam=0.85`) degradation.
+- **Active co-firing stress (`K=4-16`):** routing collisions + Gram-Schmidt (`lam=0.85`) degradation. *FINDING `exp/cofiring-stress`*: top-1 routing 100% but **all K fire** at calibrated thresholds; accuracy `93.8/75.0/43.8%` (K=4/8/16), WTA does not help, and `lam=0.85` **hurts** (K=16 `40.6%` vs `lam=0` `70.3%`). *RESOLVED `67502c0`*: the gap was **`winner_take_all` gating the winner by its softmax share**; the winner now fires at hard `1.0`, recovering `K=4/8/16 -> 100/96.9/98.4%` (single `100/100/98.4`). Use WTA for multi-tenant serving; `lam=0` beats `lam=0.85` under heavy co-fire.
 - **Cross-family / cross-architecture certification:** Pythia-1.4B, Granite, Phi-4-mini at `0` PPL drift.
 - **Soft-KL / logit-matching `onb adapt`** for same-tokenizer upgrades.
 - **Packaging:** PyPI + `onb inspect/eval/chat` + Colab/Kaggle badges.
