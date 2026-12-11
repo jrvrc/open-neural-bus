@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to open-neural-bus are documented here.
+
+## [0.4.0] - 2026-12-11
+
+Single-pass, plug-and-play 2-hop composition via the canonical register ABI, validated at N=24
+(N=48 scale run in progress).
+
+### Added
+- **Canonical register ABI v1** (`onb/register_abi.py`, `specs/register-abi-v1/`): versioned register
+  contract with normative spec, reference implementation, deterministic golden vectors, SHA-256
+  verification, and a loader that resolves a local dir, `.zip`, GitHub Release, or HF dataset
+  (`load_register_abi` / `verify_register_abi`). Published separately as `ONB-Register-ABI-v1`.
+- **Single-pass 2-hop composition (B2):** hop-1 `register_head` writes a normalized `S_bus` register;
+  hop-2 `reg_down` reads it in the same forward pass. Compose-intent routing (slot-0 key) forces the
+  writer before stage-2 and disables it at/after so the reader emits the final token.
+- `manifest.register_abi` negotiation; unsupported versions warn on `load_nmod`/`mount`.
+- Scale harness knobs: `ONB_N`, `ONB_K`, `ONB_STEPS_A/B`, `ONB_CE_STEPS/LR`.
+- Hop-1 logit/CE fine-tune option and gate/key diagnostics (single-cart ceiling, per-fact dump,
+  `eps` sweep, key margin).
+
+### Fixed
+- **Hop-1 target tokenization:** targets were tokenized verbatim without the leading space
+  (`"France"` vs in-context `" France"`), so training fit prefix tokens (`Nor`, `Pol`, …). This was
+  the root cause of the N=24 underfit (and the earlier `Solo A=75%` at N=12). Space-prefix hop-1
+  targets and the register spec; add a fail-fast single-token assertion, a docstring contract, and a
+  regression test.
+- ABI conformance tests now assert fp32-**relative** tolerance (GPU cuBLAS GEMM reorders
+  accumulation; absolute `1e-6` is not achievable at delta magnitude ~180).
+
+### Results (Host A, Qwen2.5-0.5B)
+| N | Solo A | Solo B | 2-Hop KV | composed 1-Pass |
+|---:|---:|---:|---:|---:|
+| 24 | 100% | 100% | 100% | 100% (thr 0.2/0.3/0.5) |
+| 48 | _pending v66_ | | | |
+
+- Writer `cos=1.000`; reader loss `~0.38`; `eps=0.25` optimal; composition is stable across thresholds.
+
+### Compatibility
+- Register support is opt-in and backward compatible; cartridges without `register_abi` behave as
+  before. `Solo A/B` + PPL conformance guarded by intent routing.
+
+### Tests
+- 120 passing (`pytest`).
+
+## [0.3.0]
+- Canonical `S_bus` frame (`ONB-Canon-v1`), cold-start Procrustes calibration, `winner_take_all`
+  routing, per-slot cascade infrastructure, and host-mediated `ONBRuntime.compose()` (B1).
