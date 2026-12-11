@@ -89,6 +89,8 @@ def main():
     k_kernel = int(os.environ.get("ONB_K", "64"))
     steps_a = int(os.environ.get("ONB_STEPS_A", "600"))
     steps_b = int(os.environ.get("ONB_STEPS_B", "600"))
+    ce_steps = int(os.environ.get("ONB_CE_STEPS", "300"))
+    ce_lr = float(os.environ.get("ONB_CE_LR", "1e-3"))
     n = min(target_n, len(entities), len(countries), len(codes))
     entities, countries, codes = entities[:n], countries[:n], codes[:n]
 
@@ -100,7 +102,7 @@ def main():
     stage2 = 3
     write_slot = stage2 - 1
 
-    print(f"\n=== register ABI: N={n}, k_kernel={k_kernel}, steps_a={steps_a}, steps_b={steps_b}, stage2={stage2}, write_slot={write_slot} ===")
+    print(f"\n=== register ABI: N={n}, k_kernel={k_kernel}, steps_a={steps_a}, steps_b={steps_b}, ce_steps={ce_steps}, stage2={stage2}, write_slot={write_slot} ===")
     prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel, k_bus=256, n_slots=6)
     rt = ONBRuntime(model, tok, prof, device=device, eps=0.25)
 
@@ -108,6 +110,43 @@ def main():
     rt.unmount("org.onb.homeland")
     cart_b = train_cartridge(rt, "org.onb.vaultcode", facts_b, rank=128, steps=steps_b, lr=3e-3, verbose=False)
     rt.mount(cart_a)
+
+    # Hop-1 logit/CE fine-tune: bus-space regression reaches the right region but not the target
+    # token's argmax (v63). Directly maximize the answer-token logit with the cart mounted.
+    if ce_steps > 0:
+        rt.unmount("org.onb.vaultcode")
+        rt.mount(cart_a)
+        rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", None, None
+        rt.cascade_union = False
+        rt.register_writer_id, rt.compose_writer_id = None, None
+        rt.sim_threshold, rt.sim_thresholds = 0.0, {}
+        params = [p for p in cart_a.slot_mlps.parameters()]
+        for p in params:
+            p.requires_grad_(True)
+        opt = torch.optim.AdamW(params, lr=ce_lr)
+        target_ids = [tok.encode(t, add_special_tokens=False)[0] for _, t in facts_a]
+        for step in range(1, ce_steps + 1):
+            opt.zero_grad()
+            total = 0.0
+            for (p, _), tid in zip(facts_a, target_ids):
+                enc = tok(p, return_tensors="pt").to(device)
+                logits = model(**enc).logits[0, -1, :]
+                total = total + F.cross_entropy(logits, torch.tensor(tid, device=device))
+            loss = total / n
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(params, 1.0)
+            opt.step()
+            if step % 50 == 0 or step == ce_steps:
+                with torch.no_grad():
+                    ok = 0
+                    for (p, t) in facts_a:
+                        enc = tok(p, return_tensors="pt").to(device)
+                        pred = int(model(**enc).logits[0, -1, :].argmax())
+                        ok += int(tok.decode([pred]).strip() == t.strip())
+                print(f"  [hop1-ce] step {step:3d} loss={loss.item():.4f} acc={ok/n*100:5.1f}%")
+        for p in params:
+            p.requires_grad_(False)
+
     auto_calibrate_threshold(rt)
 
     cart_a.enable_register_writer()
