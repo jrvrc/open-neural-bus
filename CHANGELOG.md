@@ -4,8 +4,7 @@ All notable changes to open-neural-bus are documented here.
 
 ## [0.4.0] - 2026-12-11
 
-Single-pass, plug-and-play 2-hop composition via the canonical register ABI, validated at N=24
-(N=48 scale run in progress).
+Single-pass, plug-and-play 2-hop composition via the canonical register ABI, validated at N=24 and N=48.
 
 ### Added
 - **Canonical register ABI v1** (`onb/register_abi.py`, `specs/register-abi-v1/`): versioned register
@@ -33,9 +32,9 @@ Single-pass, plug-and-play 2-hop composition via the canonical register ABI, val
 | N | Solo A | Solo B | 2-Hop KV | composed 1-Pass |
 |---:|---:|---:|---:|---:|
 | 24 | 100% | 100% | 100% | 100% (thr 0.2/0.3/0.5) |
-| 48 | _pending v66_ | | | |
+| 48 | 100% | 100% | 100% | 100% (thr 0.5) |
 
-- Writer `cos=1.000`; reader loss `~0.38`; `eps=0.25` optimal; composition is stable across thresholds.
+- Writer `cos=1.000`; reader loss `0.206` at N=48; `eps=0.25` optimal; composition is stable across thresholds.
 
 ### Compatibility
 - Register support is opt-in and backward compatible; cartridges without `register_abi` behave as

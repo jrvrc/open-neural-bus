@@ -287,6 +287,20 @@ Weekly used after v65: `~1296 / 1800 min` (soft cap `1440`)
 
 Weekly used after v66: `~1017 / 1800 min` (window reset `2026-12-11`)
 
+**v67 (N=48 reader-steps fix -> FULL PASS):** commit `b2e39f4`; reader steps `300->900`, lr `3e-3`:
+
+| config | Solo A | Solo B | KV | composed 1-Pass |
+|---|---:|---:|---:|---:|
+| baseline | `100%` | `100%` | `100%` | `0%` |
+| register thr=0.2/0.3 | `95.8%` | `100%` | `95.8%` | **`100%`** |
+| register thr=0.5 | `100%` | `100%` | `100%` | **`100%`** |
+
+- Reader loss `2.89 -> 0.206`; writer `cos=1.000`; hop-1 CE `100%`; all 48 facts `OK`.
+- N=48 now passes: `composed 0->100%` with `Solo A/B/KV>=95.8%` (thr 0.5 = 100/100/100).
+- Reader optimization budget, not the ABI, was the N=48 gap.
+
+Weekly used after v67: `~1152 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase
