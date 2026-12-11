@@ -162,3 +162,66 @@ def test_skipped_cartridge_never_runs_any_slot():
     for slot in range(runtime.profile.num_layers):
         runtime._apply_slot(h, slot)
     assert closed.calls == 0, "Closed cartridge executed an MLP at some slot"
+
+def test_streamed_residency_activates_on_fire_and_evicts_lru():
+    runtime, d_host, k_bus, rank = _make_runtime(n_slots=2)
+    runtime.residency = "streamed"
+    runtime.residency_cache_size = 1
+    c1 = _mount_counting_cart(runtime, "org.test.s1", k_bus, rank, 2)
+    c2 = _mount_counting_cart(runtime, "org.test.s2", k_bus, rank, 2)
+    assert runtime.resident_cartridges == [], "streamed mount should not pin weights on device"
+
+    runtime.mode = "eval"
+    h = torch.randn(1, 3, d_host)
+    runtime._active_gates = {"org.test.s1": torch.ones(1, 3)}
+    runtime._active_modes = {"org.test.s1": "full"}
+    runtime._apply_slot(h, 1)
+    assert runtime.resident_cartridges == ["org.test.s1"]
+    assert c1.calls == 1
+
+    runtime._active_gates = {"org.test.s2": torch.ones(1, 3)}
+    runtime._active_modes = {"org.test.s2": "full"}
+    runtime._apply_slot(h, 1)
+    assert runtime.resident_cartridges == ["org.test.s2"], "LRU should evict the previous cartridge"
+
+    runtime.unmount("org.test.s2")
+    assert "org.test.s2" not in runtime.resident_cartridges
+
+
+def test_streamed_residency_closed_gate_does_not_activate():
+    runtime, d_host, k_bus, rank = _make_runtime(n_slots=2)
+    runtime.residency = "streamed"
+    counter = _mount_counting_cart(runtime, "org.test.closed", k_bus, rank, 2)
+    runtime.mode = "eval"
+    runtime._active_gates = {"org.test.closed": torch.zeros(1, 3)}
+    runtime._active_modes = {"org.test.closed": "skip"}
+    runtime._apply_slot(torch.randn(1, 3, d_host), 1)
+    assert counter.calls == 0
+    assert runtime.resident_cartridges == []
+
+
+def test_streamed_residency_matches_pinned_outputs():
+    rt_gpu, d_host, k_bus, rank = _make_runtime(n_slots=2)
+    cart = Cartridge.create("org.test.eq", k_bus=k_bus, rank=rank, n_slots=2)
+    with torch.no_grad():
+        for m in cart.slot_mlps.values():
+            m.up.weight.normal_(std=0.3)
+    rt_gpu.mount(cart)
+    rt_gpu.mode = "eval"
+    gate = torch.ones(1, 3)
+    rt_gpu._active_gates = {"org.test.eq": gate}
+    rt_gpu._active_modes = {"org.test.eq": "full"}
+    h = torch.randn(1, 3, d_host)
+    out_pinned = rt_gpu._apply_slot(h, 1)
+
+    rt_stream, *_ = _make_runtime(n_slots=2)
+    rt_stream.residency = "streamed"
+    cart2 = Cartridge.create("org.test.eq", k_bus=k_bus, rank=rank, n_slots=2)
+    cart2.slot_mlps.load_state_dict(cart.slot_mlps.state_dict())
+    rt_stream.mount(cart2)
+    rt_stream.mode = "eval"
+    rt_stream._active_gates = {"org.test.eq": gate}
+    rt_stream._active_modes = {"org.test.eq": "full"}
+    out_stream = rt_stream._apply_slot(h, 1)
+
+    assert torch.equal(out_pinned, out_stream), "streamed residency must be output-identical"

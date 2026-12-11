@@ -145,7 +145,7 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
 
 ## `v0.4.x`: Hardening (after 0.4.0)
 
-- **Residency split:** keys resident on GPU, `slot_mlp` weights CPU/mmap behind an LRU GPU cache.
+- **Residency split:** keys resident on GPU, `slot_mlp` weights CPU/mmap behind an LRU GPU cache. *IN PROGRESS `exp/residency-split`*: opt-in `residency="streamed"` implemented with CPU equivalence/LRU tests (`123` pass); Kaggle VRAM/latency benchmark pending.
 - **Active co-firing stress (`K=4-16`):** routing collisions + Gram-Schmidt (`lam=0.85`) degradation.
 - **Cross-family / cross-architecture certification:** Pythia-1.4B, Granite, Phi-4-mini at `0` PPL drift.
 - **Soft-KL / logit-matching `onb adapt`** for same-tokenizer upgrades.
