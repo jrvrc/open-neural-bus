@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 
@@ -12,6 +13,7 @@ import torch.nn as nn
 from safetensors.torch import load_file, save_file
 
 from .protocol import CartridgeSlotMLP
+from .register_abi import REGISTER_ABI_VERSION, is_supported_register_abi
 
 
 @dataclass
@@ -56,6 +58,7 @@ class Cartridge:
         for module in self.slot_mlps.values():
             module.enable_register_port(register_only=register_only)
         self.expects_register = True
+        self.manifest["register_abi"] = REGISTER_ABI_VERSION
         self.manifest["register_reader"] = True
         self.manifest["register_only"] = bool(register_only)
         self.manifest["expects_register"] = True
@@ -66,6 +69,7 @@ class Cartridge:
         if self.register_head is None:
             device = next(self.slot_mlps.parameters()).device
             self.register_head = nn.Linear(self.k_bus, self.k_bus, bias=False).to(device)
+        self.manifest["register_abi"] = REGISTER_ABI_VERSION
         self.manifest["register_writer"] = True
         return self
 
@@ -107,6 +111,11 @@ def load_nmod(directory: str, device: str | torch.device = "cpu") -> Cartridge:
         n_slots=int(manifest["n_slots"]),
     )
     cart.manifest = manifest
+    if "register_abi" in manifest and not is_supported_register_abi(manifest["register_abi"]):
+        warnings.warn(
+            f"Cartridge '{manifest.get('module_id')}' declares unsupported register_abi="
+            f"{manifest['register_abi']!r}; register support will be ignored."
+        )
     w_tensors = load_file(os.path.join(directory, "weights.safetensors"), device=str(device))
     if any(k.endswith("reg_down.weight") for k in w_tensors):
         cart.enable_register_reader(register_only=bool(manifest.get("register_only", False)))

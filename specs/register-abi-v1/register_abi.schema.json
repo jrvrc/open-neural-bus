@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jrvrc/open-neural-bus/specs/register-abi-v1/register_abi.schema.json",
+  "title": "ONB-Register-ABI-v1 manifest fields",
+  "description": "Fields a .nmod manifest.json must carry to declare canonical-register support (ABI v1, single-token intermediate).",
+  "type": "object",
+  "properties": {
+    "onb_spec": {"type": "string"},
+    "module_id": {"type": "string"},
+    "k_bus": {"type": "integer", "minimum": 1},
+    "rank": {"type": "integer", "minimum": 1},
+    "n_slots": {"type": "integer", "minimum": 1},
+    "canon_id": {"type": ["string", "null"]},
+    "register_abi": {"type": "string", "enum": ["1"]},
+    "register_writer": {"type": "boolean"},
+    "register_reader": {"type": "boolean"},
+    "register_only": {"type": "boolean"},
+    "expects_register": {"type": "boolean"}
+  },
+  "required": ["k_bus", "rank", "n_slots"],
+  "dependentRequired": {
+    "register_writer": ["register_abi"],
+    "register_reader": ["register_abi"],
+    "expects_register": ["register_abi"]
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"register_abi": {"const": "1"}}},
+      "then": {"properties": {"register_only": {"type": "boolean"}}}
+    }
+  ]
+}

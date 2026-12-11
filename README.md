@@ -1,6 +1,6 @@
 # Open Neural Bus (ONB)
 
-**Spec:** `ONB-0.1.0` | **Reference Runtime:** `v0.3.0` | **Source:** [`github.com/jrvrc/open-neural-bus`](https://github.com/jrvrc/open-neural-bus) | **Canonical Frame:** [`ONB-Canon-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | **Docs:** [`WHITEPAPER.md`](WHITEPAPER.md) | **License:** Apache 2.0
+**Spec:** `ONB-0.1.0` | **Reference Runtime:** `v0.3.0` | **Source:** [`github.com/jrvrc/open-neural-bus`](https://github.com/jrvrc/open-neural-bus) | **Canonical Frame:** [`ONB-Canon-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | **Register ABI:** [`ONB-Register-ABI-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/register-abi-v1) ([HF mirror](https://huggingface.co/datasets/jrvr16f84/ONB-Register-ABI-v1)) | **Docs:** [`WHITEPAPER.md`](WHITEPAPER.md) | **License:** Apache 2.0
 
 [![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-2-0-cross-host-demo)
 

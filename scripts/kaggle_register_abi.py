@@ -5,7 +5,8 @@ encoding of the intermediate answer token. Reader (hop-2) gets a zero-init ``reg
 the composed prompt using the spec register (gold intermediate), never the writer's weights. If both
 target the same fixed spec, cartridges stay independent (plug-and-play) yet compose in one forward pass.
 
-Host A (Qwen2.5-0.5B), N=12. Composed query: "The homeland of {e} has vault code" -> code.
+Host A (Qwen2.5-0.5B), N=24 (capacity-scaled: rank 128, steps 600, k_kernel 64) sized via ONB_N.
+Composed query: "The homeland of {e} has vault code" -> code.
 """
 
 import importlib.util
@@ -24,9 +25,15 @@ pp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pp)
 
 COUNTRIES = ["France", "Japan", "Brazil", "Egypt", "Canada", "Italy",
-             "India", "Spain", "Norway", "Greece", "Mexico", "Poland"]
+             "India", "Spain", "Norway", "Greece", "Mexico", "Poland",
+             "Chile", "Peru", "Kenya", "Cuba", "Nepal", "Ghana",
+             "Qatar", "Yemen", "Sudan", "Mali", "Fiji", "Iraq",
+             "Iran", "Laos", "Oman", "Togo"]
 CODES = [" Red", " Blue", " Green", " Black", " White", " Gold",
-         " Silver", " Pink", " Brown", " Gray", " Yellow", " Orange"]
+         " Silver", " Pink", " Brown", " Gray", " Yellow", " Orange",
+         " Purple", " Cyan", " Teal", " Maroon", " Olive", " Navy",
+         " Lime", " Coral", " Beige", " Tan", " Ruby", " Jade",
+         " Amber", " Indigo", " Ivory", " Quartz"]
 
 
 def _acc(rt, cases):
@@ -74,11 +81,20 @@ def main():
     countries = [c for c in COUNTRIES if len(tok.encode(" " + c, add_special_tokens=False)) == 1]
     codes = [c for c in CODES if len(tok.encode(c, add_special_tokens=False)) == 1]
     entities = ["Vaelor", "Kaelen", "Zorath", "Lyris", "Draven", "Nyssa",
-                "Torin", "Selene", "Galen", "Mirek", "Astrid", "Corvus"]
-    n = min(len(entities), len(countries), len(codes))
+                "Torin", "Selene", "Galen", "Mirek", "Astrid", "Corvus",
+                "Riven", "Thalia", "Oberon", "Isolde", "Magnus", "Seraph",
+                "Valen", "Orin", "Kael", "Dax", "Nova", "Eira",
+                "Fable", "Oren", "Yara", "Bram"]
+    target_n = int(os.environ.get("ONB_N", "24"))
+    k_kernel = int(os.environ.get("ONB_K", "64"))
+    steps_a = int(os.environ.get("ONB_STEPS_A", "600"))
+    steps_b = int(os.environ.get("ONB_STEPS_B", "600"))
+    ce_steps = int(os.environ.get("ONB_CE_STEPS", "300"))
+    ce_lr = float(os.environ.get("ONB_CE_LR", "1e-3"))
+    n = min(target_n, len(entities), len(countries), len(codes))
     entities, countries, codes = entities[:n], countries[:n], codes[:n]
 
-    facts_a = [(f"The homeland of {e} is", countries[i]) for i, e in enumerate(entities)]
+    facts_a = [(f"The homeland of {e} is", f" {countries[i]}") for i, e in enumerate(entities)]
     facts_b = [(f"The vault code for {c} is", codes[i]) for i, c in enumerate(countries)]
     hop_pairs = [(facts_a[i][0], countries[i], codes[i]) for i in range(n)]
     composed = [(f"The homeland of {e} has vault code", codes[i]) for i, e in enumerate(entities)]
@@ -86,14 +102,51 @@ def main():
     stage2 = 3
     write_slot = stage2 - 1
 
-    print(f"\n=== register ABI: N={n}, stage2={stage2}, write_slot={write_slot} ===")
-    prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=48, k_bus=256, n_slots=6)
+    print(f"\n=== register ABI: N={n}, k_kernel={k_kernel}, steps_a={steps_a}, steps_b={steps_b}, ce_steps={ce_steps}, stage2={stage2}, write_slot={write_slot} ===")
+    prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel, k_bus=256, n_slots=6)
     rt = ONBRuntime(model, tok, prof, device=device, eps=0.25)
 
-    cart_a = train_cartridge(rt, "org.onb.homeland", facts_a, rank=64, steps=250, lr=3e-3, verbose=False)
+    cart_a = train_cartridge(rt, "org.onb.homeland", facts_a, rank=128, steps=steps_a, lr=3e-3, verbose=False)
     rt.unmount("org.onb.homeland")
-    cart_b = train_cartridge(rt, "org.onb.vaultcode", facts_b, rank=64, steps=250, lr=3e-3, verbose=False)
+    cart_b = train_cartridge(rt, "org.onb.vaultcode", facts_b, rank=128, steps=steps_b, lr=3e-3, verbose=False)
     rt.mount(cart_a)
+
+    # Hop-1 logit/CE fine-tune: bus-space regression reaches the right region but not the target
+    # token's argmax (v63). Directly maximize the answer-token logit with the cart mounted.
+    if ce_steps > 0:
+        rt.unmount("org.onb.vaultcode")
+        rt.mount(cart_a)
+        rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", None, None
+        rt.cascade_union = False
+        rt.register_writer_id, rt.compose_writer_id = None, None
+        rt.sim_threshold, rt.sim_thresholds = 0.0, {}
+        params = [p for p in cart_a.slot_mlps.parameters()]
+        for p in params:
+            p.requires_grad_(True)
+        opt = torch.optim.AdamW(params, lr=ce_lr)
+        target_ids = [tok.encode(t, add_special_tokens=False)[0] for _, t in facts_a]
+        for step in range(1, ce_steps + 1):
+            opt.zero_grad()
+            total = 0.0
+            for (p, _), tid in zip(facts_a, target_ids):
+                enc = tok(p, return_tensors="pt").to(device)
+                logits = model(**enc).logits[0, -1, :]
+                total = total + F.cross_entropy(logits, torch.tensor(tid, device=device))
+            loss = total / n
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(params, 1.0)
+            opt.step()
+            if step % 50 == 0 or step == ce_steps:
+                with torch.no_grad():
+                    ok = 0
+                    for (p, t) in facts_a:
+                        enc = tok(p, return_tensors="pt").to(device)
+                        pred = int(model(**enc).logits[0, -1, :].argmax())
+                        ok += int(tok.decode([pred]).strip() == t.strip())
+                print(f"  [hop1-ce] step {step:3d} loss={loss.item():.4f} acc={ok/n*100:5.1f}%")
+        for p in params:
+            p.requires_grad_(False)
+
     auto_calibrate_threshold(rt)
 
     cart_a.enable_register_writer()
@@ -111,7 +164,7 @@ def main():
     # 2) Writer: train W on the SAME state it sees at inference (composed prompt, homeland forced).
     rt.unmount("org.onb.vaultcode")
     X = capture_h(rt, [p for p, _ in composed], write_slot).to(rt.device)
-    specs = torch.cat([spec_register(rt, countries[i], write_slot) for i in range(n)], dim=0)
+    specs = torch.cat([spec_register(rt, f" {countries[i]}", write_slot) for i in range(n)], dim=0)
     for p in cart_a.slot_mlps.parameters():
         p.requires_grad_(False)
     cart_a.register_head.weight.requires_grad_(True)
@@ -168,6 +221,73 @@ def main():
             print(f"  [reader] step {step:3d} loss={loss.item():.4f}")
     (rt.mode, rt.cascade_slot, rt.cascade_threshold, rt.cascade_require_entry,
      rt.cascade_union, rt.register_writer_id, rt.sim_threshold) = saved
+
+    # --- gate/key diagnostic: is Solo accuracy limited by the slot MLP or by routing/gating? ---
+    cal_thr = rt.sim_threshold
+    cal_thrs = dict(rt.sim_thresholds)
+
+    def _reset_cascade():
+        rt.mode = "eval"
+        rt.cascade_slot, rt.cascade_threshold = None, None
+        rt.cascade_union, rt.cascade_require_entry = False, False
+        rt.register_writer_id, rt.compose_writer_id = None, None
+        rt._active_gates, rt._active_modes = {}, {}
+
+    def _force_thr(thr):
+        rt.sim_threshold = thr
+        rt.sim_thresholds = dict(cal_thrs) if thr == cal_thr else {}
+
+    def _solo_single(cart, cases, thr):
+        rt.unmount("org.onb.homeland")
+        rt.unmount("org.onb.vaultcode")
+        rt.mount(cart)
+        _reset_cascade()
+        _force_thr(thr)
+        return _acc(rt, cases)
+
+    print(f"\n=== gate/key diagnostic (N={n}, k_kernel={k_kernel}) ===")
+    for thr in (cal_thr, 0.0):
+        sa = _solo_single(cart_a, facts_a, thr)
+        sb = _solo_single(cart_b, facts_b, thr)
+        print(f"[solo single-cart thr={thr:.2f}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}%")
+
+    # per-fact hop-1 dump (gate open, single cart): which entities fail?
+    _solo_single(cart_a, facts_a, 0.0)
+    print("  [soloA per-fact @thr=0, cart_a only]")
+    for p, t in facts_a:
+        pred, _ = rt.predict_next_token(p)
+        tag = "OK " if pred.strip() == t.strip() else "BAD"
+        print(f"    {tag} {p!r} -> {pred.strip()!r} (want {t.strip()!r})")
+
+    # eval-time spherical-cap sweep (same trained carts; gate open, single cart)
+    for eps in (0.25, 0.5, 0.75):
+        rt.eps = eps
+        sa = _solo_single(cart_a, facts_a, 0.0)
+        sb = _solo_single(cart_b, facts_b, 0.0)
+        print(f"  [eps={eps:.2f}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}%")
+    rt.eps = 0.25
+
+    rt.unmount("org.onb.homeland")
+    rt.unmount("org.onb.vaultcode")
+    rt.mount(cart_a)
+    rt.mount(cart_b)
+    for thr in (0.0, 0.2, cal_thr):
+        _reset_cascade()
+        _force_thr(thr)
+        sa = _acc(rt, facts_a)
+        sb = _acc(rt, facts_b)
+        kv = _kv_acc(rt, hop_pairs)
+        print(f"[both thr={thr:.2f}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}% | KV={kv*100:5.1f}%")
+
+    for label, cart, cases in (("soloA", cart_a, facts_a), ("soloB", cart_b, facts_b)):
+        h = capture_h(rt, [p for p, _ in cases], 0).to(rt.device)
+        q = F.normalize(h.float(), dim=-1)
+        k = F.normalize(cart.keys[0].float(), dim=-1)
+        top2 = (q @ k.T).topk(2, dim=-1).values
+        margin = top2[:, 0] - top2[:, 1]
+        print(f"  [{label}] key margin mean={margin.mean():.3f} min={margin.min():.3f} "
+              f"frac>0.10={float((margin > 0.10).float().mean())*100:.1f}%")
+    rt.sim_threshold, rt.sim_thresholds = cal_thr, dict(cal_thrs)
 
     # Intent diagnostic: homeland (writer) should open on composed prompts, close on Solo B.
     rt.mode, rt.cascade_slot, rt.cascade_union, rt.cascade_require_entry = "eval", stage2, True, False
