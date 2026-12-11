@@ -135,6 +135,44 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
 
 ---
 
+## `v0.4.0`: Single-Pass Register ABI (shipping)
+
+- Canonical register ABI v1 (versioned manifest, loader/verifier, golden vectors) published separately
+  as `ONB-Register-ABI-v1`.
+- Single-pass 2-hop composition (B2) with compose-intent routing: N=24 `Solo A/B/KV=100%`, composed
+  `0->100%`; N=48 scale check.
+- Release gates: `pytest`, Host A `MountedPPL` drift `<=1.0%`, `Solo A/B>=95%`, `2-Hop KV>=90%`.
+
+## `v0.4.x`: Hardening (after 0.4.0)
+
+- **Residency split:** keys resident on GPU, `slot_mlp` weights CPU/mmap behind an LRU GPU cache.
+- **Active co-firing stress (`K=4-16`):** routing collisions + Gram-Schmidt (`lam=0.85`) degradation.
+- **Cross-family / cross-architecture certification:** Pythia-1.4B, Granite, Phi-4-mini at `0` PPL drift.
+- **Soft-KL / logit-matching `onb adapt`** for same-tokenizer upgrades.
+- **Packaging:** PyPI + `onb inspect/eval/chat` + Colab/Kaggle badges.
+
+## `v0.5.0`: Standard Knowledge & Scale
+
+**Theme:** multi-token intermediates + four-digit cartridge serving + established benchmarks.
+
+1. **`register_abi="2"` -- free-text / multi-token span pooling** (last-token hidden, mean-pool of the
+   generated span, or a learned span head) with the matching reader convention; publish
+   `register-abi-v2`; support chaining beyond 2 hops.
+2. **Massive multi-tenant serving `N=1,000+`:** `<100 MB` resident keys, CPU/NVMe streaming of triggered
+   payloads; 500-2,000 facts per `rank=64` cartridge.
+3. **Real benchmarks:** MQuAKE, CounterFact, WikiText-2 PPL slice + direct LoRA (merged/unmerged) and RAG
+   head-to-head.
+4. **Asymmetric "write small, read big":** train on `1.5B-3B`, re-seat on `32B-70B+`; optional
+   `K_bus=512` wide-bus profile if `K_kernel=48`/`K_bus=256` underfits.
+
+**Exit criteria:** `register_abi="2"` spec + golden vectors + loader; `N=1,000` routing/serving at
+`<100 MB` VRAM with guards held; published benchmark table; no regression of `v0.1.0` conformance
+(`MountedPPL` drift `<=1.0%`, `Solo A/B>=95%`, `2-Hop KV>=90%`).
+
+**Depends on:** `v0.4.x` residency split, co-firing stress, and cross-family certification.
+
+---
+
 ## Ecosystem, Packaging & Community Adoption
 
 - [x] Publish 100% Apache 2.0 `ONB-Canon-v1` to GitHub Releases (`canon-v1`) and Hugging Face Datasets.
