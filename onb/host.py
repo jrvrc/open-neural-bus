@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from collections import OrderedDict
 from typing import Dict, List, Optional, Tuple
 
 import torch
@@ -56,6 +57,8 @@ class ONBRuntime:
         sim_threshold: float = 0.62,
         gain: float = 1.0,
         lazy: bool = True,
+        residency: str = "gpu",
+        residency_cache_size: int = 4,
         debias_keys: bool = False,
         sim_thresholds: Optional[Dict[str, float]] = None,
         route_mode: str = "per_token",
@@ -80,6 +83,16 @@ class ONBRuntime:
         self.sim_z_thresholds: Dict[str, float] = {}
         self.gain = gain
         self.lazy = lazy
+        # Residency: "gpu" pins every mounted cartridge's weights on the device (default).
+        # "streamed" keeps only keys/neutral/register_head resident and moves a cartridge's
+        # slot MLPs to the device on demand, behind a bounded LRU GPU cache.
+        if residency not in ("gpu", "streamed"):
+            raise ValueError(f"Unknown residency {residency!r}; expected 'gpu' or 'streamed'.")
+        if residency_cache_size < 1:
+            raise ValueError("residency_cache_size must be >= 1.")
+        self.residency = residency
+        self.residency_cache_size = residency_cache_size
+        self._gpu_cache: "OrderedDict[str, None]" = OrderedDict()
         # Template-debiased routing: center both each cartridge's keys and the query on the
         # cartridge's key centroid, removing the shared prompt-template direction.
         self.debias_keys = debias_keys
@@ -180,7 +193,7 @@ class ONBRuntime:
             warnings.warn(
                 f"Cartridge '{cartridge.module_id}' canon_id={cart_canon!r} != host canon_id={self.profile.canon_id!r}."
             )
-        cartridge.to(self.device)
+        self._place_cartridge(cartridge)
         self.cartridges[cartridge.module_id] = cartridge
         saved_thr = cartridge.manifest.get("sim_threshold")
         if saved_thr is not None:
@@ -196,9 +209,47 @@ class ONBRuntime:
         else:
             self.contrastive_margins.pop(cartridge.module_id, None)
 
+    def _place_cartridge(self, cart: Cartridge) -> None:
+        """Places a mounted cartridge according to the residency policy."""
+        cart.keys = {k: v.to(self.device) for k, v in cart.keys.items()}
+        if cart.neutral is not None:
+            cart.neutral = cart.neutral.to(self.device)
+        if cart.register_head is not None:
+            cart.register_head = cart.register_head.to(self.device)
+        if self.residency == "streamed":
+            cart.slot_mlps.to("cpu")
+            self._gpu_cache.pop(cart.module_id, None)
+        else:
+            cart.slot_mlps.to(self.device)
+
+    def _activate(self, module_id: str) -> None:
+        """Streamed residency: make a cartridge's slot MLPs resident (bounded LRU)."""
+        if self.residency != "streamed":
+            return
+        cart = self.cartridges.get(module_id)
+        if cart is None:
+            return
+        if module_id in self._gpu_cache:
+            self._gpu_cache.move_to_end(module_id)
+            return
+        cart.slot_mlps.to(self.device)
+        self._gpu_cache[module_id] = None
+        while len(self._gpu_cache) > self.residency_cache_size:
+            evicted, _ = self._gpu_cache.popitem(last=False)
+            other = self.cartridges.get(evicted)
+            if other is not None:
+                other.slot_mlps.to("cpu")
+
+    @property
+    def resident_cartridges(self) -> List[str]:
+        return list(self._gpu_cache.keys()) if self.residency == "streamed" else list(self.cartridges.keys())
+
     def unmount(self, module_id: str) -> None:
-        self.cartridges.pop(module_id, None)
+        cart = self.cartridges.pop(module_id, None)
         self.contrastive_margins.pop(module_id, None)
+        self._gpu_cache.pop(module_id, None)
+        if cart is not None and self.residency == "streamed":
+            cart.slot_mlps.to("cpu")
 
     def _key_banks_and_centers(self, slot_idx: int = 0):
         banks: Dict[str, torch.Tensor] = {}
@@ -243,6 +294,7 @@ class ONBRuntime:
             if self.train_module_id not in self.cartridges:
                 raise RuntimeError("Set runtime.train_module_id before training.")
             cart = self.cartridges[self.train_module_id]
+            self._activate(self.train_module_id)
             delta_bus = cart.slot_mlps[str(slot_idx)](h_bus)
             delta_safe = self.decode_bus(delta_bus, h, slot_idx)
             if self._train_token_mask is not None:
@@ -348,6 +400,7 @@ class ONBRuntime:
                 if mode == "skip" and self.lazy:
                     # Lazy execution: closed gates never touch slot MLP weights.
                     continue
+                self._activate(mid)
                 cart_reg = read_register if getattr(cart, "expects_register", False) else None
                 if mode == "full" or not self.lazy:
                     mlp = cart.slot_mlps[str(slot_idx)]
