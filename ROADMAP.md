@@ -177,7 +177,7 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
 
 - [x] Publish 100% Apache 2.0 `ONB-Canon-v1` to GitHub Releases (`canon-v1`) and Hugging Face Datasets.
 - [x] Release `v0.2.0` (`Latest`) with updated `README.md` benchmarks and `--canon` quickstart.
-- [ ] Publish `open-neural-bus` to **PyPI** (`pip install open-neural-bus`).
+- [x] Publish `open-neural-bus` to **PyPI** (`pip install open-neural-bus==0.4.0`) — live `2026-12-12`; wheel + sdist, `twine check` passed, hashes verified.
 - [ ] Add 1-click **Open in Kaggle** / **Open in Colab** notebook badges, a 45-second terminal demo GIF, and a GitHub Social Preview banner.
 - [ ] Open `good first issue` / `help wanted` GitHub Issues tied to `v0.2.x` and `v0.3` milestones.
 - [ ] Publish an architectural deep-dive / technical report and share reproducible demos on `r/LocalLLaMA`, `Show HN`, Hugging Face Papers, `r/MachineLearning`, and open-source AI Discords/newsletters.
