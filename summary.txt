@@ -11,9 +11,11 @@ Phi 100/91.7/91.7; all 0.00 PPL drift; prompt-only == labeled. (v75 pin/branch e
 Soft-KL tested (exp/soft-kl-adapt): NEGATIVE -- same accuracy as hard CE
 (91.7/100/91.7 on 0.5B->1.5B) but 6-19x slower; hard CE stays default (feature opt-in).
 PyPI: open-neural-bus 0.4.0 + 0.4.1 PUBLISHED (wheel+sdist, twine PASSED, install verified).
-Latest (exp/canonical-readout): NEGATIVE/weak zero-shot shared readout -- Host-A-trained probe on
-Qwen2.5-1.5B: slot0 proto 20.8% / linear 16.7%, slot5 proto 31.9% / linear 25.7% (chance 4.2%, host-lm 0%).
-Bus routing transfers, fine-grained emission does not; next = canonical codebook / register training.
+Latest (exp/canonical-readout): NEGATIVE -- shared readout does not transfer fine-grained facts.
+Raw bus on 1.5B: slot0 proto 20.8%/linear 16.7%; slot5 proto 31.9%/linear 25.7% (chance 4.2%, host-lm 0%).
+Fixed codebook: 9.7-25.7%. Post-delta code emission: Host A 100% code / 100% host-lm (code_ce),
+but 1.5B zero-shot only 22.9% (code_only) / 27.1% (code_ce), chance 6.25%. Input+output bus shift,
+not target geometry, is the blocker. Next = unsupervised per-host alignment or multi-host training.
 Next: canonical-codebook readout, then v0.5.0 span pooling (register_abi="2") + N=1000 serving/benchmarks.
 
 Repo:  /home/vm/repositories/open-neural-bus
