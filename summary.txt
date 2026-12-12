@@ -2,7 +2,7 @@ ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-12
 Branch: exp/release-0.4.1 (base: main 664639d)
-State: v0.4.1 releasing (hardening: residency streamed, WTA hard-1, soft-KL opt-in, cross-family recert); v0.4.0 shipped earlier.
+State: v0.4.1 RELEASED (tag 3642c13, PyPI live; hardening: residency streamed, WTA hard-1, soft-KL opt-in, cross-family recert); v0.4.0 shipped earlier.
 N=24 & N=48 single-pass composition: composed 1-Pass 100%, Solo A/B/KV=100 (thr0.5), 0% PPL drift.
 Hardening: (1) streamed residency opt-in -> N=1000 sparse saves 786MB (28%), output-identical;
 (2) co-firing K=4/8/16 with WTA hard-1 winner -> 100/96.9/98.4% (bug: winner was softmax-diluted;

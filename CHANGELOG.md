@@ -26,6 +26,9 @@ All notable changes to open-neural-bus are documented here.
   instead of its softmax share (which shrank as more close cartridges mounted). WTA co-firing
   `K=4/8/16` recovers to `100/96.9/98.4%`; `lam=0` beats `lam=0.85` under heavy co-fire.
 
+### Packaging
+- Published to PyPI as `open-neural-bus==0.4.1` (wheel + sdist; hashes verified).
+
 ## [0.4.0] - 2026-12-11
 
 Single-pass, plug-and-play 2-hop composition via the canonical register ABI, validated at N=24 and N=48.
