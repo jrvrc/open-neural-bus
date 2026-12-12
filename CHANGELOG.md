@@ -11,6 +11,11 @@ All notable changes to open-neural-bus are documented here.
   output-equivalence, lazy activation, and LRU eviction. Benchmark (T4): N=128 `~100.7 MB` saved (4.8%); N=1000 sparse `786 MB` saved (28%),
   output-identical, no latency penalty. `+17%` only in the all-fire worst case.
 
+### Added
+- **Soft-KL adaptation (opt-in):** `onb adapt --soft-kl` + `collect_teacher_topk` /
+  `adapt_cartridge_soft_kl` match Host A top-k logits for same-tokenizer re-seating. Benchmark:
+  same accuracy as hard CE but 6-19x slower, so hard CE remains the default.
+
 ### Certification
 - **Cross-family re-cert on v0.4.0:** `Pythia-1.4B 100/100/100`, `Granite-3.3-2B 100/100/100`,
   `Phi-4-mini 100/91.7/91.7`, all `0.00` PPL drift; cross-tokenizer prompt-only (zero labels) matches
