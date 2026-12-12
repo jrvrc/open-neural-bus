@@ -472,3 +472,48 @@ def test_forced_batch_masks_rows_per_sample():
     assert not torch.allclose(off[0, 1], on[0, 1])
     assert not torch.allclose(off[0, 2], on[0, 2])
     assert torch.allclose(off[1], on[1])
+
+
+def test_train_cartridge_canonical_codes_single_token():
+    from onb.readout import make_codebook
+
+    runtime = _make_runtime()
+    codebook = make_codebook(2, runtime.profile.k_bus, seed=0)
+    codes = {"a": codebook[0], "b": codebook[1]}
+    cart = train_cartridge(
+        runtime,
+        "org.test.canonical",
+        [("ab", "a"), ("ac", "b")],
+        rank=2,
+        steps=2,
+        lr=1e-2,
+        canonical_codes=codes,
+        host_ce_weight=0.0,
+        verbose=False,
+    )
+    assert cart.manifest["canonical_readout"] is True
+    assert cart.manifest["host_ce_weight"] == 0.0
+    assert any(module.up.weight.abs().sum() > 0 for module in cart.slot_mlps.values())
+
+
+def test_train_cartridge_canonical_codes_rejects_multi_token_target():
+    from onb.readout import make_codebook
+
+    runtime = _make_runtime()
+    codebook = make_codebook(1, runtime.profile.k_bus, seed=0)
+    try:
+        train_cartridge(
+            runtime,
+            "org.test.canonical.bad",
+            [("ab", "ab")],
+            rank=2,
+            steps=1,
+            lr=1e-2,
+            canonical_codes={"ab": codebook[0]},
+            host_ce_weight=0.0,
+            verbose=False,
+        )
+    except ValueError as exc:
+        assert "single-token" in str(exc)
+    else:
+        raise AssertionError("expected canonical_codes to reject multi-token targets")

@@ -135,6 +135,9 @@ def train_cartridge(
     steps: int = 250,
     lr: float = 3e-3,
     concept_weight: float = 0.0,
+    canonical_codes: Optional[Dict[str, torch.Tensor]] = None,
+    canonical_weight: float = 1.0,
+    host_ce_weight: float = 1.0,
     key_prompts: Optional[Sequence[str]] = None,
     key_prefixes: Sequence[str] = PREFIX_POOL,
     key_prototypes: Optional[int] = None,
@@ -155,6 +158,11 @@ def train_cartridge(
     Set ``contrastive_margin > 0`` to also register a neutral key bank (defaults to
     ``CALIBRATION_TEXTS[:12]``, override with ``neutral_texts``) and store the margin in the
     manifest, so the gate uses ``max cos(q, keys) - margin * max cos(q, neutral)``.
+
+    ``canonical_codes`` adds a host-independent emission loss: the post-delta bus at the last slot
+    is pulled toward a fixed code vector for each (single-token) target, so the cartridge can be
+    decoded by nearest code without touching the host unembedding. ``host_ce_weight=0`` trains the
+    emission code only; ``1.0`` trains host CE plus the code.
     """
     n_slots = len(runtime.profile.slots)
     last_slot = n_slots - 1
@@ -178,6 +186,12 @@ def train_cartridge(
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=3e-4)
 
     variants = _build_training_variants(runtime, dataset)
+    if canonical_codes is not None:
+        missing = [target for _, target in dataset if target not in canonical_codes]
+        if missing:
+            raise ValueError(f"Missing canonical codes for targets: {missing}")
+    if host_ce_weight == 0 and canonical_codes is None:
+        raise ValueError("host_ce_weight=0 requires canonical_codes.")
     rng = random.Random(seed)
 
     for step in range(1, steps + 1):
@@ -189,12 +203,26 @@ def train_cartridge(
             step_variants = rng.sample(variants, batch_size)
         for variant in step_variants:
             p_ids = random.choice(variant.prompt_variants)
-            ids, labels = _sequence_example(p_ids, variant.target_ids)
-            loss = _sequence_loss(runtime, ids, labels)
+            if host_ce_weight > 0:
+                ids, labels = _sequence_example(p_ids, variant.target_ids)
+                loss = host_ce_weight * _sequence_loss(runtime, ids, labels)
+            else:
+                runtime.model(input_ids=p_ids)
+                loss = torch.zeros((), device=runtime.device)
             t_vec = target_vecs.get(variant.target)
             if t_vec is not None and concept_weight > 0:
                 bus_pred = F.normalize(runtime._train_bus_states[last_slot].squeeze(0), dim=-1)
                 loss = loss + concept_weight * (1.0 - (bus_pred * t_vec).sum())
+            if canonical_codes is not None:
+                if not variant.single_token:
+                    raise ValueError(
+                        f"canonical_codes supports single-token targets only; got {variant.target!r}"
+                    )
+                bus_pred = F.normalize(runtime._train_bus_states[last_slot].squeeze(0), dim=-1)
+                code = F.normalize(
+                    canonical_codes[variant.target].to(bus_pred.device).float(), dim=-1
+                )
+                loss = loss + canonical_weight * (1.0 - (bus_pred * code).sum())
             total_loss = total_loss + loss
         total_loss = total_loss / len(step_variants)
         total_loss.backward()
@@ -217,6 +245,10 @@ def train_cartridge(
     )
     if contrastive_margin > 0:
         cart.manifest["contrastive_margin"] = float(contrastive_margin)
+    if canonical_codes is not None:
+        cart.manifest["canonical_readout"] = True
+        cart.manifest["canonical_weight"] = float(canonical_weight)
+        cart.manifest["host_ce_weight"] = float(host_ce_weight)
     runtime.mode = "off"
     runtime.train_module_id = None
     return cart
