@@ -1,5 +1,46 @@
 # Experiments
 
+## 2026-12-12 — `exp/canonical-readout` — NEGATIVE / WEAK (zero-shot shared readout)
+
+**Hypothesis:** a readout trained on Host A `S_bus` states can decode facts on Host B without
+re-seating `up.weight` (the bus as the host-independent interface). This is the emission-side
+counterpart of the already-canonical routing keys.
+
+**Probe (`scripts/kaggle_bus_readout.py`, commit `a6e424d`):** 24 canonical symbols (12 homeland +
+12 vault), 6 prompt prefixes (144 states), slots `0` and `5`. Prototype / linear / MLP readouts
+trained on `Qwen2.5-0.5B` and applied **unchanged** to `Qwen2.5-1.5B` (no `up.weight` adaptation,
+no host `lm_head`). Colab T4, `ONB-Canon-v1`, fp32 teacher / fp16 student.
+
+| Host | slot | proto | linear | MLP | heldout proto | heldout linear | class-mean cos |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A `0.5B` (in-sample) | 0 | `85.4%` | — | — | — | — | `1.000` |
+| A `0.5B` (in-sample) | 5 | `83.3%` | — | — | — | — | `1.000` |
+| B `1.5B` (zero-shot) | 0 | `20.8%` | `16.7%` | `18.1%` | `22.2%` | `16.7%` | `0.632` |
+| B `1.5B` (zero-shot) | 5 | `31.9%` | `25.7%` | `24.3%` | `27.8%` | `25.0%` | `0.641` |
+
+Chance = `1/24 = 4.2%`; the current host-`lm_head` zero-shot baseline is `0%`. Host A numbers are
+in-sample (capacity check), not generalization.
+
+**Result:** the bus carries **partial** cross-host information (well above chance, `cos ≈ 0.64`),
+but a readout fit only on Host A's raw `S_bus` does **not** transfer reliably. Naive shared readout
+does not yet remove adaptation.
+
+**Interpretation:** `S_bus` at the entry/late slot is aligned enough for routing (`100%` key
+routing) but not for fine-grained symbol discrimination across model widths. A learned classifier
+inherits Host A's bus distribution instead of a host-invariant code.
+
+**Next (in order):**
+1. Train the cartridge to **emit a fixed canonical codebook** (code loss on `up`/register), then
+   decode by nearest code — the code, not the raw bus, is host-independent by construction.
+2. Evaluate the **post-delta** bus (cartridge active) rather than the raw prompt state.
+3. Use the B2 **register writer/reader**, which is trained to be host-invariant, as the readout
+   target.
+
+**Cost:** Colab T4 `~6 min`; no Kaggle GPU minutes (a queued Kaggle backup run was left pending).
+
+**Artifacts:** `onb/readout.py`, `tests/test_readout.py`, `scripts/kaggle_bus_readout.py`,
+`scripts/colab_bus_readout.py`, `notebooks/onb_bus_readout_colab.ipynb`.
+
 ## 2026-12-09 — `exp/per-slot-cascade` (single-pass 2-hop revisit) — NEGATIVE / METRIC ILL-POSED (kernels v42-v43)
 
 **Hypothesis (v42):** the original failure reused *entry-slot* keys at stage-2. Register per-slot keys

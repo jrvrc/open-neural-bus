@@ -1,7 +1,7 @@
 ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
 Date (UTC): 2026-12-12
-Branch: exp/release-0.4.1 (base: main 664639d)
+Branch: exp/canonical-readout (base: main dad31e9)
 State: v0.4.1 RELEASED (tag 3642c13, PyPI live; hardening: residency streamed, WTA hard-1, soft-KL opt-in, cross-family recert); v0.4.0 shipped earlier.
 N=24 & N=48 single-pass composition: composed 1-Pass 100%, Solo A/B/KV=100 (thr0.5), 0% PPL drift.
 Hardening: (1) streamed residency opt-in -> N=1000 sparse saves 786MB (28%), output-identical;
@@ -11,7 +11,10 @@ Phi 100/91.7/91.7; all 0.00 PPL drift; prompt-only == labeled. (v75 pin/branch e
 Soft-KL tested (exp/soft-kl-adapt): NEGATIVE -- same accuracy as hard CE
 (91.7/100/91.7 on 0.5B->1.5B) but 6-19x slower; hard CE stays default (feature opt-in).
 PyPI: open-neural-bus 0.4.0 + 0.4.1 PUBLISHED (wheel+sdist, twine PASSED, install verified).
-Next: v0.5.0 span pooling (register_abi="2") + N=1000 serving/benchmarks.
+Latest (exp/canonical-readout): NEGATIVE/weak zero-shot shared readout -- Host-A-trained probe on
+Qwen2.5-1.5B: slot0 proto 20.8% / linear 16.7%, slot5 proto 31.9% / linear 25.7% (chance 4.2%, host-lm 0%).
+Bus routing transfers, fine-grained emission does not; next = canonical codebook / register training.
+Next: canonical-codebook readout, then v0.5.0 span pooling (register_abi="2") + N=1000 serving/benchmarks.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
