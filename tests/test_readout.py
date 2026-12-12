@@ -4,8 +4,10 @@ from onb.readout import (
     CanonicalVocab,
     accuracy,
     class_prototypes,
+    fit_codebook,
     fit_linear,
     fit_mlp,
+    make_codebook,
     normalize_states,
     predict_prototypes,
 )
@@ -55,3 +57,31 @@ def test_mlp_readout_shapes_and_fit():
         logits = model(x)
     assert logits.shape == (len(y), 3)
     assert accuracy(logits.argmax(dim=-1), y) >= 0.95
+
+def test_codebook_is_unit_norm_and_orthogonal():
+    codes = make_codebook(6, 16, seed=3)
+    assert codes.shape == (6, 16)
+    assert torch.allclose(codes.norm(dim=-1), torch.ones(6), atol=1e-6)
+    gram = codes @ codes.T
+    assert torch.allclose(gram, torch.eye(6), atol=1e-5)
+
+
+def test_codebook_readout_fits_synthetic_codes():
+    codes = make_codebook(4, 32, seed=1)
+    labels = torch.arange(4).repeat_interleave(12)
+    states = codes[labels] + 0.05 * torch.randn(len(labels), 32)
+    model = fit_codebook(states, labels, codes, steps=300)
+    with torch.no_grad():
+        pred = model(states).argmax(dim=-1)
+    assert accuracy(pred, labels) >= 0.95
+
+
+def test_codebook_mlp_shapes():
+    codes = make_codebook(4, 32, seed=1)
+    labels = torch.arange(4).repeat_interleave(8)
+    states = codes[labels] + 0.05 * torch.randn(len(labels), 32)
+    model = fit_codebook(states, labels, codes, hidden=32, steps=200)
+    with torch.no_grad():
+        logits = model(states)
+    assert logits.shape == (len(labels), 4)
+    assert accuracy(logits.argmax(dim=-1), labels) >= 0.9

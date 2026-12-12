@@ -25,8 +25,10 @@ from onb.readout import (
     CanonicalVocab,
     accuracy,
     class_prototypes,
+    fit_codebook,
     fit_linear,
     fit_mlp,
+    make_codebook,
     normalize_states,
     predict_prototypes,
 )
@@ -104,7 +106,7 @@ def capture_bus(runtime, prompts, slots):
     return {slot: torch.cat(rows, dim=0) for slot, rows in captured.items()}
 
 
-def _readout_scores(train_x, train_y, test_x, test_y, n_classes):
+def _readout_scores(train_x, train_y, test_x, test_y, n_classes, codebook):
     scores = {}
     prototypes = class_prototypes(train_x, train_y, n_classes)
     scores["proto"] = accuracy(predict_prototypes(test_x, prototypes), test_y)
@@ -116,6 +118,14 @@ def _readout_scores(train_x, train_y, test_x, test_y, n_classes):
     mlp = fit_mlp(train_x, train_y, n_classes, hidden=128, steps=400)
     with torch.no_grad():
         scores["mlp"] = accuracy(mlp(test_x).argmax(dim=-1), test_y)
+
+    codebook_head = fit_codebook(train_x, train_y, codebook, steps=400)
+    with torch.no_grad():
+        scores["codebook"] = accuracy(codebook_head(test_x).argmax(dim=-1), test_y)
+
+    codebook_mlp = fit_codebook(train_x, train_y, codebook, hidden=128, steps=400)
+    with torch.no_grad():
+        scores["codebook_mlp"] = accuracy(codebook_mlp(test_x).argmax(dim=-1), test_y)
     return scores, prototypes
 
 
@@ -128,9 +138,9 @@ def _per_task_accuracy(train_x, train_y, test_x, test_y, n_classes, task_slices)
     return sum(values) / len(values)
 
 
-def _heldout_transfer(train_x, train_y, test_x, test_y, prefix_ids, n_classes, n_prefixes):
+def _heldout_transfer(train_x, train_y, test_x, test_y, prefix_ids, n_classes, n_prefixes, codebook):
     """Train on all prompt prefixes except one, evaluate on that unseen prefix."""
-    proto_values, linear_values = [], []
+    proto_values, linear_values, codebook_values = [], [], []
     for prefix in range(n_prefixes):
         fit_mask = prefix_ids != prefix
         eval_mask = prefix_ids == prefix
@@ -143,7 +153,16 @@ def _heldout_transfer(train_x, train_y, test_x, test_y, prefix_ids, n_classes, n
             linear_values.append(
                 accuracy(linear(test_x[eval_mask]).argmax(dim=-1), test_y[eval_mask])
             )
-    return sum(proto_values) / n_prefixes, sum(linear_values) / n_prefixes
+        codebook_head = fit_codebook(train_x[fit_mask], train_y[fit_mask], codebook, steps=400)
+        with torch.no_grad():
+            codebook_values.append(
+                accuracy(codebook_head(test_x[eval_mask]).argmax(dim=-1), test_y[eval_mask])
+            )
+    return (
+        sum(proto_values) / n_prefixes,
+        sum(linear_values) / n_prefixes,
+        sum(codebook_values) / n_prefixes,
+    )
 
 
 def selected_specs():
@@ -228,6 +247,7 @@ def main():
         torch.cuda.empty_cache()
 
     print(f"\nHost A states: " + ", ".join(f"slot{s}={tuple(states_a[s].shape)}" for s in slots))
+    codebook = make_codebook(len(vocab), states_a[slots[0]].shape[-1], seed=0)
     for slot in slots:
         prototypes = class_prototypes(states_a[slot], labels, len(vocab))
         pred = predict_prototypes(states_a[slot], prototypes)
@@ -248,13 +268,15 @@ def main():
         rt_h = ONBRuntime(model_h, tok_h, prof_h, device=device, eps=0.25)
         states_h = capture_bus(rt_h, prompts, slots)
         for slot in slots:
-            scores, _ = _readout_scores(states_a[slot], labels, states_h[slot], labels, len(vocab))
+            scores, _ = _readout_scores(
+                states_a[slot], labels, states_h[slot], labels, len(vocab), codebook
+            )
             per_task = _per_task_accuracy(
                 states_a[slot], labels, states_h[slot], labels, len(vocab), task_slices
             )
-            held_proto, held_linear = _heldout_transfer(
+            held_proto, held_linear, held_codebook = _heldout_transfer(
                 states_a[slot], labels, states_h[slot], labels,
-                prefix_ids, len(vocab), len(PREFIX_POOL),
+                prefix_ids, len(vocab), len(PREFIX_POOL), codebook,
             )
             protos_a = class_prototypes(states_a[slot], labels, len(vocab))
             protos_h = class_prototypes(states_h[slot], labels, len(vocab))
@@ -263,9 +285,11 @@ def main():
             )
             print(
                 f"  slot={slot} shared: proto={scores['proto']*100:.1f}% "
-                f"linear={scores['linear']*100:.1f}% mlp={scores['mlp']*100:.1f}% | "
+                f"linear={scores['linear']*100:.1f}% mlp={scores['mlp']*100:.1f}% "
+                f"codebook={scores['codebook']*100:.1f}% cb_mlp={scores['codebook_mlp']*100:.1f}% | "
                 f"per-task={per_task*100:.1f}% | heldout: proto={held_proto*100:.1f}% "
-                f"linear={held_linear*100:.1f}% | class-mean cos={mean_cos:.4f}"
+                f"linear={held_linear*100:.1f}% codebook={held_codebook*100:.1f}% | "
+                f"class-mean cos={mean_cos:.4f}"
             )
         rt_h.detach()
         del rt_h, model_h, tok_h

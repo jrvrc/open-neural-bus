@@ -82,6 +82,41 @@ class MLPReadout(nn.Module):
         return self.net(normalize_states(states))
 
 
+def make_codebook(
+    n_symbols: int,
+    k_bus: int,
+    seed: int = 0,
+    orthogonal: bool = True,
+) -> torch.Tensor:
+    """Fixed, host-independent unit-norm symbol codes (orthogonal when possible)."""
+    generator = torch.Generator().manual_seed(seed)
+    codes = torch.randn(n_symbols, k_bus, generator=generator)
+    if orthogonal and n_symbols <= k_bus:
+        basis, _ = torch.linalg.qr(codes.T)
+        codes = basis.T
+    return normalize_states(codes)
+
+
+class CodebookReadout(nn.Module):
+    """Maps a bus state to a point on a fixed canonical codebook."""
+
+    def __init__(self, k_bus: int, codebook: torch.Tensor, hidden: int | None = None):
+        super().__init__()
+        self.register_buffer("codebook", normalize_states(codebook))
+        if hidden is None:
+            self.net = nn.Linear(k_bus, k_bus)
+        else:
+            self.net = nn.Sequential(
+                nn.Linear(k_bus, hidden),
+                nn.GELU(),
+                nn.Linear(hidden, k_bus),
+            )
+
+    def forward(self, states: torch.Tensor) -> torch.Tensor:
+        z = normalize_states(self.net(normalize_states(states)))
+        return z @ self.codebook.T
+
+
 def _fit(
     model: nn.Module,
     states: torch.Tensor,
@@ -128,6 +163,34 @@ def fit_mlp(
 ) -> nn.Module:
     torch.manual_seed(seed)
     return _fit(MLPReadout(states.shape[-1], n_classes, hidden), states, labels, steps, lr, weight_decay)
+
+
+def fit_codebook(
+    states: torch.Tensor,
+    labels: torch.Tensor,
+    codebook: torch.Tensor,
+    hidden: int | None = None,
+    steps: int = 400,
+    lr: float = 1e-2,
+    weight_decay: float = 1e-2,
+    temperature: float = 0.1,
+    noise: float = 0.0,
+    seed: int = 0,
+) -> nn.Module:
+    """Trains a projection onto a fixed codebook with cosine cross-entropy."""
+    torch.manual_seed(seed)
+    x = states.float().detach()
+    y = torch.as_tensor(labels, dtype=torch.long, device=x.device)
+    model = CodebookReadout(x.shape[-1], codebook, hidden).to(x.device)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    model.train()
+    for _ in range(steps):
+        opt.zero_grad()
+        batch = x + noise * torch.randn_like(x) if noise > 0 else x
+        loss = F.cross_entropy(model(batch) / temperature, y)
+        loss.backward()
+        opt.step()
+    return model.eval()
 
 
 @torch.no_grad()
