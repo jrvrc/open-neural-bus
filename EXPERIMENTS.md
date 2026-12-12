@@ -52,10 +52,24 @@ Both variants learn the code perfectly on Host A (`100%`), and `code_ce` keeps n
 point (raw vs post-delta) is **not** the bottleneck: the cartridge's own output bus is as
 host-specific as the input bus.
 
-**Decision:** both shared-readout variants (raw state, post-delta code) are parked. The remaining
-levers are (a) **unsupervised per-host bus alignment** (mean/cov or Procrustes on generic text,
-no cartridge prompts) and (b) **multi-host readout training** (train across Qwen/Pythia/Granite,
-test on an unseen family). No Kaggle GPU used for these runs; Colab T4 only.
+**Unsupervised alignment (`aa757c5`, Colab T4; 8 facts, 192 generic calibration prompts):**
+fit host->Host-A maps on paired `CALIBRATION_TEXTS + BASE_ANCHOR_PROBES` (no fact prompts, no
+labels), then apply the Host-A readout. Results on `Qwen2.5-1.5B` (proto/linear):
+
+| slot | none | center | std | coral | procrustes | linear |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | `21.9/28.1` | `31.2/30.2` | `26.0/25.0` | `18.8/15.6` | `21.9/15.6` | `16.7/9.4` |
+| 5 | `37.5/31.2` | `31.2/22.9` | `42.7/32.3` | `20.8/21.9` | `18.8/11.5` | `11.5/6.2` |
+
+Centering/std give a modest lift (`21.9→31.2` proto at slot 0; `37.5→42.7` at slot 5), but CORAL,
+Procrustes, and ridge-linear **hurt**. A global mean/covariance shift is not the whole story:
+fine-grained entity identity remains host-specific.
+
+**Decision:** both shared-readout variants (raw state, post-delta code) and generic alignment are
+parked. The remaining lever is **multi-host readout training** (train across Qwen/Pythia/Granite,
+test on unseen Phi), which could learn invariance without deploy-time adaptation. If that also
+fails, the bus supports coarse routing but not fine-grained emission, and the honest options are
+per-host supervised re-seat or a symbolic query/table path. No Kaggle GPU used; Colab T4 only.
 
 **Interpretation:** `S_bus` at the entry/late slot is aligned enough for routing (`100%` key
 routing) but not for fine-grained symbol discrimination across model widths. A learned classifier
