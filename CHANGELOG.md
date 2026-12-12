@@ -2,7 +2,7 @@
 
 All notable changes to open-neural-bus are documented here.
 
-## [Unreleased]
+## [0.4.1] - 2026-12-12
 
 ### Added
 - **Streamed residency (opt-in, benchmarked):** `ONBRuntime(residency="streamed", residency_cache_size=...)` keeps
