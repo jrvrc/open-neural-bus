@@ -14,9 +14,10 @@ PyPI: open-neural-bus 0.4.0 + 0.4.1 PUBLISHED (wheel+sdist, twine PASSED, instal
 Latest (exp/canonical-readout): NEGATIVE -- shared readout does not transfer fine-grained facts.
 Raw bus on 1.5B: slot0 proto 20.8%/linear 16.7%; slot5 proto 31.9%/linear 25.7% (chance 4.2%).
 Fixed codebook: 9.7-25.7%. Post-delta code: Host A 100/100 but 1.5B zero-shot 22.9-27.1%.
-Unsupervised alignment (generic text): best 31.2% slot0 center / 42.7% slot5 std; coral/procrustes
-hurt. Coarse routing transfers; fine-grained emission does not. Next = multi-host readout training
-(leave-one-family-out); if that fails, per-host supervised re-seat or symbolic query/table path.
+Unsupervised alignment: best 31.2% slot0 / 42.7% slot5; coral/procrustes hurt. Multi-host readout
+(train 0.5B+1.5B+Pythia, test Granite): best 36.8% slot5 (chance 4.2%), ~2x single-host but far
+from 95%. CONCLUSION: bus is routing/composition, not fine-grained emission. Next = few-shot
+per-host re-seat (1/2/4/8 facts) or symbolic query/table; expert distillation needs re-seat too.
 Next: canonical-codebook readout, then v0.5.0 span pooling (register_abi="2") + N=1000 serving/benchmarks.
 
 Repo:  /home/vm/repositories/open-neural-bus

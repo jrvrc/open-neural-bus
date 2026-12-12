@@ -65,11 +65,29 @@ Centering/std give a modest lift (`21.9→31.2` proto at slot 0; `37.5→42.7` a
 Procrustes, and ridge-linear **hurt**. A global mean/covariance shift is not the whole story:
 fine-grained entity identity remains host-specific.
 
-**Decision:** both shared-readout variants (raw state, post-delta code) and generic alignment are
-parked. The remaining lever is **multi-host readout training** (train across Qwen/Pythia/Granite,
-test on unseen Phi), which could learn invariance without deploy-time adaptation. If that also
-fails, the bus supports coarse routing but not fine-grained emission, and the honest options are
-per-host supervised re-seat or a symbolic query/table path. No Kaggle GPU used; Colab T4 only.
+**Multi-host readout (`3951a00`, Colab T4):** one shared readout trained on bus states from
+`Qwen2.5-0.5B + Qwen2.5-1.5B + Pythia-1.4B`, tested zero-shot on held-out `Granite-3.3-2B`
+(24 symbols, 6 prefixes, alignment_cos `0.78–0.89`):
+
+| align | slot | shared proto/linear/mlp | reference-only proto/linear/mlp |
+| --- | --- | --- | --- |
+| none | 0 | `34.7/26.4/18.1` | `17.4/14.6/13.2` |
+| none | 5 | `36.8/31.2/31.2` | `29.9/27.8/18.1` |
+| center | 0 | `27.8/29.2/20.1` | `11.1/12.5/8.3` |
+| center | 5 | `34.0/27.1/28.5` | `29.2/23.6/18.1` |
+| std | 0 | `27.1/22.2/22.9` | `11.1/13.9/19.4` |
+| std | 5 | `36.1/26.4/18.8` | `25.7/29.2/17.4` |
+
+Multi-host training roughly doubles the single-host baseline (e.g. slot 5 `29.9→36.8`), but the
+best result is still `36.8%` vs `4.2%` chance and far below the `95%` conformance bar. Explicit
+alignment does not help. **Conclusion:** there is some shared coarse signal, but fine-grained
+entity identity is not host-invariant in this bus; zero-shot emission is not viable.
+
+**Decision:** the shared-readout line is closed. The bus should be treated as a
+routing/composition interface, and emission needs either (a) a cheap per-host re-seat, now worth
+testing few-shot (1/2/4/8 facts) to minimize labels, or (b) a symbolic query/table path for
+structured facts. Expert distillation still inherits the same host-specific readout unless the
+target host is re-seated. No Kaggle GPU used; Colab T4 only.
 
 **Interpretation:** `S_bus` at the entry/late slot is aligned enough for routing (`100%` key
 routing) but not for fine-grained symbol discrimination across model widths. A learned classifier
