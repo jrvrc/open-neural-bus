@@ -260,6 +260,96 @@ def adapt_cartridge(
     return cartridge
 
 
+def _soft_kl_loss(student_logits: torch.Tensor, teacher_ids: torch.Tensor,
+                  teacher_logits: torch.Tensor, temperature: float = 1.0) -> torch.Tensor:
+    """KL(teacher || student) over the teacher's top-k ids, with temperature."""
+    if temperature <= 0:
+        raise ValueError("temperature must be > 0")
+    ids = teacher_ids.to(student_logits.device).long()
+    t = teacher_logits.to(student_logits.device).float() / temperature
+    s = student_logits.float()[ids] / temperature
+    logp_t = F.log_softmax(t, dim=-1)
+    logp_s = F.log_softmax(s, dim=-1)
+    return (logp_t.exp() * (logp_t - logp_s)).sum()
+
+
+@torch.no_grad()
+def collect_teacher_topk(
+    runtime: ONBRuntime,
+    prompts: Sequence[str],
+    top_k: int = 20,
+    prefixes: Sequence[str] = PREFIX_POOL,
+) -> List[Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
+    """Host A teacher logits over the top-k next-token ids for each prompt/prefix variant.
+
+    Same-tokenizer re-seating only: the returned ids index the student's vocabulary directly.
+    Returns ``(input_ids, top_ids, top_logits)`` CPU tensors.
+    """
+    if len(runtime.cartridges) != 1:
+        raise ValueError("Soft-KL distillation requires exactly one teacher cartridge mounted.")
+    module_id = next(iter(runtime.cartridges))
+    saved_mode, saved_train = runtime.mode, runtime.train_module_id
+    runtime.train_module_id = module_id
+    out: List[Tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
+    try:
+        runtime.mode = "train"
+        for prompt in prompts:
+            for pref in prefixes:
+                p_ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+                logits = runtime.model(input_ids=p_ids).logits[0, -1, :].float()
+                k = min(int(top_k), logits.numel())
+                vals, idx = torch.topk(logits, k)
+                out.append((p_ids.cpu(), idx.cpu(), vals.cpu()))
+    finally:
+        runtime.mode, runtime.train_module_id = saved_mode, saved_train
+    return out
+
+
+def adapt_cartridge_soft_kl(
+    runtime: ONBRuntime,
+    cartridge: Cartridge,
+    teacher_data: Sequence[Tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
+    steps: int = 30,
+    lr: float = 5e-3,
+    temperature: float = 2.0,
+    ce_weight: float = 0.0,
+    verbose: bool = True,
+) -> Cartridge:
+    """Soft-label (top-k KL) re-seating: freeze keys/down, adapt `up.weight` to Host A logits.
+
+    Use for same-tokenizer upgrades (e.g. Qwen 0.5B -> 1.5B). ``teacher_data`` comes from
+    :func:`collect_teacher_topk`. ``ce_weight`` optionally adds hard CE on the teacher argmax.
+    """
+    runtime.mount(cartridge)
+    runtime.train_module_id = cartridge.module_id
+    up_params = freeze_for_adaptation(cartridge)
+    opt = torch.optim.AdamW(up_params, lr=lr, weight_decay=0.0)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.1)
+
+    for step in range(1, steps + 1):
+        opt.zero_grad()
+        runtime.mode = "train"
+        total = 0.0
+        for p_ids, t_ids, t_logits in teacher_data:
+            p_ids = p_ids.to(runtime.device)
+            logits = runtime.model(input_ids=p_ids).logits[0, -1, :]
+            loss = _soft_kl_loss(logits, t_ids, t_logits, temperature=temperature)
+            if ce_weight > 0:
+                loss = loss + ce_weight * F.cross_entropy(logits, t_ids[0].to(runtime.device).long())
+            total = total + loss
+        loss = total / max(1, len(teacher_data))
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(up_params, 1.0)
+        opt.step()
+        sched.step()
+        if verbose and (step % 10 == 0 or step == steps):
+            print(f"[soft-kl {cartridge.module_id}] step {step:3d}/{steps} | kl={loss.item():.4f}")
+
+    runtime.mode = "off"
+    runtime.train_module_id = None
+    return cartridge
+
+
 @torch.no_grad()
 def collect_anchor_teacher_deltas(
     runtime: ONBRuntime,
