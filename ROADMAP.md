@@ -173,6 +173,28 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
 
 ---
 
+## Research Spike: Learned Per-Host Interface (post-`v0.5`)
+
+- **Hypothesis:** a learned per-layer adapter around a canonical expert space `z`
+  (`A_host -> z -> router -> experts -> B_host`) makes an expert bank portable across attention
+  variants with only the per-host interface (+ router) refit — the "one adapter per host, reusable
+  across experts" alternative to the frozen zero-shot bus (`onb/readout.py`, closed negative).
+- **Prototype (`2026-12-12`, `exp/portable-interface`, CPU only):**
+  `onb/portable_interface.py` + `scripts/portable_interface_prototype.py` + 10 tests. Synthetic
+  2-layer attention-only host (`d=128`, `k_z=16`, 4 experts; Host A MHA vs Host B GQA): transplant
+  A's frozen experts into B and refit interface (+router) -> `100%` vs zero-shot `3.8%` / zeroed
+  experts `3.1%`; the router transfers (interface-only refit `100%`) with `~9k` trainable params vs
+  `137k` for full B. Frozen experts are bit-identical after training.
+- **Add-expert caveat:** adding an expert for a fresh rule with a frozen interface reaches only
+  `56%` on the new cue (old cues `100%`); interface refit + new expert + router -> `100/100`. So
+  "no per-expert host adaptation" holds only while the new expert sees an input distribution the
+  interface already covers; a genuinely new input/rule needs an interface refit.
+- **Next:** scale to a real small MoE (OLMoE/Qwen-MoE), per-layer vs shared banks, a held-out
+  structured task to test expert-content necessity, and teacher-forced expert warmup for add/remove
+  with load-balance/collapse metrics. See `EXPERIMENTS.md` 2026-12-12 `exp/portable-interface`.
+
+---
+
 ## Ecosystem, Packaging & Community Adoption
 
 - [x] Publish 100% Apache 2.0 `ONB-Canon-v1` to GitHub Releases (`canon-v1`) and Hugging Face Datasets.

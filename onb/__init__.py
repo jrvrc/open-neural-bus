@@ -3,6 +3,14 @@ from .canon import CanonBundle, build_canonical_frame, load_canon, save_canon
 from .cartridge import Cartridge, load_nmod, save_nmod
 from .eval import evaluate_conformance
 from .host import ONBRuntime
+from .portable_interface import (
+    ExpertBank,
+    HostConfig,
+    HostInterface,
+    PortableMoEBlock,
+    PortableMoELM,
+    Router,
+)
 from .subspaces import HostProfile, calibrate_host, load_host_profile, save_host_profile
 from .trainer import (
     adapt_cartridge,
@@ -23,8 +31,14 @@ __version__ = "0.4.1"
 __all__ = [
     "CanonBundle",
     "Cartridge",
+    "ExpertBank",
+    "HostConfig",
+    "HostInterface",
     "HostProfile",
     "ONBRuntime",
+    "PortableMoEBlock",
+    "PortableMoELM",
+    "Router",
     "adapt_cartridge",
     "align_cartridge_unembedding",
     "adapt_cartridge_anchor_only",
