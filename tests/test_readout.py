@@ -85,3 +85,39 @@ def test_codebook_mlp_shapes():
         logits = model(states)
     assert logits.shape == (len(labels), 4)
     assert accuracy(logits.argmax(dim=-1), labels) >= 0.9
+
+
+def test_alignment_center_matches_means():
+    from onb.readout import apply_alignment, fit_alignment
+
+    target = torch.randn(48, 16)
+    source = target + 3.0
+    W, b = fit_alignment(source, target, kind="center")
+    aligned = apply_alignment(source, W, b)
+    assert torch.allclose(aligned.mean(dim=0), target.mean(dim=0), atol=1e-5)
+
+
+def test_alignment_linear_recovers_rotation_and_shift():
+    from onb.readout import apply_alignment, fit_alignment
+
+    torch.manual_seed(0)
+    target = torch.randn(96, 16)
+    q, _ = torch.linalg.qr(torch.randn(16, 16))
+    source = target @ q.T + 0.5 * torch.randn(16)
+    W, b = fit_alignment(source, target, kind="linear", ridge=1e-3)
+    aligned = apply_alignment(source, W, b)
+    before = ((source - target) ** 2).mean()
+    after = ((aligned - target) ** 2).mean()
+    assert after < before
+
+
+def test_alignment_shapes_and_coral_runs():
+    from onb.readout import apply_alignment, fit_alignment
+
+    target = torch.randn(64, 16)
+    source = torch.randn(64, 16)
+    for kind in ("none", "std", "whiten", "coral", "procrustes"):
+        W, b = fit_alignment(source, target, kind=kind)
+        out = apply_alignment(source, W, b)
+        assert out.shape == source.shape
+        assert torch.isfinite(out).all()

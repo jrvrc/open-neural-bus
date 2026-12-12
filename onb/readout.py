@@ -165,6 +165,74 @@ def fit_mlp(
     return _fit(MLPReadout(states.shape[-1], n_classes, hidden), states, labels, steps, lr, weight_decay)
 
 
+def _shrink_cov(states: torch.Tensor, shrinkage: float) -> torch.Tensor:
+    x = states.float()
+    centered = x - x.mean(dim=0, keepdim=True)
+    cov = centered.T @ centered / max(1, x.shape[0] - 1)
+    cov = 0.5 * (cov + cov.T)
+    scale = torch.diagonal(cov).mean().clamp_min(1e-8)
+    eye = torch.eye(cov.shape[0], dtype=cov.dtype, device=cov.device)
+    return (1.0 - shrinkage) * cov + shrinkage * scale * eye
+
+
+def _cov_power(cov: torch.Tensor, power: float) -> torch.Tensor:
+    values, vectors = torch.linalg.eigh(cov)
+    values = values.clamp_min(1e-8).pow(power)
+    return (vectors * values.unsqueeze(0)) @ vectors.T
+
+
+def fit_alignment(
+    source: torch.Tensor,
+    target: torch.Tensor,
+    kind: str = "coral",
+    ridge: float = 1e-2,
+    shrinkage: float = 0.1,
+):
+    """Fits an unsupervised source->target map on paired generic-text bus states.
+
+    Returns ``(W, b)`` such that ``apply_alignment(x, W, b) == x @ W.T + b``.
+    Kinds: ``none``, ``center``, ``std``, ``whiten``, ``coral``, ``procrustes``, ``linear``.
+    """
+    src = source.float()
+    tgt = target.float()
+    if src.shape[-1] != tgt.shape[-1]:
+        raise ValueError("source and target bus dimensions differ")
+    k = src.shape[-1]
+    mu_s = src.mean(dim=0)
+    mu_t = tgt.mean(dim=0)
+    eye = torch.eye(k, dtype=src.dtype, device=src.device)
+
+    if kind == "none":
+        return eye, torch.zeros(k, dtype=src.dtype, device=src.device)
+    if kind == "center":
+        return eye, mu_t - mu_s
+    if kind == "std":
+        scale = src.std(dim=0).clamp_min(1e-6)
+        W = torch.diag(1.0 / scale)
+        return W, mu_t - W @ mu_s
+    if kind in ("whiten", "coral"):
+        cov_s = _shrink_cov(src, shrinkage)
+        W = _cov_power(cov_s, -0.5)
+        if kind == "coral":
+            W = W @ _cov_power(_shrink_cov(tgt, shrinkage), 0.5)
+        return W, mu_t - W @ mu_s
+    if kind in ("procrustes", "linear"):
+        src_c = src - mu_s
+        tgt_c = tgt - mu_t
+        if kind == "procrustes":
+            u, _, vt = torch.linalg.svd(src_c.T @ tgt_c, full_matrices=False)
+            W = u @ vt
+        else:
+            gram = src_c.T @ src_c + ridge * src.shape[0] * eye
+            W = torch.linalg.solve(gram, src_c.T @ tgt_c)
+        return W, mu_t - W @ mu_s
+    raise ValueError(f"Unknown alignment kind {kind!r}")
+
+
+def apply_alignment(states: torch.Tensor, W: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    return states.float() @ W.T + b
+
+
 def fit_codebook(
     states: torch.Tensor,
     labels: torch.Tensor,
