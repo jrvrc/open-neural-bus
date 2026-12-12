@@ -100,7 +100,22 @@ class ExpertBank(nn.Module):
         return len(self.experts)
 
     def add_expert(self, hidden: Optional[int] = None) -> "ExpertBank":
-        self.experts.append(ExpertMLP(self.k_z, hidden=hidden or self.hidden))
+        expert = ExpertMLP(self.k_z, hidden=hidden or self.hidden)
+        if len(self.experts):
+            reference = next(self.experts[0].parameters())
+            expert = expert.to(device=reference.device, dtype=reference.dtype)
+        self.experts.append(expert)
+        return self
+
+    def remove_expert(self, index: int) -> "ExpertBank":
+        """Drop one expert; the remaining experts keep their order and weights."""
+        if not 0 <= index < len(self.experts):
+            raise IndexError(f"expert index {index} out of range for {len(self.experts)}")
+        if len(self.experts) <= 1:
+            raise ValueError("cannot remove the last expert")
+        self.experts = nn.ModuleList(
+            expert for i, expert in enumerate(self.experts) if i != index
+        )
         return self
 
     def forward(self, z: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
@@ -128,12 +143,41 @@ class Router(nn.Module):
 
     @torch.no_grad()
     def add_expert(self, init_bias: float = -4.0, init_std: float = 1e-2) -> "Router":
+        """Grow the output layer by one row; the new expert starts almost switched off."""
         old = self.proj
-        new = nn.Linear(self.k_z, old.out_features + 1).to(old.weight.device)
+        new = nn.Linear(
+            self.k_z,
+            old.out_features + 1,
+            device=old.weight.device,
+            dtype=old.weight.dtype,
+        )
         new.weight[: old.out_features].copy_(old.weight)
         new.bias[: old.out_features].copy_(old.bias)
         new.weight[old.out_features].normal_(mean=0.0, std=init_std)
         new.bias[old.out_features].fill_(init_bias)
+        self.proj = new
+        return self
+
+    @torch.no_grad()
+    def remove_expert(self, index: int) -> "Router":
+        """Drop one output row; routing over the remaining experts is unchanged."""
+        old = self.proj
+        n_experts = old.out_features
+        if not 0 <= index < n_experts:
+            raise IndexError(f"expert index {index} out of range for {n_experts}")
+        if n_experts <= 1:
+            raise ValueError("cannot remove the last expert")
+        keep = [i for i in range(n_experts) if i != index]
+        new = nn.Linear(
+            self.k_z,
+            len(keep),
+            bias=old.bias is not None,
+            device=old.weight.device,
+            dtype=old.weight.dtype,
+        )
+        new.weight.copy_(old.weight[keep])
+        if old.bias is not None:
+            new.bias.copy_(old.bias[keep])
         self.proj = new
         return self
 
@@ -209,6 +253,17 @@ class PortableMoEBlock(nn.Module):
     def add_expert(self, init_bias: float = -4.0) -> "PortableMoEBlock":
         self.bank.add_expert()
         self.router.add_expert(init_bias=init_bias)
+        self.n_experts = len(self.bank)
+        return self
+
+    def remove_expert(self, index: int) -> "PortableMoEBlock":
+        """Keep ``bank`` and ``router`` in sync while dropping one expert."""
+        if not 0 <= index < len(self.bank):
+            raise IndexError(f"expert index {index} out of range for {len(self.bank)}")
+        if len(self.bank) <= 1:
+            raise ValueError("cannot remove the last expert")
+        self.router.remove_expert(index)
+        self.bank.remove_expert(index)
         self.n_experts = len(self.bank)
         return self
 
@@ -367,6 +422,13 @@ class PortableMoELM(nn.Module):
     def add_expert(self, init_bias: float = -4.0) -> "PortableMoELM":
         for block in self.blocks:
             block.add_expert(init_bias=init_bias)
+        self.config.n_experts = len(self.blocks[0].bank)
+        return self
+
+    def remove_expert(self, index: int = 0) -> "PortableMoELM":
+        """Resize every layer's router/bank; the canonical ``z`` (and adapters) stay fixed."""
+        for block in self.blocks:
+            block.remove_expert(index)
         self.config.n_experts = len(self.blocks[0].bank)
         return self
 
