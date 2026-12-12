@@ -194,7 +194,7 @@ def main():
         acc_lm = (host_lm_accuracy(rt_a, facts_a) + host_lm_accuracy(rt_a, facts_b)) / 2
         print(f"  {name:10s} code={acc_code*100:.1f}% | host-lm={acc_lm*100:.1f}%")
 
-    for cart in [c for carts in variants for c in carts.values()]:
+    for cart in [c for _, carts in variants for c in carts.values()]:
         cart.to("cpu")
     rt_a.detach()
     del rt_a, model_a, tok_a_model, prof_a

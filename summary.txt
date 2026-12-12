@@ -19,6 +19,9 @@ Next: canonical-codebook readout, then v0.5.0 span pooling (register_abi="2") + 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+Compute policy: use Kaggle by default; if the kernel is QUEUED for more than 10 min, switch
+to Colab (`colab new/run --gpu T4`). If either backend fails/reclaims, try the other.
+Kaggle core kernel was deleted to stop a stale queued run; recreate/push when needed.
 
 v54-v57 DONE — B2 SUCCESS. Compose-intent key forces writer from pos0; writer disabled at stage2;
   stage2 reader keys from real composed state; writer trained on inference-time state; eval
