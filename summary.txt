@@ -10,7 +10,7 @@ lam=0 beats lam=0.85 under co-fire). Cross-family cert on v0.4.0 DONE: Pythia 10
 Phi 100/91.7/91.7; all 0.00 PPL drift; prompt-only == labeled. (v75 pin/branch error fixed via v04.)
 Soft-KL tested (exp/soft-kl-adapt): NEGATIVE -- same accuracy as hard CE
 (91.7/100/91.7 on 0.5B->1.5B) but 6-19x slower; hard CE stays default (feature opt-in).
-PyPI: open-neural-bus 0.4.0 PUBLISHED (wheel+sdist, twine PASSED, install verified).
+PyPI: open-neural-bus 0.4.0 + 0.4.1 PUBLISHED (wheel+sdist, twine PASSED, install verified).
 Next: v0.5.0 span pooling (register_abi="2") + N=1000 serving/benchmarks.
 
 Repo:  /home/vm/repositories/open-neural-bus
