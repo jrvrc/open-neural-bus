@@ -83,11 +83,28 @@ best result is still `36.8%` vs `4.2%` chance and far below the `95%` conformanc
 alignment does not help. **Conclusion:** there is some shared coarse signal, but fine-grained
 entity identity is not host-invariant in this bus; zero-shot emission is not viable.
 
-**Decision:** the shared-readout line is closed. The bus should be treated as a
-routing/composition interface, and emission needs either (a) a cheap per-host re-seat, now worth
-testing few-shot (1/2/4/8 facts) to minimize labels, or (b) a symbolic query/table path for
-structured facts. Expert distillation still inherits the same host-specific readout unless the
-target host is re-seated. No Kaggle GPU used; Colab T4 only.
+**Few-shot re-seat (`3ff9927`, Colab T4):** Host A native `100/100/100`. Host B adapted with
+`k` fact pairs per cartridge (30 steps, fresh `up` each time); held-out = facts *not* used for
+adaptation. `Solo A/Solo B/2-Hop KV`:
+
+| k facts | held-out | all facts |
+| --- | --- | --- |
+| 0 | `0/0/0` | `0/0/0` |
+| 1 | `0/0/0` | `8.3/8.3/8.3` |
+| 2 | `0/0/0` | `8.3/16.7/8.3` |
+| 4 | `0/0/0` | `16.7/33.3/16.7` |
+| 8 | `0/0/0` | `50.0/66.7/50.0` |
+| 12 | — | `83.3/100.0/83.3` |
+
+PPL drift `0.00%` throughout. The all-fact numbers rise roughly linearly with `k` (`1/12`,
+`2/12`, …), while held-out stays at zero: re-seat is **per-fact readout memorization**, not a
+global re-seat. Few-shot is falsified; adaptation needs the full fact set, and even full
+re-seat gives `83.3%` Solo A.
+
+**Decision:** the shared-readout line is closed. The bus is a routing/composition interface;
+emission is either (a) full per-host re-seat with *all* facts (works, `83–100%`), or (b) a
+symbolic query/table path for structured facts. Expert distillation inherits the same
+host-specific readout and is not a path to label-free portability. No Kaggle GPU used; Colab T4.
 
 **Interpretation:** `S_bus` at the entry/late slot is aligned enough for routing (`100%` key
 routing) but not for fine-grained symbol discrimination across model widths. A learned classifier

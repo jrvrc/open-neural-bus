@@ -16,8 +16,10 @@ Raw bus on 1.5B: slot0 proto 20.8%/linear 16.7%; slot5 proto 31.9%/linear 25.7% 
 Fixed codebook: 9.7-25.7%. Post-delta code: Host A 100/100 but 1.5B zero-shot 22.9-27.1%.
 Unsupervised alignment: best 31.2% slot0 / 42.7% slot5; coral/procrustes hurt. Multi-host readout
 (train 0.5B+1.5B+Pythia, test Granite): best 36.8% slot5 (chance 4.2%), ~2x single-host but far
-from 95%. CONCLUSION: bus is routing/composition, not fine-grained emission. Next = few-shot
-per-host re-seat (1/2/4/8 facts) or symbolic query/table; expert distillation needs re-seat too.
+from 95%. Few-shot re-seat: held-out 0% for k=1..8; all-fact recall scales with k (k=4 16.7/33.3,
+k=8 50/66.7, k=12 83.3/100). Re-seat memorizes fitted facts; no generalization. CONCLUSION:
+bus is routing/composition, not fine-grained emission; adaptation needs all facts. Next =
+symbolic query/table for structured facts, or accept full re-seat; expert distillation needs it.
 Next: canonical-codebook readout, then v0.5.0 span pooling (register_abi="2") + N=1000 serving/benchmarks.
 
 Repo:  /home/vm/repositories/open-neural-bus
