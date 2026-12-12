@@ -406,6 +406,27 @@ recal + 30-step `onb adapt`):
 
 Weekly used after cross-family recert: `~1244 / 1800 min` (window reset `2026-12-11`)
 
+## 2026-12-12 — `exp/soft-kl-adapt` (v0.4.x #4) — NEGATIVE (no gain)
+
+**Setup (`47914bb`):** same-tokenizer Qwen2.5 `0.5B -> 1.5B`, 12 facts; compare labeled hard-CE
+`adapt_cartridge` vs soft-label KL on Host A top-20 logits (`adapt_cartridge_soft_kl`), 10/30 steps.
+
+| method | Solo A | Solo B | 2-Hop KV | time |
+|---|---:|---:|---:|---:|
+| zero-shot | `0%` | `0%` | `0%` | `0s` |
+| CE-10 | `91.7%` | `100%` | `91.7%` | `18.5s` |
+| CE-30 | `91.7%` | `100%` | `91.7%` | `55.3s` |
+| KL-10 (T=2, top-20) | `91.7%` | `100%` | `91.7%` | `119.8s` |
+| KL-30 (T=2, top-20) | `91.7%` | `100%` | `91.7%` | `357.1s` |
+| KL+CE-30 | `91.7%` | `100%` | `91.7%` | `357.8s` |
+
+- **Soft-KL gives no accuracy benefit** and is **6-19x slower** than hard CE at equal steps.
+- Recommendation: keep hard-CE `onb adapt` as the default for same-tokenizer re-seating; `--soft-kl`
+  remains opt-in (useful for logit-level diagnostics, not speed/accuracy).
+- All methods plateau at `91.7%` (one Solo A/KV miss), not a soft-KL-specific limit.
+
+Weekly used after soft-KL: `~1269 / 1800 min` (window reset `2026-12-11`)
+
 ## 2026-12-08 — `exp/capacity-interference` (ROADMAP v0.3.1 #5a + #2) — PARTIAL (kernels v29-v31)
 
 **Milestone:** #5a capacity + co-firing interference, paired with the remaining #2 paraphrase

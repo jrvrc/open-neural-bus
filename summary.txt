@@ -8,7 +8,9 @@ Hardening: (1) streamed residency opt-in -> N=1000 sparse saves 786MB (28%), out
 (2) co-firing K=4/8/16 with WTA hard-1 winner -> 100/96.9/98.4% (bug: winner was softmax-diluted;
 lam=0 beats lam=0.85 under co-fire). Cross-family cert on v0.4.0 DONE: Pythia 100/100/100, Granite 100/100/100,
 Phi 100/91.7/91.7; all 0.00 PPL drift; prompt-only == labeled. (v75 pin/branch error fixed via v04.)
-Next: merge cert docs, then soft-KL/PyPI, then v0.5.0 span pooling (register_abi="2") + N=1000 serving.
+Soft-KL tested (exp/soft-kl-adapt): NEGATIVE -- same accuracy as hard CE
+(91.7/100/91.7 on 0.5B->1.5B) but 6-19x slower; hard CE stays default (feature opt-in).
+Next: merge, PyPI, then v0.5.0 span pooling (register_abi="2") + N=1000 serving.
 
 Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
