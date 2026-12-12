@@ -22,6 +22,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import glob
 import math
 import os
 import random
@@ -37,6 +38,14 @@ from onb.portable_interface import PortableMoEBlock
 
 
 MODEL_DEFAULT = "Qwen/Qwen2.5-0.5B"
+
+
+def find_qwen(tag: str, fallback: str) -> str:
+    for path in glob.glob("/kaggle/input/**/config.json", recursive=True):
+        directory = os.path.dirname(path)
+        if "qwen" in directory.lower() and tag in directory.lower() and "gguf" not in directory.lower():
+            return directory
+    return fallback
 
 
 class PortableFFN(nn.Module):
@@ -251,12 +260,14 @@ def main() -> None:
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    print(f"Loading {args.model} on {device} ...", flush=True)
-    tok = AutoTokenizer.from_pretrained(args.model)
+    tag = "1.5b" if "1.5" in args.model else "0.5b"
+    model_path = find_qwen(tag, args.model)
+    print(f"Loading {model_path} on {device} ...", flush=True)
+    tok = AutoTokenizer.from_pretrained(model_path)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
     tok.padding_side = "left"
-    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.float32).to(device)
+    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.float32).to(device)
     model.eval()
     for param in model.parameters():
         param.requires_grad_(False)
