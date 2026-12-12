@@ -1,5 +1,81 @@
 # Experiments
 
+## 2026-12-12 — `exp/portable-interface` — POSITIVE (learned per-host interface, CPU prototype)
+
+**Hypothesis:** a learned per-layer host adapter around a canonical expert space `z` makes an
+expert bank portable across attention variants with only the per-host interface (+ router) refit —
+the "one adapter per host, reusable across experts" alternative to the frozen zero-shot bus.
+
+**ABI (`onb/portable_interface.py`):**
+
+```text
+z  = unit_norm(A_host(norm(h)))
+p  = softmax(R(z) / tau)
+y  = sum_i p_i E_i(z)          # experts are z -> z
+h' = h + B_host(y)
+```
+
+Only `A_host`, `B_host`, `R` are host/layer-specific. Includes hard top-1 routing (straight-through),
+Switch-style load-balance aux, and `add_expert` growth for both router and bank.
+
+**Probe (`scripts/portable_interface_prototype.py`, CPU, deterministic):** 2-layer attention-only
+host (the MoE is the only FFN; final logits read from the expert delta, not the residual),
+`d=128`, `k_z=16`, 4 experts (`hidden=64`), 9 cues × 32 symbols. Host A = MHA + learned pos;
+Host B = GQA + sinusoidal pos. The last cue is an expansion slot. Chance = `1/32 = 3.1%`.
+
+| run | trainable | CE loss | acc |
+| --- | ---: | ---: | ---: |
+| A / MHA end-to-end | 170,194 | 0.000 | 100.0% |
+| B / GQA scratch end-to-end | 136,786 | 0.000 | 100.0% |
+| B frozen backbone + scratch experts | 26,152 | 0.001 | 100.0% |
+| **B frozen + A experts (transplant)** | **9,128** | **0.002** | **100.0%** |
+| B frozen + A experts, **interface only** | 8,992 | 0.002 | 100.0% |
+| B frozen + random experts (control) | 9,128 | 0.057 | 99.3% |
+| B frozen + zeroed experts (path control) | 9,128 | 3.471 | 3.1% |
+| B zero-shot (ONB-style: A interface+router+experts) | 0 | 5.524 | 3.8% |
+
+Convergence (training cross-entropy), showing expert contents help sample efficiency:
+
+| run | 100 | 300 | 600 | final |
+| --- | ---: | ---: | ---: | ---: |
+| B frozen + scratch experts | 0.018 | 0.003 | 0.002 | 0.001 |
+| B frozen + A experts (transplant) | 0.033 | 0.008 | 0.003 | 0.002 |
+| B frozen + random experts | 0.048 | 0.021 | 0.003 | 0.057 |
+
+**Expert-add (fresh unseen rule on the expansion cue):**
+
+| stage | overall | old cues | new cue |
+| --- | ---: | ---: | ---: |
+| before add | 89.6% | 100.0% | 6.2% |
+| + new expert, frozen interface | 95.1% | 100.0% | 56.2% |
+| + new expert + interface refit | 100.0% | 100.0% | 100.0% |
+
+**Result:** the learned interface recovers the transplanted frozen bank at `100%` with `~9k`
+trainable params (vs `137k` full scratch), while the ONB-style zero-shot reuse of A's whole module
+set gets `3.8%` and zeroed experts get chance (`3.1%`). The **router itself transfers** when `z` is
+re-aligned (interface-only refit also `100%`). All frozen expert tensors are bit-identical after
+training.
+
+**Caveats / interpretation:**
+1. On this finite lookup, a *random* frozen bank also reaches `99.3%` after enough steps — learned
+   adapters can exploit random features. Expert content mainly buys sample efficiency (`0.048` vs
+   `0.033` at 100 steps; `0.021` vs `0.008` at 300). A held-out structured task is needed to show
+   necessity, not just faster fit.
+2. Adding an expert for a genuinely new input/rule is the bottleneck: with the interface frozen,
+   the new cue only reaches `56%` (old cues hold `100%`); refitting the per-host interface + router
+   + new expert recovers `100/100`. This is the predicted "add/representation" cost, not merely a
+   router retrain.
+
+**Next:** scale to a real small MoE (OLMoE/Qwen-MoE), per-layer expert banks vs shared, a held-out
+structured task to test expert-content necessity, and teacher-forced expert warmup for add/remove
+with load-balance/collapse metrics.
+
+**Cost:** CPU only; no Kaggle GPU minutes. `135` tests pass (`10` new in
+`tests/test_portable_interface.py`).
+
+**Artifacts:** `onb/portable_interface.py`, `tests/test_portable_interface.py`,
+`scripts/portable_interface_prototype.py`; exports in `onb/__init__.py`.
+
 ## 2026-12-09 — `exp/per-slot-cascade` (single-pass 2-hop revisit) — NEGATIVE / METRIC ILL-POSED (kernels v42-v43)
 
 **Hypothesis (v42):** the original failure reused *entry-slot* keys at stage-2. Register per-slot keys
