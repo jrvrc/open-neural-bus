@@ -59,7 +59,11 @@ class TrainingVariant:
         return self.target_ids.numel() == 1
 
 
-def _build_training_variants(runtime: ONBRuntime, dataset: List[Tuple[str, str]]) -> List[TrainingVariant]:
+def _build_training_variants(
+    runtime: ONBRuntime,
+    dataset: List[Tuple[str, str]],
+    prefixes: Sequence[str] = PREFIX_POOL,
+) -> List[TrainingVariant]:
     """Tokenizes targets verbatim (single- or multi-token).
 
     Targets MUST be written as they appear **in context** -- include the leading space for a word
@@ -73,7 +77,7 @@ def _build_training_variants(runtime: ONBRuntime, dataset: List[Tuple[str, str]]
             raise ValueError(f"Target '{target}' tokenizes to an empty sequence.")
         p_variants = [
             runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
-            for pref in PREFIX_POOL
+            for pref in prefixes
         ]
         variants.append(
             TrainingVariant(
@@ -138,6 +142,7 @@ def train_cartridge(
     canonical_codes: Optional[Dict[str, torch.Tensor]] = None,
     canonical_weight: float = 1.0,
     host_ce_weight: float = 1.0,
+    prefixes: Sequence[str] = PREFIX_POOL,
     key_prompts: Optional[Sequence[str]] = None,
     key_prefixes: Sequence[str] = PREFIX_POOL,
     key_prototypes: Optional[int] = None,
@@ -185,7 +190,7 @@ def train_cartridge(
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=3e-4)
 
-    variants = _build_training_variants(runtime, dataset)
+    variants = _build_training_variants(runtime, dataset, prefixes=prefixes)
     if canonical_codes is not None:
         missing = [target for _, target in dataset if target not in canonical_codes]
         if missing:

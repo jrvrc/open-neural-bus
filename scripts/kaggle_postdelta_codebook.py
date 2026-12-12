@@ -59,16 +59,16 @@ def host_lm_accuracy(runtime, facts):
     return ok / max(1, len(facts))
 
 
-def variant_prompts(facts):
+def variant_prompts(facts, prefixes):
     prompts, targets = [], []
     for prompt, target in facts:
-        for prefix in PREFIX_POOL:
+        for prefix in prefixes:
             prompts.append(prefix + prompt)
             targets.append(target)
     return prompts, targets
 
 
-def train_pair(runtime, facts_a, facts_b, codes, host_ce_weight, steps, lr=3e-3):
+def train_pair(runtime, facts_a, facts_b, codes, host_ce_weight, steps, prefixes, lr=3e-3):
     for module_id in list(runtime.cartridges):
         runtime.unmount(module_id)
     cart_a = train_cartridge(
@@ -81,6 +81,7 @@ def train_pair(runtime, facts_a, facts_b, codes, host_ce_weight, steps, lr=3e-3)
         canonical_codes=codes,
         canonical_weight=1.0,
         host_ce_weight=host_ce_weight,
+        prefixes=prefixes,
     )
     runtime.unmount(HOMELAND)
     cart_b = train_cartridge(
@@ -93,17 +94,18 @@ def train_pair(runtime, facts_a, facts_b, codes, host_ce_weight, steps, lr=3e-3)
         canonical_codes=codes,
         canonical_weight=1.0,
         host_ce_weight=host_ce_weight,
+        prefixes=prefixes,
     )
     runtime.mount(cart_a)
     return {HOMELAND: cart_a, VAULTCODE: cart_b}
 
 
-def train_ce_only(runtime, facts_a, facts_b, steps, lr=3e-3):
+def train_ce_only(runtime, facts_a, facts_b, steps, prefixes, lr=3e-3):
     for module_id in list(runtime.cartridges):
         runtime.unmount(module_id)
-    cart_a = train_cartridge(runtime, HOMELAND, facts_a, rank=64, steps=steps, lr=lr)
+    cart_a = train_cartridge(runtime, HOMELAND, facts_a, rank=64, steps=steps, lr=lr, prefixes=prefixes)
     runtime.unmount(HOMELAND)
-    cart_b = train_cartridge(runtime, VAULTCODE, facts_b, rank=64, steps=steps, lr=lr)
+    cart_b = train_cartridge(runtime, VAULTCODE, facts_b, rank=64, steps=steps, lr=lr, prefixes=prefixes)
     runtime.mount(cart_a)
     return {HOMELAND: cart_a, VAULTCODE: cart_b}
 
@@ -118,7 +120,11 @@ def main():
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     qwen_path = br.find_model("0.5b", "Qwen/Qwen2.5-0.5B")
     specs = selected_specs()
-    steps = int(os.environ.get("ONB_POSTDELTA_STEPS", "400"))
+    steps = int(os.environ.get("ONB_POSTDELTA_STEPS", "250"))
+    n_facts = int(os.environ.get("ONB_POSTDELTA_N", "8"))
+    n_prefixes = int(os.environ.get("ONB_POSTDELTA_PREFIXES", "3"))
+    prefixes = list(PREFIX_POOL[:max(1, n_prefixes)])
+    variant_names = {v.strip() for v in os.environ.get("ONB_POSTDELTA_VARIANTS", "code_only,code_ce").split(",") if v.strip()}
 
     tok_a = br.load_tokenizer(qwen_path, "Qwen/Qwen2.5-0.5B")
     target_paths = {spec["key"]: br.find_model(spec["tag"], spec["hf"]) for spec in specs}
@@ -134,14 +140,15 @@ def main():
         return
 
     all_tokenizers = [tok_a] + [target_tokenizers[spec["key"]] for spec in available]
-    facts_a, facts_b, _, _ = build_cross_tokenizer_facts(all_tokenizers, n_facts=12)
+    facts_a, facts_b, _, _ = build_cross_tokenizer_facts(all_tokenizers, n_facts=n_facts)
     entries = list(facts_a) + list(facts_b)
     vocab = CanonicalVocab([target for _, target in entries])
     codebook = make_codebook(len(vocab), 256, seed=0)
     codes = {target: codebook[vocab.encode(target)] for _, target in entries}
-    prompts_a, targets_a = variant_prompts(facts_a)
-    prompts_b, targets_b = variant_prompts(facts_b)
-    print(f"Symbols: {len(vocab)} | steps: {steps} | codebook: {tuple(codebook.shape)}")
+    prompts_a, targets_a = variant_prompts(facts_a, prefixes)
+    prompts_b, targets_b = variant_prompts(facts_b, prefixes)
+    print(f"Symbols: {len(vocab)} | facts: {len(facts_a)} | prefixes: {len(prefixes)} | "
+          f"steps: {steps} | variants: {sorted(variant_names)} | codebook: {tuple(codebook.shape)}")
 
     try:
         canon = load_canon("ONB-Canon-v1")
@@ -166,9 +173,12 @@ def main():
     reference_anchors = prof_a.reference_anchors
 
     variants = []
-    variants.append(("code_only", train_pair(rt_a, facts_a, facts_b, codes, 0.0, steps)))
-    variants.append(("code_ce", train_pair(rt_a, facts_a, facts_b, codes, 1.0, steps)))
-    variants.append(("ce_only", train_ce_only(rt_a, facts_a, facts_b, steps)))
+    if "code_only" in variant_names:
+        variants.append(("code_only", train_pair(rt_a, facts_a, facts_b, codes, 0.0, steps, prefixes)))
+    if "code_ce" in variant_names:
+        variants.append(("code_ce", train_pair(rt_a, facts_a, facts_b, codes, 1.0, steps, prefixes)))
+    if "ce_only" in variant_names:
+        variants.append(("ce_only", train_ce_only(rt_a, facts_a, facts_b, steps, prefixes)))
 
     print("\n--- Host A (in-sample) ---")
     for name, carts in variants:
