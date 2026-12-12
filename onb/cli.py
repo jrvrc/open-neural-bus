@@ -18,8 +18,10 @@ from .trainer import (
     adapt_cartridge,
     adapt_cartridge_anchor_only,
     adapt_cartridge_prompt_only,
+    adapt_cartridge_soft_kl,
     collect_anchor_teacher_deltas,
     collect_prompt_teacher_completions,
+    collect_teacher_topk,
     train_cartridge,
 )
 
@@ -30,13 +32,14 @@ _DTYPE_MAP = {
 }
 
 
-def _data_free_requires_shared_vocab(*, anchor_only: bool, unembed_align: bool, prompt_only: bool) -> bool:
+def _data_free_requires_shared_vocab(*, anchor_only: bool, unembed_align: bool, prompt_only: bool,
+                                     soft_kl: bool = False) -> bool:
     """Prompt-only re-tokenizes decoded teacher completions, so it works across tokenizers.
 
     The logit-space data-free modes (anchor-delta distillation, unembedding alignment) require an
     identical teacher/student vocabulary; prompt-only does not.
     """
-    return (anchor_only or unembed_align) and not prompt_only
+    return (anchor_only or unembed_align or soft_kl) and not prompt_only
 
 
 def _load_facts(path: str) -> list[tuple[str, str]]:
@@ -116,6 +119,11 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Data-free: closed-form unembedding alignment of up.weight (no facts/optimization)")
     p_ad.add_argument("--prompt-only", action="store_true",
                       help="Prompt-only: Host A pseudo-labels from prompts (no target labels)")
+    p_ad.add_argument("--soft-kl", action="store_true",
+                      help="Soft-label KL on Host A top-k logits (same-tokenizer hosts; no target labels)")
+    p_ad.add_argument("--soft-temperature", type=float, default=2.0, help="Temperature for --soft-kl")
+    p_ad.add_argument("--soft-ce-weight", type=float, default=0.0,
+                      help="Optional hard-CE weight added to --soft-kl")
     p_ad.add_argument("--prompts-file", default=None,
                       help="Text file with one prompt per line for --prompt-only")
     p_ad.add_argument("--max-new-tokens", type=int, default=1,
@@ -236,20 +244,20 @@ def main() -> None:
               f"(rank={cartridge.rank}, slots={cartridge.n_slots}, keys={cartridge.manifest.get('n_keys')})")
 
     elif args.cmd == "adapt":
-        modes = [args.anchor_only, args.unembed_align, args.prompt_only]
+        modes = [args.anchor_only, args.unembed_align, args.prompt_only, args.soft_kl]
         if sum(bool(m) for m in modes) > 1:
-            raise ValueError("Specify only one of --anchor-only / --unembed-align / --prompt-only.")
-        data_free = args.anchor_only or args.unembed_align or args.prompt_only
+            raise ValueError("Specify only one of --anchor-only / --unembed-align / --prompt-only / --soft-kl.")
+        data_free = args.anchor_only or args.unembed_align or args.prompt_only or args.soft_kl
         if not data_free and not args.data:
             raise ValueError("--data is required unless a data-free mode is set.")
         if data_free and not args.teacher_host:
             raise ValueError("Data-free modes require --teacher-host (the source Host A profile).")
-        if args.prompt_only and not args.prompts_file:
-            raise ValueError("--prompt-only requires --prompts-file (one prompt per line).")
+        if (args.prompt_only or args.soft_kl) and not args.prompts_file:
+            raise ValueError("--prompt-only / --soft-kl require --prompts-file (one prompt per line).")
 
         teacher_profile = teacher_model = teacher_tok = None
-        probes = teacher_deltas = teacher_targets = None
-        prompts = _load_prompts(args.prompts_file) if args.prompt_only else None
+        probes = teacher_deltas = teacher_targets = teacher_data = None
+        prompts = _load_prompts(args.prompts_file) if (args.prompt_only or args.soft_kl) else None
         if data_free:
             teacher_profile = load_host_profile(args.teacher_host, device=args.device)
             teacher_model_name = args.teacher_model or teacher_profile.model_name
@@ -260,7 +268,7 @@ def main() -> None:
                 teacher_model_name, torch_dtype=_DTYPE_MAP[args.dtype]
             ).to(args.device)
 
-        if args.anchor_only or args.prompt_only:
+        if args.anchor_only or args.prompt_only or args.soft_kl:
             teacher_runtime = ONBRuntime(
                 teacher_model, teacher_tok, teacher_profile, device=args.device, eps=args.eps, gain=args.gain
             )
@@ -269,10 +277,12 @@ def main() -> None:
                 probes, teacher_deltas = collect_anchor_teacher_deltas(
                     teacher_runtime, ANCHOR_PROBES, max_probes=args.max_probes
                 )
-            else:
+            elif args.prompt_only:
                 teacher_targets = collect_prompt_teacher_completions(
                     teacher_runtime, prompts, max_new_tokens=args.max_new_tokens,
                 )
+            else:
+                teacher_data = collect_teacher_topk(teacher_runtime, prompts, top_k=args.top_k)
             teacher_runtime.detach()
             del teacher_model, teacher_runtime
             teacher_model = None
@@ -286,7 +296,8 @@ def main() -> None:
             tok.pad_token = tok.eos_token
         model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=_DTYPE_MAP[args.dtype]).to(args.device)
         if data_free and _data_free_requires_shared_vocab(
-            anchor_only=args.anchor_only, unembed_align=args.unembed_align, prompt_only=args.prompt_only,
+            anchor_only=args.anchor_only, unembed_align=args.unembed_align,
+            prompt_only=args.prompt_only, soft_kl=args.soft_kl,
         ) and tok.get_vocab() != teacher_tok.get_vocab():
             raise ValueError(
                 "Anchor/unembed data-free modes require identical teacher/student tokenizers; "
@@ -314,6 +325,12 @@ def main() -> None:
                     runtime, cartridge, prompts, teacher_targets, steps=args.steps, lr=args.lr,
                 )
                 mode = "prompt-only distillation (Host A pseudo-labels, no targets)"
+            elif args.soft_kl:
+                adapt_cartridge_soft_kl(
+                    runtime, cartridge, teacher_data, steps=args.steps, lr=args.lr,
+                    temperature=args.soft_temperature, ce_weight=args.soft_ce_weight,
+                )
+                mode = "soft-KL distillation (Host A top-k logits, no targets)"
             else:
                 adapt_cartridge(runtime, cartridge, _load_facts(args.data), steps=args.steps, lr=args.lr)
                 mode = "labeled facts"
