@@ -64,6 +64,9 @@ Single-pass, plug-and-play 2-hop composition via the canonical register ABI, val
 - Register support is opt-in and backward compatible; cartridges without `register_abi` behave as
   before. `Solo A/B` + PPL conformance guarded by intent routing.
 
+### Packaging
+- Published to PyPI as `open-neural-bus==0.4.0` (wheel + sdist); `onb` console script.
+
 ### Tests
 - 120 passing (`pytest`).
 
