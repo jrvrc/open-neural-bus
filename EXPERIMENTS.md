@@ -25,16 +25,30 @@ in-sample (capacity check), not generalization.
 but a readout fit only on Host A's raw `S_bus` does **not** transfer reliably. Naive shared readout
 does not yet remove adaptation.
 
+**Fixed-codebook follow-up (`4576d02`):** orthogonal unit codes `C ∈ R^{24×256}` + cosine-CE
+projection (`codebook`, and `codebook_mlp` with a 128-wide hidden layer). Same probe:
+
+| Host | slot | codebook | codebook_mlp | heldout codebook |
+| --- | --- | --- | --- | --- |
+| B `1.5B` | 0 | `9.7%` | `11.8%` | `11.1%` |
+| B `1.5B` | 5 | `25.7%` | `22.2%` | `23.6%` |
+
+Codebook did **not** improve transfer (slot 0 got worse than the prototype baseline), so the
+failure is the **input** bus-state shift, not the output target geometry. Training the *cartridge*
+to emit the code (post-delta bus), or aligning the host bus distribution without labels, is the
+next lever. Raw-state readout is parked.
+
 **Interpretation:** `S_bus` at the entry/late slot is aligned enough for routing (`100%` key
 routing) but not for fine-grained symbol discrimination across model widths. A learned classifier
 inherits Host A's bus distribution instead of a host-invariant code.
 
 **Next (in order):**
-1. Train the cartridge to **emit a fixed canonical codebook** (code loss on `up`/register), then
-   decode by nearest code — the code, not the raw bus, is host-independent by construction.
-2. Evaluate the **post-delta** bus (cartridge active) rather than the raw prompt state.
-3. Use the B2 **register writer/reader**, which is trained to be host-invariant, as the readout
-   target.
+1. Train the **cartridge itself** to emit a fixed code (code loss on the post-delta bus / `up`),
+   then decode by nearest code — test whether the learned memory injection is more host-invariant.
+2. Use the B2 **register writer/reader** (host-invariant by construction) as the readout target.
+3. If still weak, try **unsupervised per-host bus alignment** (mean/std or Procrustes on generic
+   text, not cartridge prompts) or **multi-host readout training** (train across Qwen/Pythia/
+   Granite/Phi, test on an unseen family).
 
 **Cost:** Colab T4 `~6 min`; no Kaggle GPU minutes (a queued Kaggle backup run was left pending).
 
