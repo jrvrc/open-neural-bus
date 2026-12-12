@@ -38,6 +38,25 @@ failure is the **input** bus-state shift, not the output target geometry. Traini
 to emit the code (post-delta bus), or aligning the host bus distribution without labels, is the
 next lever. Raw-state readout is parked.
 
+**Post-delta emission (`09f739e`, Colab T4; 8 facts, 3 prefixes, 250 steps):** `train_cartridge`
+now accepts `canonical_codes` and a code loss on the post-delta bus; `host_ce_weight=0` trains
+emission only, `1.0` trains host CE + code.
+
+| variant | Host A code | Host A host-lm | Host B `1.5B` zero-shot code |
+| --- | --- | --- | --- |
+| `code_only` | `100.0%` | `0.0%` | `22.9%` |
+| `code_ce` | `100.0%` | `100.0%` | `27.1%` |
+
+Both variants learn the code perfectly on Host A (`100%`), and `code_ce` keeps native host-lm at
+`100%`, but zero-shot transfer is still only `22.9–27.1%` (chance `1/16 = 6.25%`). The emission
+point (raw vs post-delta) is **not** the bottleneck: the cartridge's own output bus is as
+host-specific as the input bus.
+
+**Decision:** both shared-readout variants (raw state, post-delta code) are parked. The remaining
+levers are (a) **unsupervised per-host bus alignment** (mean/cov or Procrustes on generic text,
+no cartridge prompts) and (b) **multi-host readout training** (train across Qwen/Pythia/Granite,
+test on an unseen family). No Kaggle GPU used for these runs; Colab T4 only.
+
 **Interpretation:** `S_bus` at the entry/late slot is aligned enough for routing (`100%` key
 routing) but not for fine-grained symbol discrimination across model widths. A learned classifier
 inherits Host A's bus distribution instead of a host-invariant code.
