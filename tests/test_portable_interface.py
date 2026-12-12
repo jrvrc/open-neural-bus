@@ -1,3 +1,4 @@
+import pytest
 import torch
 import torch.nn.functional as F
 
@@ -185,3 +186,84 @@ def test_tiny_end_to_end_loss_decreases():
         final_logits, _, _ = model(tokens)
         final = float(F.cross_entropy(final_logits[:, -1], targets).item())
     assert final < initial
+
+
+def test_router_remove_expert_drops_exactly_one_logit():
+    torch.manual_seed(10)
+    router = Router(8, 4)
+    z = torch.randn(6, 8)
+    before = router(z)
+    router.remove_expert(1)
+    assert router.proj.out_features == 3
+    assert torch.allclose(router(z), before[:, [0, 2, 3]], atol=1e-6)
+
+
+def test_router_add_then_remove_roundtrips():
+    torch.manual_seed(11)
+    router = Router(8, 3)
+    z = torch.randn(5, 8)
+    before = router(z)
+    router.add_expert()
+    assert router.proj.out_features == 4
+    router.remove_expert(3)
+    assert torch.allclose(router(z), before, atol=1e-6)
+
+
+def test_router_refuses_to_remove_last_expert():
+    with pytest.raises(ValueError):
+        Router(8, 1).remove_expert(0)
+    with pytest.raises(IndexError):
+        Router(8, 2).remove_expert(5)
+
+
+def test_expert_bank_remove_keeps_remaining_weights():
+    torch.manual_seed(12)
+    bank = ExpertBank(8, 3, hidden=16)
+    kept = [p.detach().clone() for p in bank.experts[2].parameters()]
+    bank.remove_expert(1)
+    assert len(bank) == 2
+    assert all(torch.equal(a, b) for a, b in zip(kept, bank.experts[1].parameters()))
+    with pytest.raises(ValueError):
+        ExpertBank(8, 1).remove_expert(0)
+
+
+def test_block_add_remove_roundtrip():
+    torch.manual_seed(13)
+    block = PortableMoEBlock(16, 8, 3, hard_routing=True)
+    h = torch.randn(2, 4, 16)
+    _, probs_before = block(h)
+    block.add_expert()
+    assert block.n_experts == 4 and len(block.bank) == 4
+    _, probs_added = block(h)
+    assert probs_added.shape[-1] == 4
+    block.remove_expert(3)
+    assert block.n_experts == 3 and len(block.bank) == 3
+    _, probs_after = block(h)
+    assert torch.allclose(probs_after, probs_before, atol=1e-6)
+
+
+def test_model_resize_keeps_canonical_bus_shape():
+    model = _small_lm(seed=14, n_experts=3)
+    tokens = torch.tensor([[0, 1, 2], [0, 2, 3]])
+    h = torch.randn(2, 3, 16)
+    z_before = model.blocks[0].interface.encode(h)
+    _, _, probs_before = model(tokens)
+
+    model.add_expert()
+    assert model.config.n_experts == 4
+    assert all(
+        len(block.bank) == 4 and block.router.proj.out_features == 4
+        for block in model.blocks
+    )
+    _, _, probs_added = model(tokens)
+    assert all(probs.shape[-1] == 4 for probs in probs_added)
+
+    model.remove_expert(3)
+    assert model.config.n_experts == 3
+    assert all(
+        len(block.bank) == 3 and block.router.proj.out_features == 3
+        for block in model.blocks
+    )
+    _, _, probs_after = model(tokens)
+    assert all(torch.allclose(a, b, atol=1e-6) for a, b in zip(probs_after, probs_before))
+    assert torch.equal(z_before, model.blocks[0].interface.encode(h))
