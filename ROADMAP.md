@@ -193,7 +193,11 @@ moves to `v0.6.0`.
    Reject a route if donor fidelity cannot be established before task evaluation.
    *Status `2026-12-13`: route A tested on `1.5B -> 0.5B` and rejected. Task-prompt alignment
    reaches `0.944` holdout cosine, but transported task accuracy stays `0.0%` because the donor
-   expert output is decoded by a different host `from_z`; next is route B functional distillation.*
+   expert output is decoded by a different host `from_z`. A shared canonical output readout was
+   also negative in a synthetic cross-width host pair (alignment `0.999998`, donor task `100%`,
+   recipient `0%`): per-host projections do not extrapolate to a novel expert. Next is a
+   portability-regularized expert training objective; functional distillation remains the
+   fallback.*
 4. **M4.3 — Add to the small MoE and route.** Add the transported expert to the recipient bank; freeze
    the base/expert bank; train only the router (and an optional low-rank recipient residual) on task
    labels plus neutral anchors; calibrate the router. Controls: random expert, zero expert, donor
