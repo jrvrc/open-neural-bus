@@ -1,5 +1,39 @@
 # Experiments
 
+## 2026-12-13 — `exp/cross-width-donation` — M4.2 1.5B -> 0.5B DONATION, ATTEMPT 2 (NEGATIVE)
+
+**Change from attempt 1:** fit the alignment on neutral probes **plus task-prompt probes** (prompts
+only, no labels), and evaluate both orthogonal and linear maps in one run. Donor router steps
+`600`; everything else matched attempt 1.
+
+**Run:** Kaggle T4, `c926580`, kernel v5, `501.0s` (`9.87 min` wall). Donor task `0.0% -> 100.0%`;
+recipient base `0.0%`; donor PPL after routing `126.42`.
+
+| metric | value |
+| --- | ---: |
+| orthogonal fit cosine | `0.8293` |
+| orthogonal task holdout cosine | `0.9241` |
+| linear fit cosine | `0.99999` |
+| linear task holdout cosine | `0.9438` |
+| linear inverse task holdout cosine | `0.9486` |
+| recipient + orthogonal donor expert | `0.0%` |
+| recipient + linear donor expert | `0.0%` |
+| recipient + no router training | `0.0%` |
+| recipient + random / zero / identity expert | `0.0%` |
+| recipient PPL drift, transported | `0.00%` |
+
+Task routing was clean (`task->expert1 100%`, `neutral->expert0 100%`), so the failure is not the
+recipient router. The map now transfers the **input** task probes well (`0.944` holdout cosine), yet
+the transported expert still emits the wrong token. This isolates the remaining failure to the
+expert-output / host-decoder semantics: the donor expert's canonical delta is consumed by the
+donor's `from_z`, while the recipient has a different distilled `from_z`; aligning input `z` does
+not align the decoded host delta.
+
+**Decision:** reject route A (direct aligned weights) for `1.5B -> 0.5B`. Do not claim M4.2. Next is
+route B: functional distillation of the donor expert's behavior into a recipient expert, with
+decoder-aware targets / CE fine-tune and random-init controls. Per the retry cap, stop before
+another GPU run.
+
 ## 2026-12-13 — `exp/cross-width-donation` — M4.2 1.5B -> 0.5B DONATION, ATTEMPT 1 (NEGATIVE)
 
 **Hypothesis:** align donor/recipient canonical `z` on paired neutral probes with an orthogonal map,
