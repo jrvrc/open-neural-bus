@@ -12,6 +12,12 @@ import torch.nn.functional as F
 from .arch import get_hidden_layers
 from .cartridge import Cartridge
 from .protocol import center_key_bank, competitive_route, decorrelate_deltas, spherical_cap
+from .portable_bundle import (
+    PortableFFN,
+    PortableMoEBundle,
+    host_fingerprint,
+    mount_ffn,
+)
 from .register_abi import is_supported_register_abi
 from .subspaces import HostProfile
 
@@ -138,6 +144,7 @@ class ONBRuntime:
         self.train_module_id: Optional[str] = None
 
         self._hooks = []
+        self._portable_ffns: List[Tuple[int, object, PortableFFN]] = []
         self._active_gates: Dict[str, torch.Tensor] = {}
         self._active_modes: Dict[str, str] = {}
         self._train_bus_states: Dict[int, torch.Tensor] = {}
@@ -208,6 +215,53 @@ class ONBRuntime:
             self.contrastive_margins[cartridge.module_id] = float(margin)
         else:
             self.contrastive_margins.pop(cartridge.module_id, None)
+
+    @property
+    def portable_moe_mounted(self) -> bool:
+        return bool(self._portable_ffns)
+
+    def mount_portable_moe(
+        self,
+        bundle: PortableMoEBundle | str,
+        host_fp: Optional[str] = None,
+        layer_index: Optional[int] = None,
+        freeze: bool = True,
+    ) -> PortableFFN:
+        """Opt-in: replace one host FFN with a distilled ONB-PortableMoE block.
+
+        This is a **replacement** path, separate from additive ``.nmod`` cartridges.  The
+        bundle supplies the shared expert bank/router plus the per-host adapter; the block is
+        frozen by default.  Only one portable FFN may be mounted at a time in v0.
+        """
+        if self._portable_ffns:
+            raise RuntimeError("a portable MoE FFN is already mounted; unmount it first")
+        if not isinstance(bundle, PortableMoEBundle):
+            bundle = PortableMoEBundle.load(str(bundle), device=self.device)
+        if host_fp is None:
+            host_fp = host_fingerprint(self.model.config)
+        layers = get_hidden_layers(self.model)
+        index = bundle.config.layer_index if layer_index is None else int(layer_index)
+        if not -len(layers) <= index < len(layers):
+            raise IndexError(f"layer_index {index} out of range for {len(layers)} layers")
+        resolved = index % len(layers)
+        layer = layers[resolved]
+        if not hasattr(layer, "mlp"):
+            raise AttributeError(
+                f"{type(layer).__name__} has no .mlp feed-forward block to replace"
+            )
+        block = bundle.to_block(host_fp=host_fp, device=self.device)
+        original = layer.mlp
+        ffn = mount_ffn(layer, block, freeze=freeze)
+        self._portable_ffns.append((resolved, original, ffn))
+        return ffn
+
+    def unmount_portable_moe(self) -> None:
+        """Restore the original host FFN(s) replaced by ``mount_portable_moe``."""
+        layers = get_hidden_layers(self.model)
+        for index, original, ffn in reversed(self._portable_ffns):
+            if getattr(layers[index], "mlp", None) is ffn:
+                layers[index].mlp = original
+        self._portable_ffns.clear()
 
     def _place_cartridge(self, cart: Cartridge) -> None:
         """Places a mounted cartridge according to the residency policy."""

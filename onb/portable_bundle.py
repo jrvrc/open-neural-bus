@@ -70,6 +70,7 @@ class PortableMoEConfig:
     hard_routing: bool = True
     expert_kinds: List[str] = field(default_factory=list)
     adapters: List[str] = field(default_factory=list)
+    layer_index: int = -1
     format: str = BUNDLE_FORMAT
     version: int = BUNDLE_VERSION
 
@@ -105,6 +106,7 @@ class PortableMoEConfig:
             "hard_routing": bool(self.hard_routing),
             "expert_kinds": list(self.expert_kinds),
             "adapters": sorted(self.adapters),
+            "layer_index": int(self.layer_index),
         }
 
     @classmethod
@@ -126,6 +128,7 @@ class PortableMoEConfig:
             hard_routing=bool(raw.get("hard_routing", True)),
             expert_kinds=kinds,
             adapters=list(raw.get("adapters", [])),
+            layer_index=int(raw.get("layer_index", -1)),
             format=str(raw.get("format", BUNDLE_FORMAT)),
             version=int(raw.get("version", BUNDLE_VERSION)),
         )
@@ -187,6 +190,7 @@ class PortableMoEBundle:
         cls,
         block: PortableMoEBlock,
         host_fp: Optional[str] = None,
+        layer_index: int = -1,
     ) -> "PortableMoEBundle":
         config = PortableMoEConfig(
             d_host=block.interface.d_host,
@@ -197,6 +201,7 @@ class PortableMoEBundle:
             residual_scale=block.interface.residual_scale,
             hard_routing=block.hard_routing,
             expert_kinds=list(block.bank.kinds),
+            layer_index=int(layer_index),
         )
         bundle = cls(config, block.bank.state_dict(), block.router.state_dict())
         if host_fp is not None:
