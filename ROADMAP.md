@@ -198,8 +198,13 @@ moves to `v0.6.0`.
    recipient `0%`): per-host projections do not extrapolate to a novel expert. **Portability-
    regularized multi-host training is positive in the synthetic cross-width test:** one shared
    expert trained through both hosts reaches recipient new-cue `25% -> 100%` with old cues `100%`,
-   while donor-only training stays `0%`; the shared readout is optional. Next is the real
-   `1.5B -> 0.5B` run with donor-only/random/zero controls. Functional distillation remains the
+   while donor-only training stays `0%`; the shared readout is optional. **Real `1.5B -> 0.5B`
+   (Colab T4, commit `602daa6`) confirms the task gain:** recipient task `0% -> 100%`, PPL
+   `21.91 -> 21.64` (`-1.23%`, no regression), while donor-only and random/zero controls stay at
+   `0%` and drift `+41%`/`+88%`. The expert must be trained through both hosts and anchored on
+   recipient-neutral FFN deltas; router-only and donor-only fail. Routing still splits neutral
+   tokens (`53%` base / `47%` new), so the “neutral stays on base” gate is not met yet. Full Host B
+   Solo A/B and 2-Hop conformance remains the next gate. Functional distillation remains the
    fallback.*
 4. **M4.3 — Add to the small MoE and route.** Add the transported expert to the recipient bank; freeze
    the base/expert bank; train only the router (and an optional low-rank recipient residual) on task

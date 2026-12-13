@@ -36,6 +36,22 @@ Notes: Colab compute-unit balance is account-dependent; check `colab usage`.
 Do not cancel the Kaggle run until the Colab job completes and its metrics are
 verified. The Colab job uses the same commit and hyperparameters as Kaggle.
 
+COLAB RESULT (2026-12-13, commit 602daa6)
+-----------------------------------------
+Colab T4 completed the full control run in 899 s. Kaggle never executed and is
+now CANCEL_ACKNOWLEDGED (queued >1 h; no Kaggle GPU minutes charged).
+  recipient base:              task 0.0%, PPL 21.91
+  recipient portable base:     task 0.0%, PPL 22.04 (+0.60%)
+  multi-host shared expert:    task 100.0%, PPL 21.64 (-1.23%)
+  donor-only control:          task 0.0%, PPL 31.01 (+41.52%)
+  random-expert control:       task 0.0%, PPL 41.27 (+88.36%)
+  zero-expert control:         task 0.0%, PPL 41.26 (+88.31%)
+The first unanchored Colab run hit task 100% but PPL 82.08 (+272%); the
+neutral FFN-delta anchor is required. Neutral routing is still split 53/47,
+so "neutral stays on base" is not yet met. Full Solo A/B + 2-Hop conformance
+has not been measured. Artifacts are in /tmp/onb_colab_artifacts
+(portable_expert.pt, recipient_bundle/, summary.json).
+
 v54-v57 DONE — B2 SUCCESS. Compose-intent key forces writer from pos0; writer disabled at stage2;
   stage2 reader keys from real composed state; writer trained on inference-time state; eval
   require_entry=False. v57: SoloA 75/B 100/KV 83.3 unchanged, composed 1-Pass 0%->100%.
