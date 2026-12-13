@@ -1,5 +1,41 @@
 # Experiments
 
+## 2026-12-13 — `exp/portable-interface` — ONB-PortableMoE-v0 BUNDLE/LOADER (M2)
+
+**Goal:** package the validated portable block as a host-neutral artifact with per-host adapters,
+a null (no-op) expert, and router calibration.
+
+**Format:** `bus.json` (format/version, `d_host`, `k_z`, expert kinds, adapters),
+`experts.safetensors`, `router.safetensors`, and `adapters/<host_fp>.safetensors`.
+`host_fingerprint(config)` derives a filename-safe `d{d}-L{L}-H{H}-KV{KV}-V{V}` from a HF config.
+API: `PortableMoEBundle.from_block(block, host_fp)`, `.add_adapter(host_fp, interface)`,
+`.save(dir)`, `PortableMoEBundle.load(dir)`, `.to_block(host_fp)`, plus `load_portable_moe` /
+`save_portable_moe`.
+
+**Null expert:** `NullExpert` returns the zero canonical vector. `PortableMoEBlock.mixed_delta`
+subtracts `p_null * decode(0)`, so null mass produces a true zero host delta while **preserving the
+decoder bias** for real experts (soft and hard routing both supported). This is what makes a
+base/no-op expert safe in a delta-only FFN.
+
+**Per-host adapter:** the expert bank, router, and canonical space are shared; `to_block(host_fp)`
+loads the matching `HostInterface` copy. Missing or ambiguous adapters raise with the available
+fingerprints. `mount_ffn(layer, block)` replaces a host `mlp` with a delta-only `PortableFFN` and
+freezes the block by default.
+
+**Router calibration:** `calibrate_router(block, neutral_z, task_z, task_expert)` bias-shifts the
+task expert only when the neutral/task margins are separable; it returns both margins, the
+separable flag, and the applied shift.
+
+**Validation:** `151 passed` (10 new bundle tests: null no-op, bank kinds/resize, two-adapter
+save/load and selection, missing/ambiguous adapter errors, null-only bundle, separable and
+non-separable calibration, host fingerprint, mount/freeze, config/format validation). CPU only;
+`0` GPU minutes. The real-host smoke still runs after the `mixed_delta` change.
+
+**Caveats:** v0 is a library artifact; it is not yet wired into `ONBRuntime` or the `.nmod`
+cartridge path. It assumes one adapter per host **layer** (no cross-layer sharing yet), and router
+calibration uses labelled neutral/task samples. Next: M3 runtime mount + the
+`MountedPPL/Solo/2-Hop` conformance gate.
+
 ## 2026-12-13 — `exp/portable-interface` — 1.5B CROSS-HOST FFN REPLACEMENT (Kaggle T4)
 
 **Question:** does the 0.5B replacement result transfer to Host B (`Qwen2.5-1.5B`), including a

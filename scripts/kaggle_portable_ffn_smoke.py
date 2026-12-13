@@ -57,8 +57,7 @@ class PortableFFN(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         z, probs = self.block.route(x)
-        y = self.block.bank(z, self.block.combine_weights(probs))
-        return self.block.interface.decode(y)
+        return self.block.mixed_delta(z, self.block.combine_weights(probs))
 
 
 def build_tasks(tok, limit: int) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
