@@ -211,9 +211,17 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
   `neutral->base 100%`, final PPL `21.94` (`0.15%`), task recall unchanged. **This validates the
   replacement path and the `ONB-PortableMoE` bundle/ABI plan** (null/identity expert, per-host
   adapter, router calibration / margin objective). See `EXPERIMENTS.md` 2026-12-13.
-- **Next:** ONB `ONB-PortableMoE-v0` bundle/loader (second ABI), multi-layer replacement, held-out
-  host (`1.5B`) validation on Kaggle, per-layer vs shared banks, teacher-forced expert warmup for
-  add/remove with load-balance/collapse metrics. See `EXPERIMENTS.md` `exp/portable-interface`.
+- **1.5B cross-host validation (2026-12-13, Kaggle T4):** the same last-FFN replacement holds
+  Host B at `22.84 -> 22.99` (`0.64%` drift; FFN removed `45.95`, so the layer is load-bearing).
+  The first recipe failed to engage the task expert (`task->new 0%`, recall `0%`; router collapse
+  to the base expert). Adding **supervised task routing** (`λ_task_route=1.0`), **base-expert copy
+  init**, `800` task steps at `lr=1e-3`, frozen adapter, and post-hoc bias calibration gives
+  `A/B recall 100% / 100%`, `neutral->base 100%`, `task->new 100%`, drift unchanged at `0.64%`.
+  This is the cross-host go signal for the `ONB-PortableMoE` bundle. See `EXPERIMENTS.md`
+  2026-12-13 1.5B entry.
+- **Next:** ONB `ONB-PortableMoE-v0` bundle/loader (second ABI, null/identity expert, per-host
+  adapter copy), multi-layer replacement, per-layer vs shared banks, teacher-forced expert warmup
+  for add/remove with load-balance/collapse metrics. See `EXPERIMENTS.md` `exp/portable-interface`.
 
 ---
 
