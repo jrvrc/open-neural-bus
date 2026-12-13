@@ -17,6 +17,25 @@ Repo:  /home/vm/repositories/open-neural-bus
 Remote: https://github.com/jrvrc/open-neural-bus.git (public)
 Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
 
+COLAB ALTERNATIVE (2026-12-13)
+------------------------------
+Use this if the Kaggle kernel stays QUEUED for more than 10 minutes.
+The Colab CLI is installed at /home/vm/.local/bin/colab and this machine is
+already OAuth-authenticated. If auth expires, `colab new` prints a login URL;
+the user can complete it in a browser.
+  colab usage
+  colab sessions
+  colab new --gpu T4 -s onb-portable
+  colab status -s onb-portable
+  # /tmp/onb_colab_job.py clones exp/shared-readout-v2@5b9c480, runs pytest,
+  # and runs scripts/kaggle_portable_expert.py on a fresh Colab T4.
+  colab exec -s onb-portable -f /tmp/onb_colab_job.py --timeout 0
+  colab download -s onb-portable /content/onb-portable-expert ./colab_out
+  colab stop -s onb-portable
+Notes: Colab compute-unit balance is account-dependent; check `colab usage`.
+Do not cancel the Kaggle run until the Colab job completes and its metrics are
+verified. The Colab job uses the same commit and hyperparameters as Kaggle.
+
 v54-v57 DONE — B2 SUCCESS. Compose-intent key forces writer from pos0; writer disabled at stage2;
   stage2 reader keys from real composed state; writer trained on inference-time state; eval
   require_entry=False. v57: SoloA 75/B 100/KV 83.3 unchanged, composed 1-Pass 0%->100%.
