@@ -1,5 +1,36 @@
 # Experiments
 
+## 2026-12-13 — `exp/cross-width-donation` — M4.2 1.5B -> 0.5B DONATION, ATTEMPT 1 (NEGATIVE)
+
+**Hypothesis:** align donor/recipient canonical `z` on paired neutral probes with an orthogonal map,
+absorb the map into the donor task expert, add it to the 0.5B recipient, and train only the router.
+
+**Run:** Kaggle T4, `47a1e7a`, kernel v4, `431.3s` (`8.82 min` wall). Donor `Qwen2.5-1.5B`,
+recipient `Qwen2.5-0.5B`, last layer, `k_z=512`, `expert_hidden=1024`, `3000` distill steps,
+`800` donor task steps, `300` donor/recipient router steps. Donor task accuracy reached
+`0.0% -> 100.0%`; recipient base was `0.0%`.
+
+| metric | value |
+| --- | ---: |
+| alignment fit cosine (neutral) | `0.8138` |
+| alignment holdout cosine (neutral) | `0.4298` |
+| recipient task before donation | `0.0%` |
+| recipient + transported donor expert | `0.0%` |
+| recipient + random expert | `0.0%` |
+| recipient + zero expert | `0.0%` |
+| recipient + untransformed donor expert | `0.0%` |
+| recipient PPL drift, transported | `0.00%` |
+| donor PPL after task/routing | `506.64` |
+
+Recipient routing sent `100%` of task probes to expert 1 and `100%` of neutral probes to expert 0,
+so the failure is **transported-expert fidelity**, not recipient routing. The neutral-only map
+overfits: fit cosine `0.814` but holdout `0.430`. The donor router was also non-separable
+(`neutral_margin_max=13.73`, `task_margin_min=1.99`) and leaked neutral tokens to the task expert.
+
+**Decision:** reject neutral-only orthogonal transport. Next attempt uses paired **task-prompt**
+probes (prompts only, no labels) in addition to neutral probes, evaluates both orthogonal and
+linear maps in one run, and reports task-probe alignment separately. Do not claim M4.2 yet.
+
 ## 2026-12-13 — `exp/expert-donation-demo` — M4.0/M4.1 SHARED-CANONICAL EXPERT DONATION (LOCAL CPU)
 
 **Goal:** prove the `v0.5.0` donation mechanism before spending GPU: train a new task expert in a

@@ -60,12 +60,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--distill-steps", type=int, default=2500)
     parser.add_argument("--donor-task-steps", type=int, default=600)
     parser.add_argument("--router-steps", type=int, default=300)
+    parser.add_argument("--donor-router-steps", type=int, default=1000)
     parser.add_argument("--lr-distill", type=float, default=1e-3)
     parser.add_argument("--lr-task", type=float, default=1e-3)
     parser.add_argument("--lr-router", type=float, default=3e-3)
     parser.add_argument("--route-weight", type=float, default=5.0)
     parser.add_argument("--neutral-route-weight", type=float, default=1.0)
-    parser.add_argument("--align-mode", choices=("orthogonal", "linear"), default="orthogonal")
+    parser.add_argument(
+        "--align-modes", default="orthogonal,linear",
+        help="comma-separated transport maps to evaluate",
+    )
+    parser.add_argument(
+        "--align-probes", choices=("neutral", "task", "neutral+task"), default="neutral+task"
+    )
     parser.add_argument("--align-ridge", type=float, default=1e-4)
     parser.add_argument("--align-train-frac", type=float, default=0.8)
     parser.add_argument("--seed", type=int, default=0)
@@ -126,6 +133,21 @@ def task_last_z(ffn: PortableFFN, model, ids: torch.Tensor, mask: torch.Tensor) 
     finally:
         handle.remove()
     return ffn.block.interface.encode(captured[0][:, -1])
+
+
+def split_probes(
+    donor_z: torch.Tensor,
+    recipient_z: torch.Tensor,
+    train_frac: float,
+    generator: torch.Generator,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    n = donor_z.shape[0]
+    if n < 2:
+        return donor_z, recipient_z, donor_z[:0], recipient_z[:0]
+    order = torch.randperm(n, generator=generator)
+    n_fit = max(1, min(n - 1, int(round(train_frac * n))))
+    fit, hold = order[:n_fit], order[n_fit:]
+    return donor_z[fit], recipient_z[fit], donor_z[hold], recipient_z[hold]
 
 
 def train_donor_expert(
@@ -228,6 +250,7 @@ def variant_result(
     args: argparse.Namespace,
     train_router_flag: bool = True,
     calibrate: bool = True,
+    router_steps: int | None = None,
 ) -> Dict[str, float]:
     if train_router_flag:
         router_loss = train_router(
@@ -238,7 +261,7 @@ def variant_result(
             targets,
             z_neutral,
             z_task,
-            args.router_steps,
+            args.router_steps if router_steps is None else router_steps,
             args.lr_router,
             args.route_weight,
             args.neutral_route_weight,
@@ -336,7 +359,7 @@ def main() -> None:
         targets,
         z_donor_neutral.to(device),
         z_donor_task.to(device),
-        args.router_steps,
+        args.donor_router_steps,
         args.lr_router,
         args.route_weight,
         args.neutral_route_weight,
@@ -418,47 +441,89 @@ def main() -> None:
     )
 
     z_recipient_neutral = recipient_block.interface.encode(recipient_x).detach().cpu()
-    if z_donor_neutral.shape != z_recipient_neutral.shape:
-        raise RuntimeError(
-            f"alignment probes differ: donor {tuple(z_donor_neutral.shape)} "
-            f"recipient {tuple(z_recipient_neutral.shape)}"
-        )
-    n_probe = z_donor_neutral.shape[0]
+    z_recipient_task = task_last_z(
+        recipient_ffn, recipient_model, recipient_ids, recipient_mask
+    ).detach().cpu()
+
+    probe_groups: Dict[str, Tuple[torch.Tensor, torch.Tensor]] = {}
+    if args.align_probes in ("neutral", "neutral+task"):
+        probe_groups["neutral"] = (z_donor_neutral, z_recipient_neutral)
+    if args.align_probes in ("task", "neutral+task"):
+        probe_groups["task"] = (z_donor_task, z_recipient_task)
     generator = torch.Generator().manual_seed(args.seed)
-    order = torch.randperm(n_probe, generator=generator)
-    n_fit = max(1, min(n_probe - 1, int(round(args.align_train_frac * n_probe))))
-    fit_idx, hold_idx = order[:n_fit], order[n_fit:]
-    alignment = fit_alignment(
-        z_donor_neutral[fit_idx],
-        z_recipient_neutral[fit_idx],
-        mode=args.align_mode,
-        ridge=args.align_ridge,
-    )
-    holdout = alignment_metrics(
-        z_donor_neutral[hold_idx],
-        z_recipient_neutral[hold_idx],
-        alignment.donor_to_recipient,
-    )
-    alignment_summary = {
-        "mode": alignment.mode,
-        "n_probe": int(n_probe),
-        "n_fit": int(n_fit),
-        "n_holdout": int(hold_idx.numel()),
-        "fit": alignment.metrics,
-        "holdout": holdout,
-    }
-    print(f"alignment fit={alignment.metrics}\nholdout={holdout}", flush=True)
+    fit_donor_parts: List[torch.Tensor] = []
+    fit_recipient_parts: List[torch.Tensor] = []
+    hold_groups: Dict[str, Tuple[torch.Tensor, torch.Tensor]] = {}
+    for group_name, (donor_group, recipient_group) in probe_groups.items():
+        if donor_group.shape != recipient_group.shape:
+            raise RuntimeError(
+                f"{group_name} probes differ: donor {tuple(donor_group.shape)} "
+                f"recipient {tuple(recipient_group.shape)}"
+            )
+        donor_fit, recipient_fit, donor_hold, recipient_hold = split_probes(
+            donor_group, recipient_group, args.align_train_frac, generator
+        )
+        fit_donor_parts.append(donor_fit)
+        fit_recipient_parts.append(recipient_fit)
+        hold_groups[group_name] = (donor_hold, recipient_hold)
+    fit_donor = torch.cat(fit_donor_parts, dim=0)
+    fit_recipient = torch.cat(fit_recipient_parts, dim=0)
+    if fit_donor.shape != fit_recipient.shape:
+        raise RuntimeError("combined alignment probes differ")
 
-    transported = transport_expert(
-        donor_expert,
-        recipient_to_donor=alignment.recipient_to_donor,
-        donor_to_recipient=alignment.donor_to_recipient,
-    )
+    modes = [mode.strip() for mode in args.align_modes.split(",") if mode.strip()]
+    if not modes:
+        raise ValueError("--align-modes is empty")
+    alignments: Dict[str, Dict] = {}
+    alignment_objs = {}
+    transports = {}
+    for mode in modes:
+        alignment = fit_alignment(
+            fit_donor,
+            fit_recipient,
+            mode=mode,
+            ridge=args.align_ridge,
+        )
+        holdout = {}
+        inverse_holdout = {}
+        for group_name, (donor_hold, recipient_hold) in hold_groups.items():
+            if donor_hold.numel() == 0:
+                holdout[group_name] = {}
+                inverse_holdout[group_name] = {}
+                continue
+            holdout[group_name] = alignment_metrics(
+                donor_hold,
+                recipient_hold,
+                alignment.donor_to_recipient,
+            )
+            inverse_holdout[group_name] = alignment_metrics(
+                recipient_hold,
+                donor_hold,
+                alignment.recipient_to_donor,
+            )
+        transports[mode] = transport_expert(
+            donor_expert,
+            recipient_to_donor=alignment.recipient_to_donor,
+            donor_to_recipient=alignment.donor_to_recipient,
+        )
+        alignment_objs[mode] = alignment
+        alignments[mode] = {
+            "mode": mode,
+            "n_probe": int(sum(group[0].shape[0] for group in probe_groups.values())),
+            "n_fit": int(fit_donor.shape[0]),
+            "n_holdout": int(sum(group[0].shape[0] for group in hold_groups.values())),
+            "fit": alignment.metrics,
+            "holdout": holdout,
+            "inverse_holdout": inverse_holdout,
+        }
+        torch.save(alignment.to_dict(), out_dir / f"alignment_{mode}.pt")
+        torch.save(
+            transports[mode].state_dict(),
+            out_dir / f"donor_expert_transported_{mode}.pt",
+        )
+        print(f"alignment[{mode}] fit={alignment.metrics}\nholdout={holdout}", flush=True)
+
     identity = transport_expert(donor_expert)
-    torch.save(transported.state_dict(), out_dir / "donor_expert_transported.pt")
-    torch.save(identity.state_dict(), out_dir / "donor_expert_untransported.pt")
-    torch.save(alignment.to_dict(), out_dir / "alignment.pt")
-
     base_state = {
         key: value.detach().cpu().clone()
         for key, value in recipient_block.state_dict().items()
@@ -469,24 +534,18 @@ def main() -> None:
         "expert_hidden": args.expert_hidden,
     }
     z_neutral = recipient_block.interface.encode(recipient_x).detach().cpu()
-    z_task = task_last_z(
-        recipient_ffn, recipient_model, recipient_ids, recipient_mask
-    ).detach().cpu()
+    z_task = z_recipient_task
 
-    variants: Dict[str, Dict[str, float]] = {}
-    specs: List[Tuple[str, str, Dict[str, torch.Tensor] | None, bool]] = [
-        ("donor", "mlp", transported.state_dict(), True),
-        ("donor_no_router", "mlp", transported.state_dict(), False),
-        ("identity", "mlp", identity.state_dict(), True),
-        ("random", "mlp", ExpertMLP(args.k_z, hidden=args.expert_hidden).state_dict(), True),
-        ("zero", "zero", None, True),
-    ]
-    if args.skip_controls:
-        specs = specs[:1]
-    final_variant = None
-    for name, kind, expert_state, train_router_flag in specs:
-        variant = build_variant(base_state, config, kind, expert_state, device)
+    variants: Dict[str, Dict] = {}
+    donor_blocks = {}
+    best_mode = None
+    best_key: Tuple[float, float, float] | None = None
+    for mode in modes:
+        variant = build_variant(
+            base_state, config, "mlp", transports[mode].state_dict(), device
+        )
         recipient_ffn.block = variant
+        name = f"donor_{mode}"
         variants[name] = variant_result(
             name,
             recipient_ffn,
@@ -501,13 +560,66 @@ def main() -> None:
             z_neutral.to(device),
             z_task.to(device),
             args,
-            train_router_flag=train_router_flag,
-            calibrate=train_router_flag,
+            train_router_flag=True,
+            calibrate=True,
         )
-        if name == "donor":
-            final_variant = variant
-    if final_variant is None:
-        raise RuntimeError("donor variant was not evaluated")
+        donor_blocks[mode] = variant
+        alignment_info = alignments[mode]
+        task_cos = alignment_info["holdout"].get("task", {}).get("cosine_mean", 0.0)
+        inverse_cos = alignment_info["inverse_holdout"].get("task", {}).get(
+            "cosine_mean", 0.0
+        )
+        key = (
+            float(variants[name]["task_acc"]),
+            float(task_cos),
+            float(inverse_cos),
+        )
+        if best_key is None or key > best_key:
+            best_key = key
+            best_mode = mode
+
+    if best_mode is None:
+        raise RuntimeError("no alignment mode was evaluated")
+    if not args.skip_controls:
+        control_specs: List[Tuple[str, str, Dict[str, torch.Tensor] | None, bool]] = [
+            ("donor_no_router", "mlp", transports[best_mode].state_dict(), False),
+            ("identity", "mlp", identity.state_dict(), True),
+            ("random", "mlp", ExpertMLP(args.k_z, hidden=args.expert_hidden).state_dict(), True),
+            ("zero", "zero", None, True),
+        ]
+        for name, kind, expert_state, train_router_flag in control_specs:
+            variant = build_variant(base_state, config, kind, expert_state, device)
+            recipient_ffn.block = variant
+            variants[name] = variant_result(
+                name,
+                recipient_ffn,
+                recipient_model,
+                tok,
+                device,
+                recipient_x,
+                recipient_ids,
+                recipient_mask,
+                recipient_targets,
+                recipient_base_ppl,
+                z_neutral.to(device),
+                z_task.to(device),
+                args,
+                train_router_flag=train_router_flag,
+                calibrate=train_router_flag,
+            )
+
+    torch.save(
+        transports[best_mode].state_dict(),
+        out_dir / "donor_expert_transported.pt",
+    )
+    torch.save(identity.state_dict(), out_dir / "donor_expert_untransported.pt")
+    torch.save(alignment_objs[best_mode].to_dict(), out_dir / "alignment.pt")
+    final_variant = donor_blocks[best_mode]
+    alignment_summary = {
+        "selected": best_mode,
+        "all": alignments,
+    }
+
     final_bundle = PortableMoEBundle.from_block(
         final_variant,
         host_fp=recipient_host_fp,
