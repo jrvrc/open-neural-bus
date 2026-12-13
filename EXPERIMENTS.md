@@ -47,9 +47,37 @@ zeroing expert weights), and one benchmark. The all-layer lesion is a non-standa
 model, so its `0%` is an upper-bound demonstration that experts matter collectively, not a claim
 that attention is useless. The result should be repeated on `ARC-Challenge`/`OpenBookQA`.
 
+**Layer-bank sweep (`--layer-bank-sweep`):** remove **all** experts from one layer at a time.
+
+| layer | ARC-Easy | drop |
+| ---: | ---: | ---: |
+| `0` | `42.0%` | **`39 pts`** |
+| `9` | `46.0%` | `35 pts` |
+| `8` | `63.0%` | `18 pts` |
+| `4` | `64.0%` | `17 pts` |
+| `11` | `64.0%` | `17 pts` |
+| `1` | `67.0%` | `14 pts` |
+| `5` | `68.0%` | `13 pts` |
+| `14` | `68.0%` | `13 pts` |
+| `7` | `73.0%` | `8 pts` |
+| `10` | `73.0%` | `8 pts` |
+| `3` | `74.0%` | `7 pts` |
+| `2` | `75.0%` | `6 pts` |
+| `6` | `77.0%` | `4 pts` |
+| `13` | `78.0%` | `3 pts` |
+| `12` | `79.0%` | `2 pts` |
+| `15` | `80.0%` | `1 pt` |
+
+**Layer result:** layer `0` is the most important bank (`81 -> 42%`), layer `9` is second
+(`81 -> 46%`), and the last layer is nearly irrelevant (`81 -> 80%`). This explains the null
+single-expert last-layer result: the capability is distributed across depth, with the strongest
+contribution in early/mid layers. The next transplant should be a **layer-bank** transplant, starting
+with layer `0` or `9`, not a single last-layer expert. Cross-width OLMoE -> SmolMoE transport needs
+frozen donor experts plus a per-layer input/output adapter and router remap; no expert training.
+
 **Artifacts:** `scripts/moe_expert_ablation.py`; JSON at `/tmp/moe_expert_ablation.json`,
-`/tmp/moe_expert_ablation_all.json`, and `/tmp/moe_lesion.json`. Colab T4 `~25 min`; no Kaggle GPU
-minutes.
+`/tmp/moe_expert_ablation_all.json`, `/tmp/moe_lesion.json`, and `/tmp/moe_layerbank.json`. Colab T4
+`~32 min` total; no Kaggle GPU minutes.
 
 ## 2026-12-13 — `exp/shared-readout-v2` — REAL `1.5B -> 0.5B` MULTI-HOST EXPERT (COLAB T4, POSITIVE WITH CAVEAT)
 
