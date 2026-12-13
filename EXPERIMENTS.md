@@ -1,6 +1,6 @@
 # Experiments
 
-## 2026-12-13 — `exp/portable-interface` — M3 RUNTIME MOUNT + LOCAL CONFORMANCE
+## 2026-12-13 — `exp/portable-interface` — M3 RUNTIME MOUNT + CONFORMANCE (LOCAL + KAGGLE)
 
 **Implementation:** `ONBRuntime.mount_portable_moe(bundle_or_path, host_fp=None, layer_index=None,
 freeze=True)` loads an `ONB-PortableMoE-v0` bundle, selects the host adapter, replaces one decoder
@@ -10,25 +10,30 @@ now carries `layer_index` (default `-1`, last layer). `tests/test_host_portable_
 mount/unmount, directory load, explicit layer selection, double-mount rejection, bad layer/adapter
 errors, and trainable-mode mounting. `pytest`: `155 passed`.
 
-**Local real-host check (`scripts/portable_conformance_local.py`, Qwen2.5-0.5B, CPU, 40 cartridge
-steps, batch `8`):** cartridges were trained on the **original** host, evaluated, then the base-only
-portable bundle (expert 0 from `/tmp/onb_ffn_smoke.pt`) was mounted at the last layer and evaluated
-again.
+**Protocol:** cartridges are trained on the **original** host, evaluated, then the base-only
+portable bundle is mounted at the same last layer and the identical cartridges are evaluated again
+(`train-on-original / mount-portable` cross-mount).
+
+**Local CPU pre-check (`scripts/portable_conformance_local.py`, 40 cartridge steps, batch `8`):**
+base `21.91 -> 21.94` (`+0.14%`); cross-mount kept Solo B `100%` and 2-Hop `91.7%`, but Solo A
+dropped to `91.7%` because the 40-step cartridges were still brittle. This was a reduced-step
+warning, not the reference gate.
+
+**Full Kaggle T4 conformance (`71eefc4`, `scripts/kaggle_portable_conformance.py`, `3000` distill
+steps, `250` cartridge steps, `k_z=512`, `expert_hidden=1024`):**
 
 | runtime | BarePPL | MountedPPL | Solo A | Solo B | 2-Hop KV |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | original host | `21.91` | `21.91` | `100.0%` | `100.0%` | `100.0%` |
-| portable FFN mounted | `21.94` | `21.94` | `91.7%` | `100.0%` | `91.7%` |
+| portable FFN mounted | `21.91` | `21.91` | `100.0%` | `100.0%` | `100.0%` |
 
-Portable replacement drift is `+0.14%` (`21.91 -> 21.94`), and MountedPPL drift is `0%`. The
-**cross-mount gate is not met on Solo A** (`91.7% < 95%`); 2-Hop is at the `90%` floor. This is a
-reduced-step CPU result, not the 250-step reference run, and the cartridges were not retrained for
-the portable host. The base-only bundle was saved to `/tmp/onb-portable-0.5b-base` (4.1 MB). GPU
-minutes: `0`.
+Portable base drift `0.02%` (`21.91 -> 21.91` rounded); FFN-removed control `41.17` (`+87.9%`);
+MountedPPL drift `0%`. **M3 conformance gate passes** (`MountedPPL <=1%`, Solo A/B `>=95%`,
+2-Hop KV `>=90%`) with no metric regression. The full bundle and logs are in the Kaggle output;
+GPU minutes `9.25`; weekly used `1287.80 / 1800` (`512.20` remaining, `152.20` to soft cap).
 
-**Next:** run the full 250-step conformance on Kaggle with the same train-on-original/mount-portable
-protocol. If Solo A still misses, improve base fidelity (larger expert width or `k_z`, or a
-host-specific residual) before claiming M3.
+**Caveats:** last layer only, one host per run, one portable FFN per runtime in v0. This validates
+runtime replacement, not yet multi-layer/per-layer banks or add/remove under load balance.
 
 ## 2026-12-13 — `exp/portable-interface` — ONB-PortableMoE-v0 BUNDLE/LOADER (M2)
 
