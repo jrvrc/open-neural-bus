@@ -79,6 +79,54 @@ frozen donor experts plus a per-layer input/output adapter and router remap; no 
 `/tmp/moe_expert_ablation_all.json`, `/tmp/moe_lesion.json`, and `/tmp/moe_layerbank.json`. Colab T4
 `~32 min` total; no Kaggle GPU minutes.
 
+### Layer-0 cross-width bank transplant (adapter-capacity control)
+
+**Goal:** transplant the whole 64-expert OLMoE layer-0 bank into `SmolMoE-4x360M` with the donor
+bank frozen, training only cross-width adapters and a scalar gate.
+
+**Protocol:** `scripts/moe_layer_bank_transplant.py`; donor layer `0` (64 experts, hidden `2048`)
+frozen; recipient layer `0` hidden `960`; sidecar is input adapter `960 -> 2048`, donor pre-MLP
+norm + frozen bank, output adapter `2048 -> 960`, scalar gate. Train only the adapters/gate for
+`400` steps (`lr=1e-4`); evaluate `100` validation examples. The main run trains on `512` ARC-Easy
+**train** examples with answer CE; the label-free control trains on neutral calibration text with
+causal LM loss and no ARC labels. No donor or recipient weights are trained.
+
+| variant | ARC-Easy |
+| --- | ---: |
+| recipient before | `5.0%` |
+| recipient + untrained layer-0 sidecar | `5.0%` |
+| recipient + **task-supervised** layer-0 sidecar | **`34.0%`** |
+| recipient + task-supervised **layer-15** control sidecar | **`32.0%`** |
+| recipient + **label-free** layer-0 sidecar (neutral LM) | **`4.0%`** |
+| recipient + **label-free hidden distill**, layer-0 MLP replacement | **`0.0%`** |
+| recipient + label-free hidden distill, **layer-15** control | **`1.0%`** |
+
+**Interpretation:** the layer-0 bank gives `+29 pts` only when the adapters are trained with ARC-Easy
+labels; the least-important layer-15 bank gives `+27 pts` under the same labeled budget. The
+`2`-point difference is within noise (`2` examples). This is evidence that the observed gain is
+**adapter capacity + task supervision**, not a layer-0-specific transfer of donor knowledge. The
+label-free control is decisive: adapters trained only on neutral calibration text (no ARC labels)
+move ARC-Easy `5.0% -> 4.0%`. The frozen bank is not shown to carry the ARC-Easy capability into the
+recipient. The control is essential: without it, the 29-point gain would look like a transplant
+success.
+
+**Neutral hidden distillation:** a stricter label-free test matched donor layer-0 MLP input and
+delta targets on the 12 neutral calibration texts, then replaced the recipient layer-0 MLP with the
+frozen donor bank at the answer position. Only the cross-width adapters were trained; no ARC labels
+were used. Hidden MSE fell to `0.77` (layer 0) / `1.20` (layer 15), but ARC-Easy collapsed
+`5.0% -> 0.0%` (layer 0) and `5.0% -> 1.0%` (layer 15). The layer-15 control is equally destructive,
+so this small neutral-text hidden distillation does not show donor-specific transfer. It likely
+overfits the 12 calibration texts and does not cover the ARC hidden distribution.
+
+**Bus question:** the direct sidecar used a bespoke input adapter, donor norm, frozen bank, and output
+adapter. The ONB bus would standardize the same mapping into canonical `z` and make the bank reusable
+across hosts, but it does not remove the adapters or create task knowledge. For native OLMoE experts,
+the bus is not a shortcut; it is the same process with a shared interface.
+
+**Artifacts:** `scripts/moe_layer_bank_transplant.py`; JSON at `/tmp/moe_transplant_l0.json`,
+`/tmp/moe_transplant_l15.json`, `/tmp/moe_transplant_neutral.json`, `/tmp/moe_hidden_l0_last.json`,
+and `/tmp/moe_hidden_l15_last.json`. Colab T4 `~20 min` for the five runs; no Kaggle GPU minutes.
+
 ## 2026-12-13 — `exp/shared-readout-v2` — REAL `1.5B -> 0.5B` MULTI-HOST EXPERT (COLAB T4, POSITIVE WITH CAVEAT)
 
 **Branch/commit:** `exp/shared-readout-v2@602daa6`
