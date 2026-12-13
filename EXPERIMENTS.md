@@ -1,5 +1,46 @@
 # Experiments
 
+## 2026-12-13 — `exp/shared-readout-v2` — REAL `1.5B -> 0.5B` MULTI-HOST EXPERT (COLAB T4, POSITIVE WITH CAVEAT)
+
+**Branch/commit:** `exp/shared-readout-v2@602daa6`
+**Runner:** Colab T4, `scripts/kaggle_portable_expert.py` (same pinned code as Kaggle)
+**Config:** last layer, `k_z=512`, `expert_hidden=1024`, distill `3000`, expert `1200`,
+router `300`, task route weight `5`, neutral route weight `5`, neutral FFN-delta anchor `10`.
+**Colab time:** 899 s full run (`~15 min`); multi-only confirmation 410 s. No Kaggle GPU minutes;
+the queued Kaggle run ended `CANCEL_ACKNOWLEDGED` without starting.
+
+**Protocol:** distill portable base FFNs for 1.5B donor and 0.5B recipient; mount one shared
+`z -> z` expert in both banks; train that expert plus both routers through both hosts with task CE,
+task/neutral routing losses, and a neutral FFN-delta anchor. Each host keeps its own
+encoder/decoder/router. Controls: donor-only training, random expert, zero expert.
+
+| variant | donor task | recipient task | recipient PPL | vs original `21.91` |
+| --- | ---: | ---: | ---: | ---: |
+| recipient base | `0.0%` | `0.0%` | `21.91` | `0.00%` |
+| recipient portable base | `0.0%` | `0.0%` | `22.04` | `+0.60%` |
+| **multi-host shared expert** | **`100.0%`** | **`100.0%`** | **`21.64`** | **`-1.23%`** |
+| donor-only expert | `100.0%` | `0.0%` | `31.01` | `+41.52%` |
+| random expert, routers only | `0.0%` | `0.0%` | `41.27` | `+88.36%` |
+| zero expert, routers only | `0.0%` | `0.0%` | `41.26` | `+88.31%` |
+
+**First unanchored run (negative, same commit `5b9c480`):** multi-host recipient task `100%` but PPL
+`82.08` (`+272.38%`); donor-only `PPL=35.64`; random/zero `41.27/41.26`. Router training alone
+opened the new expert on neutral text.
+
+**Interpretation:** the gain requires **training the expert through both hosts**; donor-only and
+router-only controls fail. The neutral FFN anchor is required: the shared expert learns to reproduce
+the base delta on recipient-neutral tokens even though routing is split (`53.4%` base / `46.6%` new);
+pre-anchor PPL was `82.08`. Routing is **not** cleanly separated (calibration `separable=False`), so
+the acceptance gate “neutral tokens stay on base expert” is not met. PPL is preserved by the anchor,
+not by hard neutral gating.
+
+**Caveat:** this measures the task and PPL only. Full Host B Solo A/B and 2-Hop conformance still
+need to be run before this counts as a complete `v0.5.0` gate pass.
+
+**Artifacts (Colab `/content/onb-portable-expert-full`, downloaded to `/tmp/onb_colab_artifacts`):**
+`summary.json`, `portable_expert.pt` (`4.1 MB`), `recipient_bundle/` (`experts.safetensors`,
+`router.safetensors`, `bus.json`).
+
 ## 2026-12-13 — `exp/shared-readout-v2` — MULTI-HOST PORTABILITY REGULARIZATION (CPU, POSITIVE SYNTHETIC)
 
 **Hypothesis:** the active ingredient is training one expert through both hosts, not transporting a
