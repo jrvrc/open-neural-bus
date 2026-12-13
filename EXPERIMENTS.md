@@ -1,5 +1,51 @@
 # Experiments
 
+## 2026-12-13 — `exp/portable-interface` — 1.5B CROSS-HOST FFN REPLACEMENT (Kaggle T4)
+
+**Question:** does the 0.5B replacement result transfer to Host B (`Qwen2.5-1.5B`), including a
+new task expert that does not disturb the base path?
+
+**Protocol (`scripts/kaggle_portable_ffn_smoke.py`):** same last-layer FFN replacement, `k_z=512`,
+`expert_hidden=1024`, `3000` distill steps. Run 1 (`b0d05b7`): `400` task steps, frozen adapter,
+no task-routing loss. Run 2 (`c278960`): `800` task steps, `lr_task=1e-3`, frozen adapter, new
+expert initialized as a **copy of the base expert** (+`1e-3` noise), and **supervised task routing**
+(`λ_task_route=1.0`, task tokens → new expert); post-hoc router-bias calibration.
+
+**Run 1 (task expert did not engage):** base `22.84`, FFN removed `45.95` (`+101.2%`), distilled
+`22.99` (`+0.64%`). Task expert stayed off: `task→new 0%`, recall `A/B 0%`, task CE `12.57`;
+calibration not separable (neutral margin max `2.709` > task margin min `-4.204`). Diagnosis: the
+router collapsed to the frozen base expert, so the new expert received no useful gradient from CE
+alone.
+
+**Run 2 (cross-host success):**
+
+| stage | PPL | drift | A recall | B recall | neutral→base | task→new |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base | `22.84` | — | `0%` | `0%` | — | — |
+| last FFN removed | `45.95` | `+101.2%` | `0%` | `0%` | — | — |
+| distilled base expert | `22.99` | `+0.64%` | `0%` | `0%` | — | — |
+| + task expert (copy init + task-route) | `22.99` | **`+0.64%`** | **`100%`** | **`100%`** | **`100%`** | **`100%`** |
+
+Calibration separable: neutral max `1.033` < task min `2.033`; bias shift `1.533`. Final task CE
+`0.0129`, `route_task_ce` `0.058`, `route_ce` `0.355`, neutral MSE `0.00178`. Trainable params
+`1,051,138` (new expert + router).
+
+**Result: verified cross-host replacement improvement.** The portable block replaces the 1.5B last
+FFN at `0.64%` PPL drift, and a new expert learns both task sets (`100% / 100%`) with
+`neutral→base 100%`. The recipe additions that matter are **supervised task routing** (force task
+tokens onto the new expert so it receives gradient) and **base-expert copy init** (start at the
+correct delta scale; 1.5B teacher delta norm `223` vs `67` at 0.5B). Adapter stays frozen; router
+calibration removes residual neutral leakage.
+
+**Caveats:** last layer only, one host per run, 4-sentence PPL set, labelled task/neutral routing,
+not yet the ONB runtime bundle/ABI or the full `MountedPPL/Solo/2-Hop` conformance suite. Frozen
+experts are bit-identical. This is a spike result, not a new ONB baseline.
+
+**Cost:** Kaggle T4 run 1 `4.35 min`, run 2 `5.5 min`; weekly used `1278.55 / 1800 min` (`161.45`
+to soft cap). CPU ablations earlier: `0` GPU minutes.
+
+**Artifacts:** `scripts/kaggle_portable_ffn_smoke.py` (`--lam-task-route`, `--copy-base-expert`).
+
 ## 2026-12-13 — `exp/portable-interface` — REAL-HOST FFN REPLACEMENT SMOKE (Qwen2.5-0.5B)
 
 **Question (option B):** can the portable block *replace a real dense host FFN*, hold base PPL,
