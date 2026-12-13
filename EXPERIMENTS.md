@@ -1,5 +1,42 @@
 # Experiments
 
+## 2026-12-13 — `exp/expert-donation-demo` — M4.0/M4.1 SHARED-CANONICAL EXPERT DONATION (LOCAL CPU)
+
+**Goal:** prove the `v0.5.0` donation mechanism before spending GPU: train a new task expert in a
+larger MoE, add that expert to a smaller MoE, and improve the smaller MoE's accuracy on a task it
+has never seen.
+
+**Setup (`scripts/expert_donation_prototype.py`):** modular permutation LM, `9` cues
+(`8` base + `1` unseen), `32` symbols, `k_z=16`, `expert_hidden=96`. The **donor** is a `4`-expert
+portable MoE; the **recipient** is a `1`-expert portable MoE with the donor's host core and
+canonical interface (so the two share `z`). The recipient never trains on the unseen rule. The
+donor adds a task expert (router frozen at high bias while the expert learns, then supervised
+task-routing calibration with `route_weight=5`). Donation copies that expert into the recipient;
+only the recipient router is fitted. Host, interface, and every expert stay frozen.
+
+**Result (seed `0`):**
+
+| runtime | old cue acc | unseen cue acc | all |
+| --- | ---: | ---: | ---: |
+| donor base (`4` experts) | `100.0%` | `100.0%` (aliased) | `100.0%` |
+| donor + task expert (`5` experts) | `100.0%` | `90.6%` | `99.0%` |
+| recipient before donation (`1` expert) | `100.0%` | `6.2%` | `89.6%` |
+| recipient + donor expert, no router fit | `100.0%` | `37.5%` | `93.1%` |
+| **recipient + donor expert + router fit** | **`100.0%`** | **`90.6%`** | **`99.0%`** |
+| control: random expert + router fit | `89.5%` | `3.1%` | `79.9%` |
+| control: zero expert + router fit | `75.4%` | `6.2%` | `67.7%` |
+
+**Verified improvement:** unseen-cue accuracy `6.2% -> 90.6%` (`+84.4 pts`) with old-cue accuracy
+unchanged at `100.0%`; random/zero controls stay at `3.1%`/`6.2%`, so the gain is attributable to
+the donated expert, not interface/router adaptivity. Across seeds `0-3`, the donated model scores
+`90.6 / 93.8 / 93.8 / 90.6%` on the unseen cue (donor `90.6-93.8%`), with old-cue accuracy
+`100%` (seed `1`: `99.6%`). `pytest`: `155 passed`; CPU only, `0` GPU minutes.
+
+**Caveat / next:** this is the controlled shared-canonical case (same `d_model`/depth and an
+identical interface). It isolates expert-bank scaling and proves the add-expert/routing mechanism.
+Cross-width donation (`1.5B -> 0.5B`) still needs the M4.2 alignment or functional-distillation
+step; it is not claimed by this run.
+
 ## 2026-12-13 — `exp/portable-interface` — M3 RUNTIME MOUNT + CONFORMANCE (LOCAL + KAGGLE)
 
 **Implementation:** `ONBRuntime.mount_portable_moe(bundle_or_path, host_fp=None, layer_index=None,
