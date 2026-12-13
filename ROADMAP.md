@@ -173,6 +173,66 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
 
 ---
 
+## Research Spike: Learned Per-Host Interface (post-`v0.5`)
+
+- **Hypothesis:** a learned per-layer adapter around a canonical expert space `z`
+  (`A_host -> z -> router -> experts -> B_host`) makes an expert bank portable across attention
+  variants with only the per-host interface (+ router) refit — the "one adapter per host, reusable
+  across experts" alternative to the frozen zero-shot bus (`onb/readout.py`, closed negative).
+- **Prototype (`2026-12-12`, `exp/portable-interface`, CPU only):**
+  `onb/portable_interface.py` + `scripts/portable_interface_prototype.py` + 10 tests. Synthetic
+  2-layer attention-only host (`d=128`, `k_z=16`, 4 experts; Host A MHA vs Host B GQA): transplant
+  A's frozen experts into B and refit interface (+router) -> `100%` vs zero-shot `3.8%` / zeroed
+  experts `3.1%`; the router transfers (interface-only refit `100%`) with `~9k` trainable params vs
+  `137k` for full B. Frozen experts are bit-identical after training.
+- **Add-expert caveat:** adding an expert for a fresh rule with a frozen interface reaches only
+  `56%` on the new cue (old cues `100%`); interface refit + new expert + router -> `100/100`. So
+  "no per-expert host adaptation" holds only while the new expert sees an input distribution the
+  interface already covers; a genuinely new input/rule needs an interface refit.
+- **Real-MoE probe (2026-12-12, CPU only):** tiny `MixtralForCausalLM` (4 experts, `top_k=2`,
+  last-layer delta readout) reproduces the prototype — portable transplant/interface-only refit
+  `100%` with `~9k` params vs zero-shot/zeroed `3.1%`. **Naive native** stacked-tensor transplant
+  (freeze model, retrain only `gate.weight`) fails: one expert `97.2 -> 99.3%`, but a full-bank swap
+  plateaus at `<=19.4%` even at `1500` router steps, regardless of task match, because experts are
+  entangled with the source host's hidden space + router assignment. Empirical case for the
+  adapter over router-only refits. See `EXPERIMENTS.md` 2026-12-12 real-MoE probes.
+- **Universal-adapter probe (2026-12-12, CPU only):** one shared `22.7k` bus/router/experts/readout
+  plus a single `9k` adapter fits four training hosts (`~100%`), but that same adapter is chance on a
+  held-out host (unseen KV-head count: `4.7%` frozen, `2.0%` descriptor-conditioned) and in-place
+  fine-tuning it on the new host drops the training hosts to `~25–33%` (catastrophic interference). A
+  per-host adapter **copy** reaches `100%` on the new host with the bus frozen. Standardize the
+  **bus/router/experts**, ship a **per-host adapter copy** — do not chase one universal adapter.
+- **Real-host FFN replacement smoke (2026-12-13, CPU only):** replace the Qwen2.5-0.5B last-layer
+  `mlp` with `PortableFFN` (`k_z=512`, delta-only readout). Distilling the base expert for `3000`
+  steps reproduces the FFN at `21.91 -> 21.94` PPL (`0.15%`); removing the FFN instead gives
+  `41.17` (`+87.9%`, so the layer is load-bearing). With the adapter frozen, a new task expert
+  reaches `A 100% / B 92.9%` recall but leaks `15%` of neutral tokens (`+1.81%` drift); a post-hoc
+  linear-router bias calibration (separable: neutral margin `0.581` < task margin `1.395`) restores
+  `neutral->base 100%`, final PPL `21.94` (`0.15%`), task recall unchanged. **This validates the
+  replacement path and the `ONB-PortableMoE` bundle/ABI plan** (null/identity expert, per-host
+  adapter, router calibration / margin objective). See `EXPERIMENTS.md` 2026-12-13.
+- **1.5B cross-host validation (2026-12-13, Kaggle T4):** the same last-FFN replacement holds
+  Host B at `22.84 -> 22.99` (`0.64%` drift; FFN removed `45.95`, so the layer is load-bearing).
+  The first recipe failed to engage the task expert (`task->new 0%`, recall `0%`; router collapse
+  to the base expert). Adding **supervised task routing** (`λ_task_route=1.0`), **base-expert copy
+  init**, `800` task steps at `lr=1e-3`, frozen adapter, and post-hoc bias calibration gives
+  `A/B recall 100% / 100%`, `neutral->base 100%`, `task->new 100%`, drift unchanged at `0.64%`.
+  This is the cross-host go signal for the `ONB-PortableMoE` bundle. See `EXPERIMENTS.md`
+  2026-12-13 1.5B entry.
+- **M2 bundle/loader (`2026-12-13`):** `onb/portable_bundle.py` implements `ONB-PortableMoE-v0`
+  (`bus.json` + `experts.safetensors` + `router.safetensors` + `adapters/<host_fp>.safetensors`),
+  a null expert with `mixed_delta` zero-delta gating (decoder bias preserved for real experts),
+  per-host adapter selection, `mount_ffn`, and `calibrate_router`. `151 passed` (10 new tests).
+- **M3 runtime mount (`2026-12-13`):** `ONBRuntime.mount_portable_moe()` /
+  `unmount_portable_moe()` load the bundle, select the host adapter, and replace one decoder-layer
+  FFN with a frozen `PortableFFN`; `PortableMoEConfig.layer_index` selects the layer. `155 passed`
+  (4 new host-mount tests). Full 250-step Kaggle T4 cross-mount on 0.5B: base `21.91 -> 21.91`
+  (`0.02%`), MountedPPL `21.91`, Solo A/B `100/100`, 2-Hop `100`; **M3 gate passes**.
+- **Next:** multi-layer replacement, per-layer vs shared banks, teacher-forced expert warmup for
+  add/remove with load-balance/collapse metrics. See `EXPERIMENTS.md` `exp/portable-interface`.
+
+---
+
 ## Ecosystem, Packaging & Community Adoption
 
 - [x] Publish 100% Apache 2.0 `ONB-Canon-v1` to GitHub Releases (`canon-v1`) and Hugging Face Datasets.

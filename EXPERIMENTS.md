@@ -1,5 +1,388 @@
 # Experiments
 
+## 2026-12-13 — `exp/portable-interface` — M3 RUNTIME MOUNT + CONFORMANCE (LOCAL + KAGGLE)
+
+**Implementation:** `ONBRuntime.mount_portable_moe(bundle_or_path, host_fp=None, layer_index=None,
+freeze=True)` loads an `ONB-PortableMoE-v0` bundle, selects the host adapter, replaces one decoder
+layer's `.mlp` with a delta-only `PortableFFN`, and records the original module for
+`unmount_portable_moe()`. Only one portable FFN is allowed per runtime in v0. `PortableMoEConfig`
+now carries `layer_index` (default `-1`, last layer). `tests/test_host_portable_mount.py` covers
+mount/unmount, directory load, explicit layer selection, double-mount rejection, bad layer/adapter
+errors, and trainable-mode mounting. `pytest`: `155 passed`.
+
+**Protocol:** cartridges are trained on the **original** host, evaluated, then the base-only
+portable bundle is mounted at the same last layer and the identical cartridges are evaluated again
+(`train-on-original / mount-portable` cross-mount).
+
+**Local CPU pre-check (`scripts/portable_conformance_local.py`, 40 cartridge steps, batch `8`):**
+base `21.91 -> 21.94` (`+0.14%`); cross-mount kept Solo B `100%` and 2-Hop `91.7%`, but Solo A
+dropped to `91.7%` because the 40-step cartridges were still brittle. This was a reduced-step
+warning, not the reference gate.
+
+**Full Kaggle T4 conformance (`71eefc4`, `scripts/kaggle_portable_conformance.py`, `3000` distill
+steps, `250` cartridge steps, `k_z=512`, `expert_hidden=1024`):**
+
+| runtime | BarePPL | MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| original host | `21.91` | `21.91` | `100.0%` | `100.0%` | `100.0%` |
+| portable FFN mounted | `21.91` | `21.91` | `100.0%` | `100.0%` | `100.0%` |
+
+Portable base drift `0.02%` (`21.91 -> 21.91` rounded); FFN-removed control `41.17` (`+87.9%`);
+MountedPPL drift `0%`. **M3 conformance gate passes** (`MountedPPL <=1%`, Solo A/B `>=95%`,
+2-Hop KV `>=90%`) with no metric regression. The full bundle and logs are in the Kaggle output;
+GPU minutes `9.25`; weekly used `1287.80 / 1800` (`512.20` remaining, `152.20` to soft cap).
+
+**Caveats:** last layer only, one host per run, one portable FFN per runtime in v0. This validates
+runtime replacement, not yet multi-layer/per-layer banks or add/remove under load balance.
+
+## 2026-12-13 — `exp/portable-interface` — ONB-PortableMoE-v0 BUNDLE/LOADER (M2)
+
+**Goal:** package the validated portable block as a host-neutral artifact with per-host adapters,
+a null (no-op) expert, and router calibration.
+
+**Format:** `bus.json` (format/version, `d_host`, `k_z`, expert kinds, adapters),
+`experts.safetensors`, `router.safetensors`, and `adapters/<host_fp>.safetensors`.
+`host_fingerprint(config)` derives a filename-safe `d{d}-L{L}-H{H}-KV{KV}-V{V}` from a HF config.
+API: `PortableMoEBundle.from_block(block, host_fp)`, `.add_adapter(host_fp, interface)`,
+`.save(dir)`, `PortableMoEBundle.load(dir)`, `.to_block(host_fp)`, plus `load_portable_moe` /
+`save_portable_moe`.
+
+**Null expert:** `NullExpert` returns the zero canonical vector. `PortableMoEBlock.mixed_delta`
+subtracts `p_null * decode(0)`, so null mass produces a true zero host delta while **preserving the
+decoder bias** for real experts (soft and hard routing both supported). This is what makes a
+base/no-op expert safe in a delta-only FFN.
+
+**Per-host adapter:** the expert bank, router, and canonical space are shared; `to_block(host_fp)`
+loads the matching `HostInterface` copy. Missing or ambiguous adapters raise with the available
+fingerprints. `mount_ffn(layer, block)` replaces a host `mlp` with a delta-only `PortableFFN` and
+freezes the block by default.
+
+**Router calibration:** `calibrate_router(block, neutral_z, task_z, task_expert)` bias-shifts the
+task expert only when the neutral/task margins are separable; it returns both margins, the
+separable flag, and the applied shift.
+
+**Validation:** `151 passed` (10 new bundle tests: null no-op, bank kinds/resize, two-adapter
+save/load and selection, missing/ambiguous adapter errors, null-only bundle, separable and
+non-separable calibration, host fingerprint, mount/freeze, config/format validation). CPU only;
+`0` GPU minutes. The real-host smoke still runs after the `mixed_delta` change.
+
+**Caveats:** v0 is a library artifact; it is not yet wired into `ONBRuntime` or the `.nmod`
+cartridge path. It assumes one adapter per host **layer** (no cross-layer sharing yet), and router
+calibration uses labelled neutral/task samples. Next: M3 runtime mount + the
+`MountedPPL/Solo/2-Hop` conformance gate.
+
+## 2026-12-13 — `exp/portable-interface` — 1.5B CROSS-HOST FFN REPLACEMENT (Kaggle T4)
+
+**Question:** does the 0.5B replacement result transfer to Host B (`Qwen2.5-1.5B`), including a
+new task expert that does not disturb the base path?
+
+**Protocol (`scripts/kaggle_portable_ffn_smoke.py`):** same last-layer FFN replacement, `k_z=512`,
+`expert_hidden=1024`, `3000` distill steps. Run 1 (`b0d05b7`): `400` task steps, frozen adapter,
+no task-routing loss. Run 2 (`c278960`): `800` task steps, `lr_task=1e-3`, frozen adapter, new
+expert initialized as a **copy of the base expert** (+`1e-3` noise), and **supervised task routing**
+(`λ_task_route=1.0`, task tokens → new expert); post-hoc router-bias calibration.
+
+**Run 1 (task expert did not engage):** base `22.84`, FFN removed `45.95` (`+101.2%`), distilled
+`22.99` (`+0.64%`). Task expert stayed off: `task→new 0%`, recall `A/B 0%`, task CE `12.57`;
+calibration not separable (neutral margin max `2.709` > task margin min `-4.204`). Diagnosis: the
+router collapsed to the frozen base expert, so the new expert received no useful gradient from CE
+alone.
+
+**Run 2 (cross-host success):**
+
+| stage | PPL | drift | A recall | B recall | neutral→base | task→new |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base | `22.84` | — | `0%` | `0%` | — | — |
+| last FFN removed | `45.95` | `+101.2%` | `0%` | `0%` | — | — |
+| distilled base expert | `22.99` | `+0.64%` | `0%` | `0%` | — | — |
+| + task expert (copy init + task-route) | `22.99` | **`+0.64%`** | **`100%`** | **`100%`** | **`100%`** | **`100%`** |
+
+Calibration separable: neutral max `1.033` < task min `2.033`; bias shift `1.533`. Final task CE
+`0.0129`, `route_task_ce` `0.058`, `route_ce` `0.355`, neutral MSE `0.00178`. Trainable params
+`1,051,138` (new expert + router).
+
+**Result: verified cross-host replacement improvement.** The portable block replaces the 1.5B last
+FFN at `0.64%` PPL drift, and a new expert learns both task sets (`100% / 100%`) with
+`neutral→base 100%`. The recipe additions that matter are **supervised task routing** (force task
+tokens onto the new expert so it receives gradient) and **base-expert copy init** (start at the
+correct delta scale; 1.5B teacher delta norm `223` vs `67` at 0.5B). Adapter stays frozen; router
+calibration removes residual neutral leakage.
+
+**Caveats:** last layer only, one host per run, 4-sentence PPL set, labelled task/neutral routing,
+not yet the ONB runtime bundle/ABI or the full `MountedPPL/Solo/2-Hop` conformance suite. Frozen
+experts are bit-identical. This is a spike result, not a new ONB baseline.
+
+**Cost:** Kaggle T4 run 1 `4.35 min`, run 2 `5.5 min`; weekly used `1278.55 / 1800 min` (`161.45`
+to soft cap). CPU ablations earlier: `0` GPU minutes.
+
+**Artifacts:** `scripts/kaggle_portable_ffn_smoke.py` (`--lam-task-route`, `--copy-base-expert`).
+
+## 2026-12-13 — `exp/portable-interface` — REAL-HOST FFN REPLACEMENT SMOKE (Qwen2.5-0.5B)
+
+**Question (option B):** can the portable block *replace a real dense host FFN*, hold base PPL,
+and then add a task expert without degrading the base path? This is the make-or-break test before
+building an `ONB-PortableMoE` bundle/ABI.
+
+**Protocol (`scripts/kaggle_portable_ffn_smoke.py`, CPU):** Qwen2.5-0.5B fp32, last decoder layer
+`mlp` replaced by `PortableFFN` whose decoder is zero-initialized (delta-only readout; no residual
+double-add). `k_z=512`, `expert_hidden=1024`. Stage 1 distills the block to the captured teacher FFN
+delta on the PPL texts (`3000` steps). Stage 2 freezes the distilled base expert, decoder, and
+adapter, grows one task expert, and trains it + the router on `12` fictional-entity homeland facts
+(A) + `14` country→vault-colour codes (B) with `CE + λ_neutral·MSE + λ_route·CE`. Finally the router
+is calibrated post-hoc: shift the new expert bias so neutral tokens route to the base expert while
+task tokens stay on the new expert.
+
+**Main result:**
+
+| stage | PPL | drift vs base | A recall | B recall | neutral→base | task→new |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base (no block) | `21.91` | — | `0.0%` | `0.0%` | — | — |
+| last FFN removed (zero decoder) | `41.17` | `+87.9%` | `0.0%` | `0.0%` | — | — |
+| distilled base expert | `21.94` | `+0.15%` | `0.0%` | `0.0%` | — | — |
+| + task expert (adapter frozen) | `22.31` | `+1.81%` | `100.0%` | `92.9%` | `84.9%` | `100.0%` |
+| + router calibration | `21.94` | **`+0.15%`** | **`100.0%`** | **`92.9%`** | **`100.0%`** | **`100.0%`** |
+
+Calibration was separable: neutral max margin `0.581` < task min margin `1.395`; bias shift `0.988`.
+Trainable task params `1,051,138` (new expert + router; adapter frozen).
+
+**Ablations (distill-only):**
+
+| `k_z` | distill steps | rel-MSE | PPL | drift |
+| ---: | ---: | ---: | ---: | ---: |
+| 256 | 1500 | `0.0029` | `22.21` | `1.36%` |
+| 512 | 1500 | `0.0005` | `22.14` | `1.04%` |
+| 896 | 1500 | `0.0004` | `22.05` | `0.61%` |
+| 256 | 3000 | `~0` | `22.14` | `1.03%` |
+| 512 | 3000 | `~0` | `21.94` | **`0.15%`** |
+
+Undertraining (300 steps) left rel-MSE `0.107` and PPL `39.67`; the bottleneck was optimization, not
+`k_z`. Training the shared adapter during stage 2 caused `+9.82%` drift; freezing it brought drift to
+`+1.81%`, and router calibration removed the residual neutral leakage.
+
+**Result: verified improvement for the replacement path.** A portable per-host FFN block can replace
+a real Qwen2.5-0.5B last-layer FFN at `0.15%` MountedPPL drift and absorb a new task expert at
+`100% / 92.9%` recall, with `neutral→base = 100%` after calibration. This validates proceeding to an
+`ONB-PortableMoE` bundle/loader (second ABI), with a **null/identity base expert**, a **per-host
+adapter copy**, and a **router-calibration / margin objective** in the training recipe.
+
+**Caveats:** one host, one layer, single-token facts, 4-sentence PPL set, calibration uses labelled
+neutral/task samples; not yet an ONB runtime artifact, not multi-layer, not Kaggle-verified. Frozen
+experts are bit-identical; k_z=256 has a small irreducible ~1% drift on this eval.
+
+**Cost:** CPU only; full run `~15m30s`, ablations `~1h` total; `0` Kaggle GPU minutes.
+
+**Artifacts:** `scripts/kaggle_portable_ffn_smoke.py`; state dump `/tmp/onb_ffn_smoke.pt` (untracked).
+
+## 2026-12-12 — `exp/portable-interface` — UNIVERSAL-ADAPTER PROBE (can the adapter be standardized?)
+
+**Question:** the per-host interface makes an expert bank portable. Can the *adapter* itself be
+standardized — one shared map into the canonical bus for an entire host family, plus one shared
+router/experts/readout — and still generalize to a **held-out host**?
+
+**Protocol (`scripts/universal_adapter_probe.py`, CPU):** tiny `PortableMoELM` hosts
+(`d=128`, `k_z=16`, 4 experts, 2 layers, `8 cues × 32 symbols`, chance `3.1%`, last-layer delta
+readout). Hosts: `T0 MHA4/learned`, `T1 GQA2/sinusoidal`, `T2 MHA4/sinusoidal`,
+`T3 GQA2/learned`; held-out `H = MQA-like GQA1/sinusoidal` (unseen KV-head count).
+1. Pretrain each host end-to-end with its **own** adapter/experts/head.
+2. Throw those buses away; attach **one shared** router + expert bank + readout (`22,705` params).
+3. Align the frozen backbones with (a) per-host adapters, (b) one shared adapter, or
+   (c) one descriptor-conditioned adapter (FiLM on `[attn type, n_kv/4, pos type, 1]`).
+4. Evaluate `H`: shared adapter frozen (true zero-shot), or fine-tuned **in place** on `H`.
+
+**Phase 1:** all five hosts `100.0%` (T1 `99.2%`) with their own buses.
+
+**Phase 2 — align frozen backbones to one shared bus:**
+
+| adapter | shared params | adapter params | training-host acc |
+| --- | ---: | ---: | --- |
+| per-host (4 adapters) | 22,705 | 35,968 | 99.2 / 100.0 / 100.0 / 100.0 |
+| **one shared adapter** | 22,705 | **8,992** | 100.0 / 99.6 / 100.0 / 100.0 |
+| one descriptor-conditioned adapter | 22,705 | 28,640 | 100.0 / 100.0 / 100.0 / 100.0 |
+
+**Held-out host `H`:**
+
+| scenario | adapter params | CE | acc |
+| --- | ---: | ---: | ---: |
+| per-host adapter, trained on H (bus frozen) | 8,992 | 0.006 | **100.0%** |
+| shared adapter, **FROZEN** on H | 8,992 | 15.475 | **4.7%** |
+| shared adapter, fine-tuned on H | 8,992 | 0.007 | 100.0% |
+| conditional adapter, **FROZEN** on H | 28,640 | 16.231 | **2.0%** |
+| conditional adapter, fine-tuned on H | 28,640 | 0.006 | 100.0% |
+
+**Forgetting** (training hosts, same adapter after the in-place fine-tune on H):
+
+| adapter | T0 | T1 | T2 | T3 |
+| --- | ---: | ---: | ---: | ---: |
+| shared | 27.7% | 25.4% | 27.3% | 25.8% |
+| conditional | 32.8% | 24.2% | 28.9% | 28.5% |
+
+**Result:** a **standard bus/router/experts/readout is viable** — one `22.7k`-param shared artifact
+plus a single `9k`-param adapter reaches `~100%` on all four training hosts. But the **adapter cannot
+be standardized**: one shared adapter (even descriptor-conditioned) is at chance on a held-out host
+(`4.7%` / `2.0%`), and globally fine-tuning it reaches `100%` on the new host only by catastrophically
+forgetting the others (`~25–33%`). A fresh **per-host adapter copy** on the held-out host reaches
+`100%` with the frozen shared bus and leaves every other host intact.
+
+**Interpretation:** the portable artifact should be *(shared bus + router + experts + readout)* with a
+**per-host adapter copy** (`~9k` params) — not one universal adapter. Descriptor conditioning did not
+extrapolate to an unseen KV-head count here; it may still help interpolation within a seen family.
+
+**Caveats:** toy lookup task, all hosts pretrained on the same task, frozen backbones, one held-out
+host, 4-dim descriptor, no held-out task transfer. The `22.7k` shared artifact is per-`(d_model,
+vocab)`; a different width needs a new bus.
+
+**Cost:** CPU only (~`3m20s`); no Kaggle GPU minutes.
+
+**Artifacts:** `scripts/universal_adapter_probe.py`.
+
+## 2026-12-12 — `exp/portable-interface` — REAL-MoE PROBES (portable transplant vs naive native swap)
+
+**Hypothesis (follow-up):** does the learned per-host interface result survive on a real HF MoE, and
+is a naive "swap the stacked expert tensors + retrain the router" alternative sufficient?
+
+Both probes use tiny `MixtralForCausalLM` hosts (`2L`, `d=128`, 4 experts, `top_k=2`, `9 cues × 32
+symbols`, chance `3.1%`). The **last** decoder layer is patched to emit only its expert delta
+(`--delta-readout`), so the final prediction must flow through the MoE; without this patch even
+zeroed experts reach `~92%` via the residual + linear head, i.e. the toy task is otherwise bypassable.
+Transformers 5.x stores Mixtral experts as stacked 3-D tensors (`gate_up_proj`, `down_proj`).
+
+### A. Portable interface on the real Mixtral backbone (`scripts/portable_moe_real_probe.py`, 800/500 steps)
+
+Host A = MHA + rope 1e4, Host B = GQA (half KV heads) + rope 1e6. Each `layer.mlp` is replaced by
+`PortableMoEBlock`; transplant copies the frozen expert bank and trains only `A_host/B_host/R`.
+
+| run | trainable | CE loss | ppl | acc |
+| --- | ---: | ---: | ---: | ---: |
+| A / Mixtral MHA end-to-end | 168,616 | 0.001 | 1.00 | 100.0% |
+| B / Mixtral GQA scratch end-to-end | 135,848 | 0.000 | 1.00 | 100.0% |
+| B frozen + scratch experts | 26,152 | 0.004 | 1.00 | 100.0% |
+| **B frozen + A experts (transplant)** | **9,128** | **0.013** | **1.01** | **100.0%** |
+| B frozen + A experts, **interface only** | 8,992 | 0.016 | 1.02 | 100.0% |
+| B frozen + random experts (control) | 9,128 | 0.045 | 1.05 | 98.6% |
+| B frozen + zeroed experts (path control) | 9,128 | 3.524 | 33.90 | 3.1% |
+| B zero-shot (ONB-style) | 0 | 5.985 | 397.52 | 3.1% |
+
+Convergence (CE at 100/250/400/final): scratch `0.054/0.015/0.011/0.004`; transplant
+`0.176/0.042/0.031/0.013`; random `0.372/0.050/0.035/0.045`. Transplanted experts bit-identical
+after training: `True`.
+
+**Result:** the synthetic finding reproduces on a real Mixtral backbone — `100%` transplant with
+`~9k` params vs `3.1%` zero-shot / zeroed, router transfers with the interface refit.
+
+### B. Naive native expert transplant (`scripts/native_mixtral_expert_transplant.py`, 700/400 steps)
+
+Keep the native `MixtralSparseMoeBlock` (no adapters), freeze everything except
+`layer.mlp.gate.weight` (1024 params total), and copy stacks / rows from a source host.
+
+| run | acc |
+| --- | ---: |
+| A same-task / A other-task / B base | 100.0% / 100.0% / 100.0% |
+| 1 expert same-task, zero-shot | 97.2% |
+| 1 expert same-task, router retrain | 99.3% |
+| **ALL experts same-task, zero-shot** | **3.1%** |
+| **ALL experts same-task, router retrain** | **10.1%** |
+| **ALL experts other-task, zero-shot** | **2.1%** |
+| **ALL experts other-task, router retrain** | **10.4%** |
+| ALL experts from a same-host/same-task run, zero-shot | 2.4% |
+| ALL experts from a same-host/same-task run, router retrain | 18.1% |
+| ALL experts from a same-host/other-task run, router retrain | 11.8% |
+| ALL experts zeroed, router retrain | 0.0% |
+
+Frozen expert tensors bit-identical after router training: `True`. A focused longer run (B-same
+bank, router-only) plateaus at `18.1% / 19.4% / 19.4%` for `400 / 800 / 1500` steps — **not**
+undertraining.
+
+**Result:** replacing the whole bank fails (`<=19.4%`) regardless of task match, because experts are
+entangled with the **source host's hidden space and router assignment**; a router-only refit cannot
+re-align them. Single-expert swap is benign (`97.2 -> 99.3%`) because 3 in-place experts keep working.
+This is the empirical case *for* the per-host interface: the adapter, not the router, is what makes
+an independently-trained bank portable.
+
+**Caveats:** toy lookup task; the portable random-bank control already reaches `98.6%`, so expert
+content mainly buys sample efficiency (`0.176` vs `0.372` CE at 100 steps). The native full-bank
+failure is the realistic "independently trained host" case. The delta-readout is a probe device, not
+a model claim.
+
+**Cost:** CPU only (~`1m34s` + ~`4m08s`); no Kaggle GPU minutes.
+
+**Artifacts:** `scripts/portable_moe_real_probe.py`, `scripts/native_mixtral_expert_transplant.py`.
+
+## 2026-12-12 — `exp/portable-interface` — POSITIVE (learned per-host interface, CPU prototype)
+
+**Hypothesis:** a learned per-layer host adapter around a canonical expert space `z` makes an
+expert bank portable across attention variants with only the per-host interface (+ router) refit —
+the "one adapter per host, reusable across experts" alternative to the frozen zero-shot bus.
+
+**ABI (`onb/portable_interface.py`):**
+
+```text
+z  = unit_norm(A_host(norm(h)))
+p  = softmax(R(z) / tau)
+y  = sum_i p_i E_i(z)          # experts are z -> z
+h' = h + B_host(y)
+```
+
+Only `A_host`, `B_host`, `R` are host/layer-specific. Includes hard top-1 routing (straight-through),
+Switch-style load-balance aux, and `add_expert` growth for both router and bank.
+
+**Probe (`scripts/portable_interface_prototype.py`, CPU, deterministic):** 2-layer attention-only
+host (the MoE is the only FFN; final logits read from the expert delta, not the residual),
+`d=128`, `k_z=16`, 4 experts (`hidden=64`), 9 cues × 32 symbols. Host A = MHA + learned pos;
+Host B = GQA + sinusoidal pos. The last cue is an expansion slot. Chance = `1/32 = 3.1%`.
+
+| run | trainable | CE loss | acc |
+| --- | ---: | ---: | ---: |
+| A / MHA end-to-end | 170,194 | 0.000 | 100.0% |
+| B / GQA scratch end-to-end | 136,786 | 0.000 | 100.0% |
+| B frozen backbone + scratch experts | 26,152 | 0.001 | 100.0% |
+| **B frozen + A experts (transplant)** | **9,128** | **0.002** | **100.0%** |
+| B frozen + A experts, **interface only** | 8,992 | 0.002 | 100.0% |
+| B frozen + random experts (control) | 9,128 | 0.057 | 99.3% |
+| B frozen + zeroed experts (path control) | 9,128 | 3.471 | 3.1% |
+| B zero-shot (ONB-style: A interface+router+experts) | 0 | 5.524 | 3.8% |
+
+Convergence (training cross-entropy), showing expert contents help sample efficiency:
+
+| run | 100 | 300 | 600 | final |
+| --- | ---: | ---: | ---: | ---: |
+| B frozen + scratch experts | 0.018 | 0.003 | 0.002 | 0.001 |
+| B frozen + A experts (transplant) | 0.033 | 0.008 | 0.003 | 0.002 |
+| B frozen + random experts | 0.048 | 0.021 | 0.003 | 0.057 |
+
+**Expert-add (fresh unseen rule on the expansion cue):**
+
+| stage | overall | old cues | new cue |
+| --- | ---: | ---: | ---: |
+| before add | 89.6% | 100.0% | 6.2% |
+| + new expert, frozen interface | 95.1% | 100.0% | 56.2% |
+| + new expert + interface refit | 100.0% | 100.0% | 100.0% |
+
+**Result:** the learned interface recovers the transplanted frozen bank at `100%` with `~9k`
+trainable params (vs `137k` full scratch), while the ONB-style zero-shot reuse of A's whole module
+set gets `3.8%` and zeroed experts get chance (`3.1%`). The **router itself transfers** when `z` is
+re-aligned (interface-only refit also `100%`). All frozen expert tensors are bit-identical after
+training.
+
+**Caveats / interpretation:**
+1. On this finite lookup, a *random* frozen bank also reaches `99.3%` after enough steps — learned
+   adapters can exploit random features. Expert content mainly buys sample efficiency (`0.048` vs
+   `0.033` at 100 steps; `0.021` vs `0.008` at 300). A held-out structured task is needed to show
+   necessity, not just faster fit.
+2. Adding an expert for a genuinely new input/rule is the bottleneck: with the interface frozen,
+   the new cue only reaches `56%` (old cues hold `100%`); refitting the per-host interface + router
+   + new expert recovers `100/100`. This is the predicted "add/representation" cost, not merely a
+   router retrain.
+
+**Next:** scale to a real small MoE (OLMoE/Qwen-MoE), per-layer expert banks vs shared, a held-out
+structured task to test expert-content necessity, and teacher-forced expert warmup for add/remove
+with load-balance/collapse metrics.
+
+**Cost:** CPU only; no Kaggle GPU minutes. `135` tests pass (`10` new in
+`tests/test_portable_interface.py`).
+
+**Artifacts:** `onb/portable_interface.py`, `tests/test_portable_interface.py`,
+`scripts/portable_interface_prototype.py`; exports in `onb/__init__.py`.
+
 ## 2026-12-09 — `exp/per-slot-cascade` (single-pass 2-hop revisit) — NEGATIVE / METRIC ILL-POSED (kernels v42-v43)
 
 **Hypothesis (v42):** the original failure reused *entry-slot* keys at stage-2. Register per-slot keys
