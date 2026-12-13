@@ -152,15 +152,18 @@ def train_task(
     ids: torch.Tensor,
     mask: torch.Tensor,
     target_ids: torch.Tensor,
+    z_task: torch.Tensor,
     steps: int,
     lr: float,
     lam_neutral: float,
     lam_route: float,
+    lam_task_route: float,
     device: torch.device,
 ) -> dict:
     optimizer = torch.optim.AdamW(trainable(ffn), lr=lr)
     scale = float(y_neutral.var().item()) + 1e-6
     neutral_target = torch.zeros(x_neutral.shape[0], dtype=torch.long, device=device)
+    task_target = torch.ones(z_task.shape[0], dtype=torch.long, device=device)
     last = {}
     for _ in range(steps):
         optimizer.zero_grad()
@@ -170,13 +173,20 @@ def train_task(
         neutral_mse = F.mse_loss(ffn(x_neutral), y_neutral) / scale
         z_neutral = ffn.block.interface.encode(x_neutral)
         route_ce = F.cross_entropy(ffn.block.router(z_neutral), neutral_target)
-        loss = task_ce + lam_neutral * neutral_mse + lam_route * route_ce
+        route_task_ce = F.cross_entropy(ffn.block.router(z_task), task_target)
+        loss = (
+            task_ce
+            + lam_neutral * neutral_mse
+            + lam_route * route_ce
+            + lam_task_route * route_task_ce
+        )
         loss.backward()
         optimizer.step()
         last = {
             "task_ce": float(task_ce.item()),
             "neutral_mse": float(neutral_mse.item()),
             "route_ce": float(route_ce.item()),
+            "route_task_ce": float(route_task_ce.item()),
         }
     return last
 
@@ -245,6 +255,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lr-task", type=float, default=5e-4)
     parser.add_argument("--lam-neutral", type=float, default=1.0)
     parser.add_argument("--lam-route", type=float, default=0.5)
+    parser.add_argument("--lam-task-route", type=float, default=0.0)
+    parser.add_argument("--copy-base-expert", action="store_true")
     parser.add_argument("--limit-facts", type=int, default=0)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--distill-only", action="store_true")
@@ -330,6 +342,11 @@ def main() -> None:
     for param in block.interface.from_z.parameters():
         param.requires_grad_(False)
     block.add_expert(init_bias=0.0)
+    if args.copy_base_expert:
+        with torch.no_grad():
+            block.bank.experts[1].load_state_dict(block.bank.experts[0].state_dict())
+            for param in block.bank.experts[1].parameters():
+                param.add_(torch.randn_like(param) * 1e-3)
     for param in block.bank.experts[1].parameters():
         param.requires_grad_(True)
     for param in block.router.parameters():
@@ -339,9 +356,11 @@ def main() -> None:
     for param in block.interface.to_z.parameters():
         param.requires_grad_(not args.freeze_adapter)
 
+    z_task = task_last_z(ffn, model, ids, mask)
     task_stats = train_task(
-        ffn, model, x_neutral, y_neutral, ids, mask, targets,
-        args.steps_task, args.lr_task, args.lam_neutral, args.lam_route, device,
+        ffn, model, x_neutral, y_neutral, ids, mask, targets, z_task,
+        args.steps_task, args.lr_task, args.lam_neutral, args.lam_route,
+        args.lam_task_route, device,
     )
     calib = None
     if args.calibrate_router:
