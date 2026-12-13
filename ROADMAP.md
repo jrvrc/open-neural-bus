@@ -223,9 +223,14 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
   (`bus.json` + `experts.safetensors` + `router.safetensors` + `adapters/<host_fp>.safetensors`),
   a null expert with `mixed_delta` zero-delta gating (decoder bias preserved for real experts),
   per-host adapter selection, `mount_ffn`, and `calibrate_router`. `151 passed` (10 new tests).
-- **Next:** M3 runtime mount + the `MountedPPL/Solo/2-Hop` conformance gate, multi-layer
-  replacement, per-layer vs shared banks, teacher-forced expert warmup for add/remove with
-  load-balance/collapse metrics. See `EXPERIMENTS.md` `exp/portable-interface`.
+- **M3 runtime mount (`2026-12-13`):** `ONBRuntime.mount_portable_moe()` /
+  `unmount_portable_moe()` load the bundle, select the host adapter, and replace one decoder-layer
+  FFN with a frozen `PortableFFN`; `PortableMoEConfig.layer_index` selects the layer. `155 passed`
+  (4 new host-mount tests). Local 0.5B CPU check: base `21.91 -> 21.94` (`+0.14%`), but a 40-step
+  cross-mount drops Solo A to `91.7%`; full 250-step Kaggle conformance pending.
+- **Next:** full `MountedPPL/Solo/2-Hop` conformance for M3, multi-layer replacement, per-layer vs
+  shared banks, teacher-forced expert warmup for add/remove with load-balance/collapse metrics. See
+  `EXPERIMENTS.md` `exp/portable-interface`.
 
 ---
 

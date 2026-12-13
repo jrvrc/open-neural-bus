@@ -1,5 +1,35 @@
 # Experiments
 
+## 2026-12-13 — `exp/portable-interface` — M3 RUNTIME MOUNT + LOCAL CONFORMANCE
+
+**Implementation:** `ONBRuntime.mount_portable_moe(bundle_or_path, host_fp=None, layer_index=None,
+freeze=True)` loads an `ONB-PortableMoE-v0` bundle, selects the host adapter, replaces one decoder
+layer's `.mlp` with a delta-only `PortableFFN`, and records the original module for
+`unmount_portable_moe()`. Only one portable FFN is allowed per runtime in v0. `PortableMoEConfig`
+now carries `layer_index` (default `-1`, last layer). `tests/test_host_portable_mount.py` covers
+mount/unmount, directory load, explicit layer selection, double-mount rejection, bad layer/adapter
+errors, and trainable-mode mounting. `pytest`: `155 passed`.
+
+**Local real-host check (`scripts/portable_conformance_local.py`, Qwen2.5-0.5B, CPU, 40 cartridge
+steps, batch `8`):** cartridges were trained on the **original** host, evaluated, then the base-only
+portable bundle (expert 0 from `/tmp/onb_ffn_smoke.pt`) was mounted at the last layer and evaluated
+again.
+
+| runtime | BarePPL | MountedPPL | Solo A | Solo B | 2-Hop KV |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| original host | `21.91` | `21.91` | `100.0%` | `100.0%` | `100.0%` |
+| portable FFN mounted | `21.94` | `21.94` | `91.7%` | `100.0%` | `91.7%` |
+
+Portable replacement drift is `+0.14%` (`21.91 -> 21.94`), and MountedPPL drift is `0%`. The
+**cross-mount gate is not met on Solo A** (`91.7% < 95%`); 2-Hop is at the `90%` floor. This is a
+reduced-step CPU result, not the 250-step reference run, and the cartridges were not retrained for
+the portable host. The base-only bundle was saved to `/tmp/onb-portable-0.5b-base` (4.1 MB). GPU
+minutes: `0`.
+
+**Next:** run the full 250-step conformance on Kaggle with the same train-on-original/mount-portable
+protocol. If Solo A still misses, improve base fidelity (larger expert width or `k_z`, or a
+host-specific residual) before claiming M3.
+
 ## 2026-12-13 — `exp/portable-interface` — ONB-PortableMoE-v0 BUNDLE/LOADER (M2)
 
 **Goal:** package the validated portable block as a host-neutral artifact with per-host adapters,
