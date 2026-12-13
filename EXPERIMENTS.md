@@ -23,6 +23,8 @@ There is a very large donor/recipient gap, but it is **not localized in one last
 | donor baseline | `81.0%` | — |
 | mask top-8 routed last-layer experts, one at a time | `80-81%` | `0-1 pt` |
 | mask **all 64** last-layer experts, one at a time | `80-81%` | max `1 pt` |
+| remove **all** last-layer experts together | `80.0%` | `1 pt` |
+| remove **all experts in all 16 layers** | **`0.0%`** | **`81 pts`** |
 | layer-0 spot check, top-2 experts | `80-81%` | `0-1 pt` |
 
 Top last-layer routing counts over `100` selection prompts: `e3=100`, `e17=100`, `e52=100`,
@@ -32,17 +34,22 @@ one-point drops (`e3`, `e17`, `e26`, `e58`, `e60`); `e26` had only `32` selectio
 
 **Interpretation:** at the last layer, ARC-Easy capability is **distributed/redundant**, not carried
 by one identifiable expert. The top-8 router selection is nearly saturated across several experts,
-and removing any one is compensated by the remaining experts and/or the residual stream. This is a
-negative result for a frozen **single-expert** transplant at the transplant target layer. It does not
-prove that no expert anywhere matters: the exhaustive sweep covered last layer `15`, and the
-layer-0 spot check was partial.
+and removing any one is compensated by the remaining experts and/or the residual stream. The lesion
+test separates the two hypotheses: removing all last-layer experts costs only `1 pt`, but removing
+all experts in all 16 layers collapses ARC-Easy to **`0%`**. Attention/residual alone therefore does
+not carry the capability; the experts are **collectively necessary across depth**, even though no
+single last-layer expert is individually necessary. This is a negative result for a frozen
+**single-expert** transplant at the transplant target layer, and it argues for a multi-layer or
+expert-bank transplant rather than one last-layer expert.
 
 **Caveats:** `100` evaluation examples (`1 pt = 1 example`), 4-bit donor, router-score masking (not
-zeroing expert weights), last-layer focus, and one benchmark. The result should be repeated on
-`ARC-Challenge`/`OpenBookQA` and across all layers before claiming a general “no expert” result.
+zeroing expert weights), and one benchmark. The all-layer lesion is a non-standard attention-only
+model, so its `0%` is an upper-bound demonstration that experts matter collectively, not a claim
+that attention is useless. The result should be repeated on `ARC-Challenge`/`OpenBookQA`.
 
-**Artifacts:** `scripts/moe_expert_ablation.py`; JSON at `/tmp/moe_expert_ablation.json` and
-`/tmp/moe_expert_ablation_all.json`. Colab T4 `~18 min`; no Kaggle GPU minutes.
+**Artifacts:** `scripts/moe_expert_ablation.py`; JSON at `/tmp/moe_expert_ablation.json`,
+`/tmp/moe_expert_ablation_all.json`, and `/tmp/moe_lesion.json`. Colab T4 `~25 min`; no Kaggle GPU
+minutes.
 
 ## 2026-12-13 — `exp/shared-readout-v2` — REAL `1.5B -> 0.5B` MULTI-HOST EXPERT (COLAB T4, POSITIVE WITH CAVEAT)
 

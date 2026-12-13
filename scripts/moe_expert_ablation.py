@@ -36,6 +36,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ablate-top", type=int, default=8)
     parser.add_argument("--layer", type=int, default=-1)
     parser.add_argument("--layer-sweep", action="store_true")
+    parser.add_argument("--remove-all-experts", action="store_true")
+    parser.add_argument("--remove-all-layers", action="store_true")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--skip-recipient", action="store_true")
@@ -201,6 +203,45 @@ def router_activation(
     return counts.tolist()
 
 
+def zero_router(module, inputs, output):
+    if isinstance(output, tuple):
+        logits, scores, indices = output
+        return logits, torch.zeros_like(scores), torch.zeros_like(indices)
+    return torch.zeros_like(output)
+
+
+def remove_all_experts(
+    model,
+    tokenizer,
+    rows: Sequence[Dict],
+    device: torch.device,
+    mlp,
+) -> float:
+    handle = mlp.gate.register_forward_hook(zero_router)
+    try:
+        return evaluate(model, tokenizer, rows, device)
+    finally:
+        handle.remove()
+
+
+def remove_all_layer_experts(
+    model,
+    tokenizer,
+    rows: Sequence[Dict],
+    device: torch.device,
+) -> float:
+    handles = []
+    try:
+        for layer in model_layers(model):
+            mlp = layer.mlp
+            if hasattr(mlp, "gate"):
+                handles.append(mlp.gate.register_forward_hook(zero_router))
+        return evaluate(model, tokenizer, rows, device)
+    finally:
+        for handle in handles:
+            handle.remove()
+
+
 def mask_expert(model, tokenizer, rows: Sequence[Dict], device: torch.device, mlp, expert: int) -> float:
     def hook(module, inputs, output):
         if not isinstance(output, tuple):
@@ -250,6 +291,43 @@ def main() -> None:
 
     donor_baseline = evaluate(donor, donor_tok, evaluation, donor_device)
     print(f"donor baseline ARC-Easy={donor_baseline*100:.1f}%", flush=True)
+
+    if args.remove_all_experts or args.remove_all_layers:
+        lesions = {}
+        if args.remove_all_experts:
+            _, lesion_mlp = get_sparse_mlp(donor, args.layer)
+            accuracy = remove_all_experts(
+                donor, donor_tok, evaluation, donor_device, lesion_mlp
+            )
+            lesions["last_layer"] = accuracy
+            print(
+                f"remove all last-layer experts: ARC-Easy={accuracy*100:.1f}% "
+                f"drop={(donor_baseline-accuracy)*100:+.1f} pts",
+                flush=True,
+            )
+        if args.remove_all_layers:
+            accuracy = remove_all_layer_experts(
+                donor, donor_tok, evaluation, donor_device
+            )
+            lesions["all_layers"] = accuracy
+            print(
+                f"remove all experts in all layers: ARC-Easy={accuracy*100:.1f}% "
+                f"drop={(donor_baseline-accuracy)*100:+.1f} pts",
+                flush=True,
+            )
+        result = {
+            "config": vars(args),
+            "selection_size": len(selection),
+            "evaluation_size": len(evaluation),
+            "donor_baseline": donor_baseline,
+            "lesions": lesions,
+            "elapsed_s": time.time() - t0,
+        }
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        with open(args.out, "w") as handle:
+            json.dump(result, handle, indent=2)
+        print(f"saved {args.out} in {time.time()-t0:.1f}s", flush=True)
+        return
 
     if args.layer_sweep:
         layers = model_layers(donor)
