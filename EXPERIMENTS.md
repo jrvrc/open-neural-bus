@@ -1,5 +1,230 @@
 # Experiments
 
+## 2026-12-13 — `exp/shared-readout-v2` — REAL `1.5B -> 0.5B` MULTI-HOST EXPERT (COLAB T4, POSITIVE WITH CAVEAT)
+
+**Branch/commit:** `exp/shared-readout-v2@602daa6`
+**Runner:** Colab T4, `scripts/kaggle_portable_expert.py` (same pinned code as Kaggle)
+**Config:** last layer, `k_z=512`, `expert_hidden=1024`, distill `3000`, expert `1200`,
+router `300`, task route weight `5`, neutral route weight `5`, neutral FFN-delta anchor `10`.
+**Colab time:** 899 s full run (`~15 min`); multi-only confirmation 410 s. No Kaggle GPU minutes;
+the queued Kaggle run ended `CANCEL_ACKNOWLEDGED` without starting.
+
+**Protocol:** distill portable base FFNs for 1.5B donor and 0.5B recipient; mount one shared
+`z -> z` expert in both banks; train that expert plus both routers through both hosts with task CE,
+task/neutral routing losses, and a neutral FFN-delta anchor. Each host keeps its own
+encoder/decoder/router. Controls: donor-only training, random expert, zero expert.
+
+| variant | donor task | recipient task | recipient PPL | vs original `21.91` |
+| --- | ---: | ---: | ---: | ---: |
+| recipient base | `0.0%` | `0.0%` | `21.91` | `0.00%` |
+| recipient portable base | `0.0%` | `0.0%` | `22.04` | `+0.60%` |
+| **multi-host shared expert** | **`100.0%`** | **`100.0%`** | **`21.64`** | **`-1.23%`** |
+| donor-only expert | `100.0%` | `0.0%` | `31.01` | `+41.52%` |
+| random expert, routers only | `0.0%` | `0.0%` | `41.27` | `+88.36%` |
+| zero expert, routers only | `0.0%` | `0.0%` | `41.26` | `+88.31%` |
+
+**First unanchored run (negative, same commit `5b9c480`):** multi-host recipient task `100%` but PPL
+`82.08` (`+272.38%`); donor-only `PPL=35.64`; random/zero `41.27/41.26`. Router training alone
+opened the new expert on neutral text.
+
+**Interpretation:** the gain requires **training the expert through both hosts**; donor-only and
+router-only controls fail. The neutral FFN anchor is required: the shared expert learns to reproduce
+the base delta on recipient-neutral tokens even though routing is split (`53.4%` base / `46.6%` new);
+pre-anchor PPL was `82.08`. Routing is **not** cleanly separated (calibration `separable=False`), so
+the acceptance gate “neutral tokens stay on base expert” is not met. PPL is preserved by the anchor,
+not by hard neutral gating.
+
+**Artifacts (Colab `/content/onb-portable-expert-full`, downloaded to `/tmp/onb_colab_artifacts`):**
+`summary.json`, `portable_expert.pt` (`4.1 MB`), `recipient_bundle/` (`experts.safetensors`,
+`router.safetensors`, `bus.json`, `adapters/<host_fp>.safetensors`).
+
+### Host A conformance gate (Colab T4, `2026-12-13`)
+
+Trained the standard Homeland/VaultCode cartridges on the original 0.5B, then mounted the portable
+2-expert bundle and evaluated the identical cartridges (`kaggle_portable_expert_conformance.py`).
+The portable bundle is anchored (`anchor_weight=10`); an `anchor_weight=20` confirmation run is also
+shown.
+
+| run | PPL | PPL signed change | Solo A | Solo B | 2-Hop KV | task |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| original host | `21.91` | — | `100%` | `100%` | `100%` | `0%` |
+| portable, anchor `10` | `21.64` | `-1.23%` | `100%` | `100%` | `100%` | `100%` |
+| portable, anchor `20` | `21.69` | `-1.02%` | `100%` | `100%` | `100%` | `100%` |
+
+**Gate result:** PASS on no-regression semantics: PPL did not increase (`-1.23%` / `-1.02%`),
+Solo A/B `100%`, 2-Hop KV `100%`, task `0% -> 100%`. The literal symmetric ±1.0% band would flag
+anchor 10 (`1.25%` absolute) and anchor 20 (`1.02%` absolute) even though both improve PPL; the gate
+was corrected to test `PPL increase <= 1.0%` and still reports `ppl_abs_drift_pct`.
+
+**Remaining caveat:** neutral routing is still split (`53%` base / `47%` new) and the router is not
+separable; PPL is preserved by the neutral FFN anchor. Multi-seed, multi-layer, and the multi-task
+M4.4 test remain.
+
+## 2026-12-13 — `exp/shared-readout-v2` — MULTI-HOST PORTABILITY REGULARIZATION (CPU, POSITIVE SYNTHETIC)
+
+**Hypothesis:** the active ingredient is training one expert through both hosts, not transporting a
+donor-trained expert afterward. Mount the same `z -> z` expert in donor and recipient, freeze the
+hosts/interfaces/base experts, and train only the shared expert plus both routers.
+
+**Prototype:** `scripts/portable_expert_prototype.py`. Synthetic cross-width hosts
+(`d_model=32 -> 48`, `k_z=8`, `d_shared=16`), base task 5 cues (`4` base + 1 alias), `8` symbols;
+donor 4 experts -> 5, recipient 1 -> 2. Base steps `2000`, expert steps `3000`, router steps `500`.
+No Kaggle GPU.
+
+| variant | recipient old | recipient new |
+| --- | ---: | ---: |
+| base before donation | `100.0%` | `25.0%` |
+| shared readout, multi-host expert | `100.0%` | `87.5%` |
+| host-specific readout, multi-host expert | `100.0%` | `100.0%` |
+| host-specific, donor-only expert | `37.5%` | `0.0%` |
+| random expert, routers only | `15.6%` | `12.5%` |
+| zero expert, routers only | `34.4%` | `25.0%` |
+
+**Result:** multi-host training is the active ingredient. It works with the existing host-specific
+decoders (`new 25% -> 100%`, old `100%`) and with the shared readout (`25% -> 87.5%`). Donor-only
+training does not transfer. The expert stays a single `z -> z` artifact; no post-hoc transport or
+distillation. Shared readout is optional, not required for the gain.
+
+**Next:** implement the same multi-host expert training on `Qwen2.5-1.5B -> 0.5B`
+(`scripts/kaggle_portable_expert.py`), with donor-only/random/zero controls and PPL drift.
+
+## 2026-12-13 — `exp/shared-readout-v2` — SHARED CANONICAL OUTPUT READOUT (CPU, NEGATIVE)
+
+**Hypothesis:** if both hosts map expert outputs through one shared readout `y -> r` and only keep
+a per-host projection `r -> d_host`, a donor expert output should mean the same thing on the
+recipient, preserving the bus without post-hoc distillation.
+
+**Prototype:** `onb/shared_readout.py` + `scripts/shared_readout_prototype.py` +
+`tests/test_shared_readout.py`. Two different-width hosts (`d_model=32 -> 48`, `k_z=8`,
+`d_shared=16`) are trained jointly on the base task through one shared readout. Donor has 4 experts;
+recipient has 1. The donor learns an unseen 3rd cue (`4` symbols); the recipient never sees it.
+Input `z` alignment is also trained on paired prompts.
+
+| runtime | old cue | unseen cue |
+| --- | ---: | ---: |
+| donor base (shared readout) | `100%` | `100%` (aliased) |
+| donor + task expert | `100%` | `100%` |
+| recipient before donation | `100%` | `50%` |
+| shared readout + transported expert | `12.5%` | `0%` |
+| shared readout, no router fit | `87.5%` | `25%` |
+| shared readout, random expert | `75%` | `75%` |
+| shared readout, zero expert | `50%` | `50%` |
+| host-specific, input map only | `25%` | `0%` |
+| host-specific, input + alignment output map | `25%` | `0%` |
+| host-specific, input + base-output map | `75%` | `25%` |
+
+Shared-readout alignment cosine is `0.999998`; donor task accuracy is `100%`. Yet the transported
+expert is not usable by the recipient. **Conclusion:** a shared output basis alone does not make a
+novel expert output semantically portable: the per-host projections are only calibrated on the base
+experts, and extrapolate arbitrarily for a new expert. The base-output map only reaches chance
+(`25%`). No Kaggle GPU used. Tests: `164 passed`.
+
+**Next non-distillation option:** train the donor task expert with a portability objective (both
+hosts' shared-readout projections in the loop) so the expert is portable by construction. Otherwise
+the fallback is explicit recipient-side distillation/fine-tune.
+
+## 2026-12-13 — `exp/cross-width-donation` — M4.2 1.5B -> 0.5B DONATION, ATTEMPT 2 (NEGATIVE)
+
+**Change from attempt 1:** fit the alignment on neutral probes **plus task-prompt probes** (prompts
+only, no labels), and evaluate both orthogonal and linear maps in one run. Donor router steps
+`600`; everything else matched attempt 1.
+
+**Run:** Kaggle T4, `c926580`, kernel v5, `501.0s` (`9.87 min` wall). Donor task `0.0% -> 100.0%`;
+recipient base `0.0%`; donor PPL after routing `126.42`.
+
+| metric | value |
+| --- | ---: |
+| orthogonal fit cosine | `0.8293` |
+| orthogonal task holdout cosine | `0.9241` |
+| linear fit cosine | `0.99999` |
+| linear task holdout cosine | `0.9438` |
+| linear inverse task holdout cosine | `0.9486` |
+| recipient + orthogonal donor expert | `0.0%` |
+| recipient + linear donor expert | `0.0%` |
+| recipient + no router training | `0.0%` |
+| recipient + random / zero / identity expert | `0.0%` |
+| recipient PPL drift, transported | `0.00%` |
+
+Task routing was clean (`task->expert1 100%`, `neutral->expert0 100%`), so the failure is not the
+recipient router. The map now transfers the **input** task probes well (`0.944` holdout cosine), yet
+the transported expert still emits the wrong token. This isolates the remaining failure to the
+expert-output / host-decoder semantics: the donor expert's canonical delta is consumed by the
+donor's `from_z`, while the recipient has a different distilled `from_z`; aligning input `z` does
+not align the decoded host delta.
+
+**Decision:** reject route A (direct aligned weights) for `1.5B -> 0.5B`. Do not claim M4.2. Next is
+route B: functional distillation of the donor expert's behavior into a recipient expert, with
+decoder-aware targets / CE fine-tune and random-init controls. Per the retry cap, stop before
+another GPU run.
+
+## 2026-12-13 — `exp/cross-width-donation` — M4.2 1.5B -> 0.5B DONATION, ATTEMPT 1 (NEGATIVE)
+
+**Hypothesis:** align donor/recipient canonical `z` on paired neutral probes with an orthogonal map,
+absorb the map into the donor task expert, add it to the 0.5B recipient, and train only the router.
+
+**Run:** Kaggle T4, `47a1e7a`, kernel v4, `431.3s` (`8.82 min` wall). Donor `Qwen2.5-1.5B`,
+recipient `Qwen2.5-0.5B`, last layer, `k_z=512`, `expert_hidden=1024`, `3000` distill steps,
+`800` donor task steps, `300` donor/recipient router steps. Donor task accuracy reached
+`0.0% -> 100.0%`; recipient base was `0.0%`.
+
+| metric | value |
+| --- | ---: |
+| alignment fit cosine (neutral) | `0.8138` |
+| alignment holdout cosine (neutral) | `0.4298` |
+| recipient task before donation | `0.0%` |
+| recipient + transported donor expert | `0.0%` |
+| recipient + random expert | `0.0%` |
+| recipient + zero expert | `0.0%` |
+| recipient + untransformed donor expert | `0.0%` |
+| recipient PPL drift, transported | `0.00%` |
+| donor PPL after task/routing | `506.64` |
+
+Recipient routing sent `100%` of task probes to expert 1 and `100%` of neutral probes to expert 0,
+so the failure is **transported-expert fidelity**, not recipient routing. The neutral-only map
+overfits: fit cosine `0.814` but holdout `0.430`. The donor router was also non-separable
+(`neutral_margin_max=13.73`, `task_margin_min=1.99`) and leaked neutral tokens to the task expert.
+
+**Decision:** reject neutral-only orthogonal transport. Next attempt uses paired **task-prompt**
+probes (prompts only, no labels) in addition to neutral probes, evaluates both orthogonal and
+linear maps in one run, and reports task-probe alignment separately. Do not claim M4.2 yet.
+
+## 2026-12-13 — `exp/expert-donation-demo` — M4.0/M4.1 SHARED-CANONICAL EXPERT DONATION (LOCAL CPU)
+
+**Goal:** prove the `v0.5.0` donation mechanism before spending GPU: train a new task expert in a
+larger MoE, add that expert to a smaller MoE, and improve the smaller MoE's accuracy on a task it
+has never seen.
+
+**Setup (`scripts/expert_donation_prototype.py`):** modular permutation LM, `9` cues
+(`8` base + `1` unseen), `32` symbols, `k_z=16`, `expert_hidden=96`. The **donor** is a `4`-expert
+portable MoE; the **recipient** is a `1`-expert portable MoE with the donor's host core and
+canonical interface (so the two share `z`). The recipient never trains on the unseen rule. The
+donor adds a task expert (router frozen at high bias while the expert learns, then supervised
+task-routing calibration with `route_weight=5`). Donation copies that expert into the recipient;
+only the recipient router is fitted. Host, interface, and every expert stay frozen.
+
+**Result (seed `0`):**
+
+| runtime | old cue acc | unseen cue acc | all |
+| --- | ---: | ---: | ---: |
+| donor base (`4` experts) | `100.0%` | `100.0%` (aliased) | `100.0%` |
+| donor + task expert (`5` experts) | `100.0%` | `90.6%` | `99.0%` |
+| recipient before donation (`1` expert) | `100.0%` | `6.2%` | `89.6%` |
+| recipient + donor expert, no router fit | `100.0%` | `37.5%` | `93.1%` |
+| **recipient + donor expert + router fit** | **`100.0%`** | **`90.6%`** | **`99.0%`** |
+| control: random expert + router fit | `89.5%` | `3.1%` | `79.9%` |
+| control: zero expert + router fit | `75.4%` | `6.2%` | `67.7%` |
+
+**Verified improvement:** unseen-cue accuracy `6.2% -> 90.6%` (`+84.4 pts`) with old-cue accuracy
+unchanged at `100.0%`; random/zero controls stay at `3.1%`/`6.2%`, so the gain is attributable to
+the donated expert, not interface/router adaptivity. Across seeds `0-3`, the donated model scores
+`90.6 / 93.8 / 93.8 / 90.6%` on the unseen cue (donor `90.6-93.8%`), with old-cue accuracy
+`100%` (seed `1`: `99.6%`). `pytest`: `155 passed`; CPU only, `0` GPU minutes.
+
+**Caveat / next:** this is the controlled shared-canonical case (same `d_model`/depth and an
+identical interface). It isolates expert-bank scaling and proves the add-expert/routing mechanism.
+Cross-width donation (`1.5B -> 0.5B`) still needs the M4.2 alignment or functional-distillation
+step; it is not claimed by this run.
+
 ## 2026-12-13 — `exp/portable-interface` — M3 RUNTIME MOUNT + CONFORMANCE (LOCAL + KAGGLE)
 
 **Implementation:** `ONBRuntime.mount_portable_moe(bundle_or_path, host_fp=None, layer_index=None,
