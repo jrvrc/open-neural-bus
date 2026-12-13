@@ -131,7 +131,6 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
   - Benchmark whether `K_kernel = 48` and `K_bus = 256` remain kernel-safe and expressive at `d_model = 5120–8192` or require an optional `ONB-0.2` wide-bus profile (`K_bus = 512`).
 - **Massive Multi-Tenant Cartridge Serving (`N = 1,000+`):** Benchmark holding `1,000+` `256d` key banks resident in `<100 MB` VRAM with on-demand CPU/NVMe streaming of triggered `.nmod` payloads for multi-tenant `7B–70B+` serving.
 - **Cartridge Capacity & Active Co-Firing Stress Suite:** Measure storage density (`500–2,000+` facts per `rank=64` cartridge) and accuracy/latency when `K = 4–16` cartridges co-fire simultaneously on overlapping tokens.
-- **Standard Knowledge, Multi-Hop & LoRA Head-to-Head Suite:** Certify native and cross-host cartridges on established benchmarks (**MQuAKE**, **CounterFact**, WikiText-2 perplexity slice) alongside direct comparisons against merged/unmerged LoRA and RAG baselines.
 
 ---
 
@@ -151,29 +150,100 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
 - **Soft-KL / logit-matching `onb adapt`** for same-tokenizer upgrades. *TESTED `2026-12-12` (`exp/soft-kl-adapt`)*: feature shipped (`--soft-kl`, `collect_teacher_topk`, `adapt_cartridge_soft_kl`) but **negative** — same accuracy as hard CE (`91.7/100/91.7`) and 6-19x slower. Keep hard CE as default.
 - **Packaging:** PyPI + `onb inspect/eval/chat` + Colab/Kaggle badges.
 
-## `v0.5.0`: Standard Knowledge & Scale
+## `v0.5.0`: Portable Expert Bank & Cross-Model Expert Donation
 
-**Theme:** multi-token intermediates + four-digit cartridge serving + established benchmarks.
+**Theme:** prove the portable-interface thesis with a concrete donation test: train an expert inside a
+**larger MoE**, add that expert to a **smaller MoE**, and show a measurable task improvement without
+regressing the smaller host's existing behavior.
 
-1. **`register_abi="2"` -- free-text / multi-token span pooling** (last-token hidden, mean-pool of the
-   generated span, or a learned span head) with the matching reader convention; publish
-   `register-abi-v2`; support chaining beyond 2 hops.
-2. **Massive multi-tenant serving `N=1,000+`:** `<100 MB` resident keys, CPU/NVMe streaming of triggered
-   payloads; 500-2,000 facts per `rank=64` cartridge.
-3. **Real benchmarks:** MQuAKE, CounterFact, WikiText-2 PPL slice + direct LoRA (merged/unmerged) and RAG
-   head-to-head.
-4. **Asymmetric "write small, read big":** train on `1.5B-3B`, re-seat on `32B-70B+`; optional
-   `K_bus=512` wide-bus profile if `K_kernel=48`/`K_bus=256` underfits.
+This is the former "Learned Per-Host Interface (post-`v0.5`)" research spike, promoted to a shipped
+milestone using the M1-M3 work already on `main`. The former `v0.5.0` Standard Knowledge & Scale plan
+moves to `v0.6.0`.
 
-**Exit criteria:** `register_abi="2"` spec + golden vectors + loader; `N=1,000` routing/serving at
-`<100 MB` VRAM with guards held; published benchmark table; no regression of `v0.1.0` conformance
-(`MountedPPL` drift `<=1.0%`, `Solo A/B>=95%`, `2-Hop KV>=90%`).
+### Demonstration target
 
-**Depends on:** `v0.4.x` residency split, co-firing stress, and cross-family certification.
+- **Recipient:** `Qwen2.5-0.5B` last-layer `PortableFFN` with one base expert (+ optional null expert).
+- **Donor:** a larger `PortableMoE` (`Qwen2.5-1.5B` for the real-host path; a 4-expert synthetic
+  Mixtral for the mechanism test) carrying a task expert trained on a donor-specialized task.
+- **Task(s):** start with the existing synthetic homeland/vaultcode facts (cheap, deterministic),
+  then repeat on a second held-out task so the result is not a one-task artifact. A task is eligible
+  only when the small MoE is weak on it and the donor expert is strong on it.
+- **Claim:** after donating the expert, small-MoE task accuracy improves over its own pre-donation
+  baseline; a random/zero expert control does not; the small host's PPL and old Solo/2-Hop behavior
+  stay inside the `v0.1.0` conformance gates.
 
----
+### Decomposed milestones (M4)
 
-## Research Spike: Learned Per-Host Interface (post-`v0.5`)
+1. **M4.0 — Task qualification and baselines.** Freeze the recipient base. Measure small-MoE
+   accuracy, rank, PPL, Solo A/B, and 2-Hop on two task families; measure the larger donor expert.
+   Reject a task unless the recipient has clear headroom and the donor is clearly better. Record the
+   table in `EXPERIMENTS.md` before touching the expert bank. *Shared-canonical mechanism demo DONE
+   `2026-12-13` (`scripts/expert_donation_prototype.py`).*
+2. **M4.1 — Donor expert artifact.** Train the task expert in the larger MoE with the validated
+   recipe (base-expert copy init, supervised task routing, frozen adapter, router calibration). Save
+   an `ONB-PortableMoE-v0` bundle plus provenance: donor model, layer, adapter fingerprint, task,
+   and base-expert id. Gate: donor task `>=95%`, base PPL drift `<=1%`, neutral tokens stay on the
+   base expert. *Synthetic donor artifact DONE `2026-12-13`; real-host bundle open.*
+3. **M4.2 — Cross-host expert transport.** Two candidate routes, in order:
+   - **A. Direct aligned weights:** fit the donor-z -> recipient-z map on paired probes; if the
+     orthogonal/linear alignment is strong, transport the expert and report transport MSE/cosine.
+   - **B. Functional distillation fallback:** distill the donor expert's canonical output into a new
+     recipient expert, then optionally CE fine-tune it. This is explicitly labelled "distilled from
+     donor", not a weight-identical transplant.
+   Reject a route if donor fidelity cannot be established before task evaluation.
+   *Status `2026-12-13`: route A tested on `1.5B -> 0.5B` and rejected. Task-prompt alignment
+   reaches `0.944` holdout cosine, but transported task accuracy stays `0.0%` because the donor
+   expert output is decoded by a different host `from_z`. A shared canonical output readout was
+   also negative in a synthetic cross-width host pair (alignment `0.999998`, donor task `100%`,
+   recipient `0%`): per-host projections do not extrapolate to a novel expert. **Portability-
+   regularized multi-host training is positive in the synthetic cross-width test:** one shared
+   expert trained through both hosts reaches recipient new-cue `25% -> 100%` with old cues `100%`,
+   while donor-only training stays `0%`; the shared readout is optional. **Real `1.5B -> 0.5B`
+   (Colab T4, commit `602daa6`) confirms the task gain:** recipient task `0% -> 100%`, PPL
+   `21.91 -> 21.64` (`-1.23%`, no regression), while donor-only and random/zero controls stay at
+   `0%` and drift `+41%`/`+88%`. The expert must be trained through both hosts and anchored on
+   recipient-neutral FFN deltas; router-only and donor-only fail. Routing still splits neutral
+   tokens (`53%` base / `47%` new), so the “neutral stays on base” gate is not met yet.
+   **Host A conformance passed:** portable bundle keeps Solo A/B `100%`, 2-Hop KV `100%`, and
+   PPL `21.64` vs `21.91` (`-1.23%`, no regression); anchor `20` confirms `21.69` (`-1.02%`).
+   Multi-seed, multi-layer, and M4.4 multi-task remain. Functional distillation remains the
+   fallback.*
+4. **M4.3 — Add to the small MoE and route.** Add the transported expert to the recipient bank; freeze
+   the base/expert bank; train only the router (and an optional low-rank recipient residual) on task
+   labels plus neutral anchors; calibrate the router. Controls: random expert, zero expert, donor
+   without router training, and donor without fine-tuning.
+5. **M4.4 — Multi-task / multi-donor.** Add two donor experts from different tasks to the small bank.
+   Show additive task gains, no old-task regression, healthy expert utilization/load balance, and no
+   neutral leakage. This is where "it does not have to be one task" becomes a table, not a claim.
+6. **M4.5 — Scale and release.** If `1.5B -> 0.5B` works, test a second gap (`3B -> 1.5B` or a
+   4-expert Mixtral donor). Publish a reproducible Kaggle script, the donor bundle, and a versioned
+   `ONB-PortableMoE-v1` provenance field. Keep the `v0.1.0` conformance guard as the release gate.
+
+### Acceptance gates
+
+| Gate | Requirement |
+| --- | --- |
+| Donor task gain | recipient task accuracy improves by a pre-registered margin (target `>=20 pts`, or `>=95%` of donor accuracy) |
+| Causal control | random/zero expert and donor-without-routing do not show the gain |
+| Base preservation | `MountedPPL` drift `<=1.0%`; old Solo A/B `>=95%`; old 2-Hop KV `>=90%` |
+| Routing | task tokens reach the donated expert; neutral tokens stay on the base expert; utilization is not collapsed |
+| Reproducibility | one command, fixed seed, saved bundle + provenance, GPU minutes recorded |
+
+**Non-goals:** full-bank native Mixtral replacement, a single universal adapter, and router-only
+transplants are already known negatives from the spike; this milestone is specifically the
+**one-expert donation** path.
+
+### M4.0/M4.1 mechanism demo (DONE `2026-12-13`, local CPU)
+
+`scripts/expert_donation_prototype.py` implements the controlled shared-canonical case: a
+`4`-expert donor MoE learns a task expert, the expert is copied into a `1`-expert recipient with the
+same host core/interface, and only the recipient router is fitted. Unseen-cue accuracy goes
+`6.2% -> 90.6%` (old cues stay `100%`); random/zero experts stay at `3.1%`/`6.2%`. Across seeds
+`0-3` the donated model scores `90.6 / 93.8 / 93.8 / 90.6%`, with donor accuracy
+`90.6-93.8%`. This proves the add-expert/routing mechanism but deliberately keeps `d_model` and
+depth fixed; cross-width transport (`1.5B -> 0.5B`) is the M4.2 alignment/distillation step.
+
+### Background: portable-interface research (already shipped)
 
 - **Hypothesis:** a learned per-layer adapter around a canonical expert space `z`
   (`A_host -> z -> router -> experts -> B_host`) makes an expert bank portable across attention
@@ -228,8 +298,34 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
   FFN with a frozen `PortableFFN`; `PortableMoEConfig.layer_index` selects the layer. `155 passed`
   (4 new host-mount tests). Full 250-step Kaggle T4 cross-mount on 0.5B: base `21.91 -> 21.91`
   (`0.02%`), MountedPPL `21.91`, Solo A/B `100/100`, 2-Hop `100`; **M3 gate passes**.
-- **Next:** multi-layer replacement, per-layer vs shared banks, teacher-forced expert warmup for
-  add/remove with load-balance/collapse metrics. See `EXPERIMENTS.md` `exp/portable-interface`.
+
+### Next
+
+Start M4.0: pre-register the two task families and measure the recipient/donor baselines before
+training any new expert. Then implement M4.1 and M4.2 in separate commits/scripts.
+
+---
+
+## `v0.6.0`: Standard Knowledge & Scale
+
+**Theme:** multi-token intermediates + four-digit cartridge serving + established benchmarks.
+
+1. **`register_abi="2"` -- free-text / multi-token span pooling** (last-token hidden, mean-pool of the
+   generated span, or a learned span head) with the matching reader convention; publish
+   `register-abi-v2`; support chaining beyond 2 hops.
+2. **Massive multi-tenant serving `N=1,000+`:** `<100 MB` resident keys, CPU/NVMe streaming of triggered
+   payloads; 500-2,000 facts per `rank=64` cartridge.
+3. **Real benchmarks:** MQuAKE, CounterFact, WikiText-2 PPL slice + direct LoRA (merged/unmerged) and RAG
+   head-to-head.
+4. **Asymmetric "write small, read big":** train on `1.5B-3B`, re-seat on `32B-70B+`; optional
+   `K_bus=512` wide-bus profile if `K_kernel=48`/`K_bus=256` underfits.
+
+**Exit criteria:** `register_abi="2"` spec + golden vectors + loader; `N=1,000` routing/serving at
+`<100 MB` VRAM with guards held; published benchmark table; no regression of `v0.1.0` conformance
+(`MountedPPL` drift `<=1.0%`, `Solo A/B>=95%`, `2-Hop KV>=90%`).
+
+**Depends on:** `v0.5.0` portable expert bank + `v0.4.x` residency split, co-firing stress, and
+cross-family certification.
 
 ---
 
