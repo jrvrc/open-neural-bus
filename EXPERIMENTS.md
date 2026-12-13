@@ -1,5 +1,33 @@
 # Experiments
 
+## 2026-12-13 — `exp/shared-readout-v2` — MULTI-HOST PORTABILITY REGULARIZATION (CPU, POSITIVE SYNTHETIC)
+
+**Hypothesis:** the active ingredient is training one expert through both hosts, not transporting a
+donor-trained expert afterward. Mount the same `z -> z` expert in donor and recipient, freeze the
+hosts/interfaces/base experts, and train only the shared expert plus both routers.
+
+**Prototype:** `scripts/portable_expert_prototype.py`. Synthetic cross-width hosts
+(`d_model=32 -> 48`, `k_z=8`, `d_shared=16`), base task 5 cues (`4` base + 1 alias), `8` symbols;
+donor 4 experts -> 5, recipient 1 -> 2. Base steps `2000`, expert steps `3000`, router steps `500`.
+No Kaggle GPU.
+
+| variant | recipient old | recipient new |
+| --- | ---: | ---: |
+| base before donation | `100.0%` | `25.0%` |
+| shared readout, multi-host expert | `100.0%` | `87.5%` |
+| host-specific readout, multi-host expert | `100.0%` | `100.0%` |
+| host-specific, donor-only expert | `37.5%` | `0.0%` |
+| random expert, routers only | `15.6%` | `12.5%` |
+| zero expert, routers only | `34.4%` | `25.0%` |
+
+**Result:** multi-host training is the active ingredient. It works with the existing host-specific
+decoders (`new 25% -> 100%`, old `100%`) and with the shared readout (`25% -> 87.5%`). Donor-only
+training does not transfer. The expert stays a single `z -> z` artifact; no post-hoc transport or
+distillation. Shared readout is optional, not required for the gain.
+
+**Next:** implement the same multi-host expert training on `Qwen2.5-1.5B -> 0.5B`
+(`scripts/kaggle_portable_expert.py`), with donor-only/random/zero controls and PPL drift.
+
 ## 2026-12-13 — `exp/shared-readout-v2` — SHARED CANONICAL OUTPUT READOUT (CPU, NEGATIVE)
 
 **Hypothesis:** if both hosts map expert outputs through one shared readout `y -> r` and only keep

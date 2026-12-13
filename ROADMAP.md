@@ -195,8 +195,11 @@ moves to `v0.6.0`.
    reaches `0.944` holdout cosine, but transported task accuracy stays `0.0%` because the donor
    expert output is decoded by a different host `from_z`. A shared canonical output readout was
    also negative in a synthetic cross-width host pair (alignment `0.999998`, donor task `100%`,
-   recipient `0%`): per-host projections do not extrapolate to a novel expert. Next is a
-   portability-regularized expert training objective; functional distillation remains the
+   recipient `0%`): per-host projections do not extrapolate to a novel expert. **Portability-
+   regularized multi-host training is positive in the synthetic cross-width test:** one shared
+   expert trained through both hosts reaches recipient new-cue `25% -> 100%` with old cues `100%`,
+   while donor-only training stays `0%`; the shared readout is optional. Next is the real
+   `1.5B -> 0.5B` run with donor-only/random/zero controls. Functional distillation remains the
    fallback.*
 4. **M4.3 — Add to the small MoE and route.** Add the transported expert to the recipient bank; freeze
    the base/expert bank; train only the router (and an optional low-rank recipient residual) on task
