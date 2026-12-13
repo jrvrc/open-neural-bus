@@ -83,28 +83,57 @@ class ExpertMLP(nn.Module):
         return self.net(z)
 
 
+class NullExpert(nn.Module):
+    """A no-op expert: returns the zero vector in canonical space (zero host delta)."""
+
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
+        return torch.zeros_like(z)
+
+
 class ExpertBank(nn.Module):
     """An ordered bank of experts, all operating in the same canonical space."""
 
-    def __init__(self, k_z: int, n_experts: int, hidden: Optional[int] = None):
+    def __init__(
+        self,
+        k_z: int,
+        n_experts: int,
+        hidden: Optional[int] = None,
+        kinds: Optional[Sequence[str]] = None,
+    ):
         super().__init__()
         if n_experts <= 0:
             raise ValueError("n_experts must be positive")
         self.k_z = int(k_z)
         self.hidden = hidden
+        if kinds is None:
+            kinds = ["mlp"] * int(n_experts)
+        if len(kinds) != int(n_experts):
+            raise ValueError("kinds must have one entry per expert")
+        self.kinds = list(kinds)
         self.experts = nn.ModuleList(
-            [ExpertMLP(k_z, hidden=hidden) for _ in range(int(n_experts))]
+            [self._make_expert(kind, hidden) for kind in self.kinds]
         )
+
+    def _make_expert(self, kind: str, hidden: Optional[int] = None) -> nn.Module:
+        if kind == "mlp":
+            return ExpertMLP(self.k_z, hidden=hidden)
+        if kind == "null":
+            return NullExpert()
+        raise ValueError(f"unknown expert kind {kind!r}")
 
     def __len__(self) -> int:
         return len(self.experts)
 
-    def add_expert(self, hidden: Optional[int] = None) -> "ExpertBank":
-        expert = ExpertMLP(self.k_z, hidden=hidden or self.hidden)
-        if len(self.experts):
-            reference = next(self.experts[0].parameters())
+    def add_expert(self, hidden: Optional[int] = None, kind: str = "mlp") -> "ExpertBank":
+        expert = self._make_expert(kind, hidden or self.hidden)
+        reference = next(
+            (param for module in self.experts for param in module.parameters()),
+            None,
+        )
+        if reference is not None:
             expert = expert.to(device=reference.device, dtype=reference.dtype)
         self.experts.append(expert)
+        self.kinds.append(kind)
         return self
 
     def remove_expert(self, index: int) -> "ExpertBank":
@@ -116,6 +145,7 @@ class ExpertBank(nn.Module):
         self.experts = nn.ModuleList(
             expert for i, expert in enumerate(self.experts) if i != index
         )
+        self.kinds = [kind for i, kind in enumerate(self.kinds) if i != index]
         return self
 
     def forward(self, z: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
@@ -224,6 +254,7 @@ class PortableMoEBlock(nn.Module):
         temperature: float = 1.0,
         residual_scale: float = 1.0,
         hard_routing: bool = False,
+        expert_kinds: Optional[Sequence[str]] = None,
     ):
         super().__init__()
         self.k_z = int(k_z)
@@ -231,7 +262,7 @@ class PortableMoEBlock(nn.Module):
         self.hard_routing = bool(hard_routing)
         self.interface = HostInterface(d_host, k_z, residual_scale=residual_scale)
         self.router = Router(k_z, n_experts, temperature=temperature)
-        self.bank = ExpertBank(k_z, n_experts, hidden=expert_hidden)
+        self.bank = ExpertBank(k_z, n_experts, hidden=expert_hidden, kinds=expert_kinds)
 
     def route(self, h: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         z = self.interface.encode(h)
@@ -245,13 +276,31 @@ class PortableMoEBlock(nn.Module):
         one_hot = torch.zeros_like(probs).scatter_(-1, index, 1.0)
         return one_hot + (probs - probs.detach())
 
+    def has_null_expert(self) -> bool:
+        return "null" in self.bank.kinds
+
+    def _null_mask(self, like: torch.Tensor) -> torch.Tensor:
+        return torch.tensor(
+            [kind == "null" for kind in self.bank.kinds],
+            device=like.device,
+            dtype=like.dtype,
+        )
+
+    def mixed_delta(self, z: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
+        """Decode a mixture; null-expert mass contributes a zero host delta."""
+        y = self.bank(z, weights)
+        delta = self.interface.decode(y)
+        if self.has_null_expert():
+            null_weight = (weights * self._null_mask(weights)).sum(dim=-1, keepdim=True)
+            delta = delta - null_weight * self.interface.decode(torch.zeros_like(y))
+        return delta
+
     def forward(self, h: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         z, probs = self.route(h)
-        delta = self.interface.decode(self.bank(z, self.combine_weights(probs)))
-        return h + delta, probs
+        return h + self.mixed_delta(z, self.combine_weights(probs)), probs
 
-    def add_expert(self, init_bias: float = -4.0) -> "PortableMoEBlock":
-        self.bank.add_expert()
+    def add_expert(self, init_bias: float = -4.0, kind: str = "mlp") -> "PortableMoEBlock":
+        self.bank.add_expert(kind=kind)
         self.router.add_expert(init_bias=init_bias)
         self.n_experts = len(self.bank)
         return self
@@ -404,7 +453,7 @@ class PortableMoELM(nn.Module):
         ):
             x = x + attn(norm_attn(x))
             z, probs = block.route(x)
-            delta = block.interface.decode(block.bank(z, block.combine_weights(probs)))
+            delta = block.mixed_delta(z, block.combine_weights(probs))
             aux_loss = aux_loss + load_balance_loss(probs)
             probs_per_layer.append(probs)
             if self.config.final_readout == "delta" and layer == last:
