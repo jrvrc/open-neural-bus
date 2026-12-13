@@ -226,11 +226,10 @@ Ideas recorded for the `0.3.x` polish line after the `v0.3` core differentiators
 - **M3 runtime mount (`2026-12-13`):** `ONBRuntime.mount_portable_moe()` /
   `unmount_portable_moe()` load the bundle, select the host adapter, and replace one decoder-layer
   FFN with a frozen `PortableFFN`; `PortableMoEConfig.layer_index` selects the layer. `155 passed`
-  (4 new host-mount tests). Local 0.5B CPU check: base `21.91 -> 21.94` (`+0.14%`), but a 40-step
-  cross-mount drops Solo A to `91.7%`; full 250-step Kaggle conformance pending.
-- **Next:** full `MountedPPL/Solo/2-Hop` conformance for M3, multi-layer replacement, per-layer vs
-  shared banks, teacher-forced expert warmup for add/remove with load-balance/collapse metrics. See
-  `EXPERIMENTS.md` `exp/portable-interface`.
+  (4 new host-mount tests). Full 250-step Kaggle T4 cross-mount on 0.5B: base `21.91 -> 21.91`
+  (`0.02%`), MountedPPL `21.91`, Solo A/B `100/100`, 2-Hop `100`; **M3 gate passes**.
+- **Next:** multi-layer replacement, per-layer vs shared banks, teacher-forced expert warmup for
+  add/remove with load-balance/collapse metrics. See `EXPERIMENTS.md` `exp/portable-interface`.
 
 ---
 
