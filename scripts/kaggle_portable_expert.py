@@ -58,7 +58,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lr-expert", type=float, default=1e-3)
     parser.add_argument("--lr-router", type=float, default=3e-3)
     parser.add_argument("--route-weight", type=float, default=5.0)
-    parser.add_argument("--neutral-route-weight", type=float, default=1.0)
+    parser.add_argument("--neutral-route-weight", type=float, default=5.0)
+    parser.add_argument("--anchor-weight", type=float, default=10.0)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out-dir", default="/kaggle/working/onb-portable-expert")
     parser.add_argument("--skip-controls", action="store_true")
@@ -154,6 +155,12 @@ def train_multi_host(
     recipient_ids,
     recipient_mask,
     recipient_targets,
+    donor_ffn: PortableFFN,
+    recipient_ffn: PortableFFN,
+    donor_x: torch.Tensor,
+    donor_y: torch.Tensor,
+    recipient_x: torch.Tensor,
+    recipient_y: torch.Tensor,
     z_task_donor,
     z_task_recipient,
     z_neutral_donor,
@@ -162,6 +169,7 @@ def train_multi_host(
     lr: float,
     route_weight: float,
     neutral_weight: float,
+    anchor_weight: float,
     train_expert: bool,
 ) -> float:
     set_router_expert(donor_block, recipient_block, train_expert=train_expert)
@@ -170,6 +178,8 @@ def train_multi_host(
         lr=lr,
         weight_decay=1e-4,
     )
+    donor_scale = float(donor_y.var().item()) + 1e-6
+    recipient_scale = float(recipient_y.var().item()) + 1e-6
     last = float("nan")
     for _ in range(steps):
         optimizer.zero_grad()
@@ -189,6 +199,11 @@ def train_multi_host(
             route_weight,
             neutral_weight,
         )
+        neutral_anchor = (
+            F.mse_loss(donor_ffn(donor_x), donor_y) / donor_scale
+            + F.mse_loss(recipient_ffn(recipient_x), recipient_y) / recipient_scale
+        )
+        loss = loss + anchor_weight * neutral_anchor
         loss.backward()
         optimizer.step()
         last = float(loss.item())
@@ -208,6 +223,12 @@ def train_donor_only(
     recipient_ids,
     recipient_mask,
     recipient_targets,
+    donor_ffn: PortableFFN,
+    recipient_ffn: PortableFFN,
+    donor_x: torch.Tensor,
+    donor_y: torch.Tensor,
+    recipient_x: torch.Tensor,
+    recipient_y: torch.Tensor,
     z_task_donor,
     z_task_recipient,
     z_neutral_donor,
@@ -218,7 +239,10 @@ def train_donor_only(
     lr_router: float,
     route_weight: float,
     neutral_weight: float,
+    anchor_weight: float,
 ) -> float:
+    donor_scale = float(donor_y.var().item()) + 1e-6
+    recipient_scale = float(recipient_y.var().item()) + 1e-6
     for block in (donor_block, recipient_block):
         for param in block.parameters():
             param.requires_grad_(False)
@@ -239,6 +263,7 @@ def train_donor_only(
         loss = loss + route_losses(
             donor_block, z_task_donor, z_neutral_donor, route_weight, neutral_weight
         )
+        loss = loss + anchor_weight * F.mse_loss(donor_ffn(donor_x), donor_y) / donor_scale
         loss.backward()
         optimizer.step()
         last = float(loss.item())
@@ -263,6 +288,12 @@ def train_donor_only(
             z_neutral_recipient,
             route_weight,
             neutral_weight,
+        )
+        loss = (
+            loss
+            + anchor_weight
+            * F.mse_loss(recipient_ffn(recipient_x), recipient_y)
+            / recipient_scale
         )
         loss.backward()
         optimizer.step()
@@ -301,6 +332,12 @@ def run_variant(
     recipient_ids,
     recipient_mask,
     recipient_targets,
+    donor_ffn: PortableFFN,
+    recipient_ffn: PortableFFN,
+    donor_x: torch.Tensor,
+    donor_y: torch.Tensor,
+    recipient_x: torch.Tensor,
+    recipient_y: torch.Tensor,
     tok_recipient,
     device: torch.device,
     z_task_donor,
@@ -327,6 +364,12 @@ def run_variant(
             recipient_ids,
             recipient_mask,
             recipient_targets,
+            donor_ffn,
+            recipient_ffn,
+            donor_x,
+            donor_y,
+            recipient_x,
+            recipient_y,
             z_task_donor,
             z_task_recipient,
             z_neutral_donor,
@@ -335,6 +378,7 @@ def run_variant(
             args.lr_expert,
             args.route_weight,
             args.neutral_route_weight,
+            args.anchor_weight,
             train_expert=kind == "donor",
         )
     elif train_mode == "donor_only":
@@ -349,6 +393,12 @@ def run_variant(
             recipient_ids,
             recipient_mask,
             recipient_targets,
+            donor_ffn,
+            recipient_ffn,
+            donor_x,
+            donor_y,
+            recipient_x,
+            recipient_y,
             z_task_donor,
             z_task_recipient,
             z_neutral_donor,
@@ -359,6 +409,7 @@ def run_variant(
             args.lr_router,
             args.route_weight,
             args.neutral_route_weight,
+            args.anchor_weight,
         )
     else:
         raise ValueError(f"unknown train mode {train_mode!r}")
@@ -529,6 +580,12 @@ def main() -> None:
             recipient_ids,
             recipient_mask,
             recipient_targets,
+            donor_ffn,
+            recipient_ffn,
+            donor_x,
+            donor_y,
+            recipient_x,
+            recipient_y,
             tok_recipient,
             device,
             z_task_donor,
