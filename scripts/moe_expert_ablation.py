@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--layer-sweep", action="store_true")
     parser.add_argument("--remove-all-experts", action="store_true")
     parser.add_argument("--remove-all-layers", action="store_true")
+    parser.add_argument("--layer-bank-sweep", action="store_true")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--skip-recipient", action="store_true")
@@ -291,6 +292,40 @@ def main() -> None:
 
     donor_baseline = evaluate(donor, donor_tok, evaluation, donor_device)
     print(f"donor baseline ARC-Easy={donor_baseline*100:.1f}%", flush=True)
+
+    if args.layer_bank_sweep:
+        sweep = []
+        for index in range(len(model_layers(donor))):
+            _, layer_mlp = get_sparse_mlp(donor, index)
+            accuracy = remove_all_experts(
+                donor, donor_tok, evaluation, donor_device, layer_mlp
+            )
+            sweep.append(
+                {
+                    "layer": index,
+                    "accuracy": accuracy,
+                    "drop_pct": (donor_baseline - accuracy) * 100.0,
+                }
+            )
+            print(
+                f"remove all experts in layer {index:02d}: "
+                f"ARC-Easy={accuracy*100:.1f}% "
+                f"drop={(donor_baseline-accuracy)*100:+.1f} pts",
+                flush=True,
+            )
+        result = {
+            "config": vars(args),
+            "selection_size": len(selection),
+            "evaluation_size": len(evaluation),
+            "donor_baseline": donor_baseline,
+            "layer_bank_sweep": sweep,
+            "elapsed_s": time.time() - t0,
+        }
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        with open(args.out, "w") as handle:
+            json.dump(result, handle, indent=2)
+        print(f"saved {args.out} in {time.time()-t0:.1f}s", flush=True)
+        return
 
     if args.remove_all_experts or args.remove_all_layers:
         lesions = {}
