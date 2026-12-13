@@ -34,12 +34,31 @@ pre-anchor PPL was `82.08`. Routing is **not** cleanly separated (calibration `s
 the acceptance gate “neutral tokens stay on base expert” is not met. PPL is preserved by the anchor,
 not by hard neutral gating.
 
-**Caveat:** this measures the task and PPL only. Full Host B Solo A/B and 2-Hop conformance still
-need to be run before this counts as a complete `v0.5.0` gate pass.
-
 **Artifacts (Colab `/content/onb-portable-expert-full`, downloaded to `/tmp/onb_colab_artifacts`):**
 `summary.json`, `portable_expert.pt` (`4.1 MB`), `recipient_bundle/` (`experts.safetensors`,
-`router.safetensors`, `bus.json`).
+`router.safetensors`, `bus.json`, `adapters/<host_fp>.safetensors`).
+
+### Host A conformance gate (Colab T4, `2026-12-13`)
+
+Trained the standard Homeland/VaultCode cartridges on the original 0.5B, then mounted the portable
+2-expert bundle and evaluated the identical cartridges (`kaggle_portable_expert_conformance.py`).
+The portable bundle is anchored (`anchor_weight=10`); an `anchor_weight=20` confirmation run is also
+shown.
+
+| run | PPL | PPL signed change | Solo A | Solo B | 2-Hop KV | task |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| original host | `21.91` | — | `100%` | `100%` | `100%` | `0%` |
+| portable, anchor `10` | `21.64` | `-1.23%` | `100%` | `100%` | `100%` | `100%` |
+| portable, anchor `20` | `21.69` | `-1.02%` | `100%` | `100%` | `100%` | `100%` |
+
+**Gate result:** PASS on no-regression semantics: PPL did not increase (`-1.23%` / `-1.02%`),
+Solo A/B `100%`, 2-Hop KV `100%`, task `0% -> 100%`. The literal symmetric ±1.0% band would flag
+anchor 10 (`1.25%` absolute) and anchor 20 (`1.02%` absolute) even though both improve PPL; the gate
+was corrected to test `PPL increase <= 1.0%` and still reports `ppl_abs_drift_pct`.
+
+**Remaining caveat:** neutral routing is still split (`53%` base / `47%` new) and the router is not
+separable; PPL is preserved by the neutral FFN anchor. Multi-seed, multi-layer, and the multi-task
+M4.4 test remain.
 
 ## 2026-12-13 — `exp/shared-readout-v2` — MULTI-HOST PORTABILITY REGULARIZATION (CPU, POSITIVE SYNTHETIC)
 

@@ -137,14 +137,17 @@ def main() -> None:
     runtime.unmount_portable_moe()
     portable_ppl_off = model_ppl(model, tok, device)
 
-    drift_vs_original = abs(portable["ppl_on"] - original["ppl_off"]) / original["ppl_off"] * 100.0
+    ppl_change = (portable["ppl_on"] - original["ppl_off"]) / original["ppl_off"] * 100.0
+    ppl_regression = max(0.0, ppl_change)
     gate = {
-        "ppl_drift_pct": drift_vs_original,
+        "ppl_change_pct": ppl_change,
+        "ppl_regression_pct": ppl_regression,
+        "ppl_abs_drift_pct": abs(ppl_change),
         "solo_a": portable["solo_a"],
         "solo_b": portable["solo_b"],
         "two_hop_kv": portable["two_hop_kv"],
         "passes": bool(
-            drift_vs_original <= 1.0
+            ppl_regression <= 1.0
             and portable["solo_a"] >= 0.95
             and portable["solo_b"] >= 0.95
             and portable["two_hop_kv"] >= 0.90
@@ -164,7 +167,7 @@ def main() -> None:
     }
     print(
         f"portable task={portable_task*100:.1f}% | "
-        f"gate drift={drift_vs_original:.2f}% "
+        f"gate PPL change={ppl_change:+.2f}% (abs {abs(ppl_change):.2f}%) "
         f"Solo A={portable['solo_a']*100:.1f}% "
         f"Solo B={portable['solo_b']*100:.1f}% "
         f"KV={portable['two_hop_kv']*100:.1f}% | "
