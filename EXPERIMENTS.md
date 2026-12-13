@@ -1,5 +1,49 @@
 # Experiments
 
+## 2026-12-13 — `exp/moe-expert-ablation` — ARC-EASY DONOR EXPERT ABLATION (NEGATIVE FOR SINGLE LAST-LAYER EXPERT)
+
+**Hypothesis:** a larger pretrained MoE contains one expert whose removal would specifically hurt an
+existing benchmark, making that frozen expert a candidate for a no-expert-training transplant into a
+smaller MoE.
+
+**Models:** donor `allenai/OLMoE-1B-7B-0924` (64 experts, top-8, last layer `15`); recipient
+`Xiaojian9992024/SmolMoE-4x360M` (4 experts + shared expert). Both are MoEs; donor total is larger.
+**Benchmark:** `allenai/ai2_arc`, `ARC-Easy` `validation`; `100` prompts for routing selection and
+`100` disjoint prompts for evaluation. No weights are trained; donor is 4-bit on Colab T4.
+
+| model | ARC-Easy |
+| --- | ---: |
+| donor `OLMoE-1B-7B` | **`81.0%`** |
+| recipient `SmolMoE-4x360M` | **`5.0%`** |
+
+There is a very large donor/recipient gap, but it is **not localized in one last-layer expert**.
+
+| intervention | ARC-Easy | drop |
+| --- | ---: | ---: |
+| donor baseline | `81.0%` | — |
+| mask top-8 routed last-layer experts, one at a time | `80-81%` | `0-1 pt` |
+| mask **all 64** last-layer experts, one at a time | `80-81%` | max `1 pt` |
+| layer-0 spot check, top-2 experts | `80-81%` | `0-1 pt` |
+
+Top last-layer routing counts over `100` selection prompts: `e3=100`, `e17=100`, `e52=100`,
+`e58=100`, `e60=96`, `e34=79`, `e24=69`, `e38=63`. Masking `e3`, `e17`, `e58`, or `e60` costs
+exactly `1` point; masking all other experts costs `0`. The full 64-expert sweep only found five
+one-point drops (`e3`, `e17`, `e26`, `e58`, `e60`); `e26` had only `32` selection routes.
+
+**Interpretation:** at the last layer, ARC-Easy capability is **distributed/redundant**, not carried
+by one identifiable expert. The top-8 router selection is nearly saturated across several experts,
+and removing any one is compensated by the remaining experts and/or the residual stream. This is a
+negative result for a frozen **single-expert** transplant at the transplant target layer. It does not
+prove that no expert anywhere matters: the exhaustive sweep covered last layer `15`, and the
+layer-0 spot check was partial.
+
+**Caveats:** `100` evaluation examples (`1 pt = 1 example`), 4-bit donor, router-score masking (not
+zeroing expert weights), last-layer focus, and one benchmark. The result should be repeated on
+`ARC-Challenge`/`OpenBookQA` and across all layers before claiming a general “no expert” result.
+
+**Artifacts:** `scripts/moe_expert_ablation.py`; JSON at `/tmp/moe_expert_ablation.json` and
+`/tmp/moe_expert_ablation_all.json`. Colab T4 `~18 min`; no Kaggle GPU minutes.
+
 ## 2026-12-13 — `exp/shared-readout-v2` — REAL `1.5B -> 0.5B` MULTI-HOST EXPERT (COLAB T4, POSITIVE WITH CAVEAT)
 
 **Branch/commit:** `exp/shared-readout-v2@602daa6`
