@@ -191,6 +191,9 @@ moves to `v0.6.0`.
      recipient expert, then optionally CE fine-tune it. This is explicitly labelled "distilled from
      donor", not a weight-identical transplant.
    Reject a route if donor fidelity cannot be established before task evaluation.
+   *Status `2026-12-13`: route A tested on `1.5B -> 0.5B` and rejected. Task-prompt alignment
+   reaches `0.944` holdout cosine, but transported task accuracy stays `0.0%` because the donor
+   expert output is decoded by a different host `from_z`; next is route B functional distillation.*
 4. **M4.3 — Add to the small MoE and route.** Add the transported expert to the recipient bank; freeze
    the base/expert bank; train only the router (and an optional low-rank recipient residual) on task
    labels plus neutral anchors; calibrate the router. Controls: random expert, zero expert, donor
