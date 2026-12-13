@@ -1,5 +1,40 @@
 # Experiments
 
+## 2026-12-13 — `exp/shared-readout-v2` — SHARED CANONICAL OUTPUT READOUT (CPU, NEGATIVE)
+
+**Hypothesis:** if both hosts map expert outputs through one shared readout `y -> r` and only keep
+a per-host projection `r -> d_host`, a donor expert output should mean the same thing on the
+recipient, preserving the bus without post-hoc distillation.
+
+**Prototype:** `onb/shared_readout.py` + `scripts/shared_readout_prototype.py` +
+`tests/test_shared_readout.py`. Two different-width hosts (`d_model=32 -> 48`, `k_z=8`,
+`d_shared=16`) are trained jointly on the base task through one shared readout. Donor has 4 experts;
+recipient has 1. The donor learns an unseen 3rd cue (`4` symbols); the recipient never sees it.
+Input `z` alignment is also trained on paired prompts.
+
+| runtime | old cue | unseen cue |
+| --- | ---: | ---: |
+| donor base (shared readout) | `100%` | `100%` (aliased) |
+| donor + task expert | `100%` | `100%` |
+| recipient before donation | `100%` | `50%` |
+| shared readout + transported expert | `12.5%` | `0%` |
+| shared readout, no router fit | `87.5%` | `25%` |
+| shared readout, random expert | `75%` | `75%` |
+| shared readout, zero expert | `50%` | `50%` |
+| host-specific, input map only | `25%` | `0%` |
+| host-specific, input + alignment output map | `25%` | `0%` |
+| host-specific, input + base-output map | `75%` | `25%` |
+
+Shared-readout alignment cosine is `0.999998`; donor task accuracy is `100%`. Yet the transported
+expert is not usable by the recipient. **Conclusion:** a shared output basis alone does not make a
+novel expert output semantically portable: the per-host projections are only calibrated on the base
+experts, and extrapolate arbitrarily for a new expert. The base-output map only reaches chance
+(`25%`). No Kaggle GPU used. Tests: `164 passed`.
+
+**Next non-distillation option:** train the donor task expert with a portability objective (both
+hosts' shared-readout projections in the loop) so the expert is portable by construction. Otherwise
+the fallback is explicit recipient-side distillation/fine-tune.
+
 ## 2026-12-13 — `exp/cross-width-donation` — M4.2 1.5B -> 0.5B DONATION, ATTEMPT 2 (NEGATIVE)
 
 **Change from attempt 1:** fit the alignment on neutral probes **plus task-prompt probes** (prompts
