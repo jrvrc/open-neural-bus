@@ -10,6 +10,21 @@ Standard LoRA locks learned knowledge to a single model's hidden width, layer co
 
 ---
 
+## Small LLM Made Smarter by Expert Transplant
+
+A frozen **Qwen2.5-0.5B** scores **0/24 (0%)** on a new parametric task. Mounting a portable MoE bundle carrying **one expert trained through a larger Qwen2.5-1.5B donor** raises it to **24/24 (100%)**—while the same host keeps all of its old skills.
+
+| same `0.5B` host | task accuracy | PPL | Solo A | Solo B | 2-Hop KV |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| before transplant | **`0%`** | `21.91` | `100%` | `100%` | `100%` |
+| after transplant | **`100%`** | `21.64` | `100%` | `100%` | `100%` |
+
+Controls stay at **`0%`**: a donor-only expert, a random expert, and a zero expert do not inherit the task. The task is 24 exact next-token facts (12 homelands + 12 vault codes), not a general reasoning benchmark. “Smarter” here means **new task-specific parametric knowledge without forgetting the old task**, not general intelligence.
+
+Reproduce with `scripts/kaggle_portable_expert.py` (train the donor→recipient bundle) and `scripts/kaggle_portable_expert_conformance.py` (same-host before/after conformance). Full log and caveats: [`EXPERIMENTS.md`](EXPERIMENTS.md).
+
+---
+
 ## Why ONB vs. LoRA / RAG?
 
 | | Standard LoRA / Multi-LoRA | RAG | Open Neural Bus (`.nmod`) |
