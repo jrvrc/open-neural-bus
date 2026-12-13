@@ -203,8 +203,10 @@ moves to `v0.6.0`.
    `21.91 -> 21.64` (`-1.23%`, no regression), while donor-only and random/zero controls stay at
    `0%` and drift `+41%`/`+88%`. The expert must be trained through both hosts and anchored on
    recipient-neutral FFN deltas; router-only and donor-only fail. Routing still splits neutral
-   tokens (`53%` base / `47%` new), so the “neutral stays on base” gate is not met yet. Full Host B
-   Solo A/B and 2-Hop conformance remains the next gate. Functional distillation remains the
+   tokens (`53%` base / `47%` new), so the “neutral stays on base” gate is not met yet.
+   **Host A conformance passed:** portable bundle keeps Solo A/B `100%`, 2-Hop KV `100%`, and
+   PPL `21.64` vs `21.91` (`-1.23%`, no regression); anchor `20` confirms `21.69` (`-1.02%`).
+   Multi-seed, multi-layer, and M4.4 multi-task remain. Functional distillation remains the
    fallback.*
 4. **M4.3 — Add to the small MoE and route.** Add the transported expert to the recipient bank; freeze
    the base/expert bank; train only the router (and an optional low-rank recipient residual) on task
