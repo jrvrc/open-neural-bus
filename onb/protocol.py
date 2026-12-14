@@ -8,6 +8,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .codebook import RegisterCodebook
+
 
 class CartridgeSlotMLP(nn.Module):
     """Host-agnostic low-rank MLP operating strictly inside canonical R^K_bus."""
@@ -19,13 +21,28 @@ class CartridgeSlotMLP(nn.Module):
         # Optional canonical-register read port (B2 ABI). Lazily enabled so default carts are
         # unchanged (and carry no extra parameters).
         self.reg_down = None
+        self.codebook = None
         self.register_only = False
         # Unit-norm h_bus requires O(0.45) weight std so SiLU starts in its active region
         nn.init.normal_(self.down.weight, std=0.45)
         nn.init.zeros_(self.up.weight)
 
-    def enable_register_port(self, register_only: bool = False) -> "CartridgeSlotMLP":
-        if self.reg_down is None:
+    def enable_register_port(
+        self,
+        register_only: bool = False,
+        codebook_size: int = 0,
+        codebook_temperature: float = 16.0,
+    ) -> "CartridgeSlotMLP":
+        if codebook_size and int(codebook_size) > 0:
+            # Indexed table read: capacity decoupled from k_bus (see onb/codebook.py).
+            self.codebook = RegisterCodebook(
+                self.down.in_features,
+                self.down.out_features,
+                size=int(codebook_size),
+                temperature=codebook_temperature,
+            ).to(self.down.weight.device)
+            self.reg_down = None
+        elif self.reg_down is None:
             self.reg_down = nn.Linear(self.down.in_features, self.down.out_features, bias=False)
             nn.init.zeros_(self.reg_down.weight)
             self.reg_down.to(self.down.weight.device)
@@ -33,8 +50,13 @@ class CartridgeSlotMLP(nn.Module):
         return self
 
     def forward(self, h_bus: torch.Tensor, register: Optional[torch.Tensor] = None) -> torch.Tensor:
-        if register is not None and self.reg_down is not None:
-            r = self.reg_down(register)
+        r = None
+        if register is not None:
+            if self.codebook is not None:
+                r = self.codebook(register)
+            elif self.reg_down is not None:
+                r = self.reg_down(register)
+        if r is not None:
             if self.register_only:
                 # Depend only on the canonical register (partner-independent).
                 if r.dim() == 2 and h_bus.dim() == 3:
