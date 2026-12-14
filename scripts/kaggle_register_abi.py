@@ -450,14 +450,23 @@ def main():
         rt_b.register_writer_id = "org.onb.homeland"
         rt_b.compose_writer_id = "org.onb.homeland"
         rt_b.compose_stage = stage2
+        _tok_b = rt_b.tokenizer
+        _prompts_b = [composed[i][0] for i in range(n)]
+        _targets_b = torch.tensor(
+            [_tok_b.encode(codes[i], add_special_tokens=False)[0] for i in range(n)],
+            device=rt_b.device,
+        )
+        _old_side = _tok_b.padding_side
+        _tok_b.padding_side = "left"
+        _enc_b = _tok_b(_prompts_b, return_tensors="pt", padding=True).to(rt_b.device)
+        _pos_b = _enc_b["attention_mask"].cumsum(-1) - 1
+        _pos_b.masked_fill_(_enc_b["attention_mask"] == 0, 0)
+        _enc_b["position_ids"] = _pos_b
+        _tok_b.padding_side = _old_side
         for step in range(1, reader_steps_b + 1):
-            _opt.zero_grad(); _total = 0.0
-            for i in range(n):
-                _enc = rt_b.tokenizer(composed[i][0], return_tensors="pt").to(rt_b.device)
-                _logits = rt_b.model(**_enc).logits[0, -1, :]
-                _tid = rt_b.tokenizer.encode(codes[i], add_special_tokens=False)[0]
-                _total = _total + F.cross_entropy(_logits, torch.tensor(_tid, device=rt_b.device))
-            _loss = _total / n
+            _opt.zero_grad()
+            _logits = rt_b.model(**_enc_b).logits[:, -1, :]
+            _loss = F.cross_entropy(_logits, _targets_b)
             _loss.backward(); torch.nn.utils.clip_grad_norm_(_reader_params_b, 1.0); _opt.step()
             if step % 50 == 0 or step == reader_steps_b:
                 print(f"  [reader-B] step {step:3d} loss={_loss.item():.4f}")
