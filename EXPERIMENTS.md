@@ -1,5 +1,75 @@
 # Experiments
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`8674ffe`) — **CROSS-HOST 1-PASS COMPOSITION RECOVERED VIA PER-HOST RE-SEAT (POSITIVE)**
+
+**Goal:** make the canonical register ABI compose cross-host (`0.5B` → `1.5B`) in a single forward pass.
+Supersedes the zero-shot negative immediately below: that run re-seated the **Solo** cartridges but not
+the register heads, so the writer/reader stayed host-A-specific.
+
+**Protocol:** `scripts/kaggle_register_abi.py` with `ONB_SECOND_HOST=Qwen2.5-1.5B`, `N=8`, `stage2=3`,
+`k_kernel=64`, rank 128. On Host B: (1) prompt-only key recalibration + `adapt_cartridge` 30 steps per
+Solo cart; (2) **writer** `register_head` re-trained against the canonical *spec re-encoded in B's canon*
+(200 steps, `cos→1.000`); (3) stage-2 keys recomputed from B's composed single-pass state; (4) **reader**
+`reg_down` re-seated with the frozen writer in the loop (800 steps, `lr=8e-3`, loss `1.94→0.013`).
+Modal **A10G**, persistent HF-cache Volume → `~12.6 min` (was 5–10 min lean).
+
+| host | Solo A | Solo B | 2-Hop KV | composed 1-Pass |
+| --- | ---: | ---: | ---: | ---: |
+| A (`0.5B`, trained) | `100%` | `100%` | `100%` | `100%` |
+| B (`1.5B`) zero-shot, Solo-re-seated only | `100%` | `100%` | `100%` | `12.5%` |
+| B (`1.5B`) **heads re-seated** | `100%` | `100%` | `100%` | **`100%`** |
+
+Host B `alignment_cos={0: 0.846, 1: 0.847, 2: 0.844, 3: 0.824, 4: 0.789, 5: 0.761}`; composed 1-Pass is
+`100%` at register thresholds `0.2/0.3/0.5` for both **zero-shot keys** and **recal-keys**.
+
+**Result: positive.** The ABI *procedure* is portable: with per-host re-seat, a hop-1 writer trained on
+`0.5B` and a hop-2 reader on `1.5B` compose to the correct final token in **one pass at 100%**, up from
+`0%` (cross-host baseline) and `12.5%` (Solo-re-seat only). No baseline regression on Host A. The key
+finding is that composition is **not zero-shot**: the register heads are per-host (like `adapt`), whereas
+the Solo cartridges + host-mediated `compose()` already transfer after the standard re-seat.
+
+**Bug fixed en route:** the first re-seat attempt trained the reader with `compose_writer_id=None`, so the
+writer gate was shut, the register was `None`, and reader loss sat at chance (`ln 8 = 2.079`) for 800 steps.
+Keeping `compose_writer_id` open during reader training dropped loss to `0.013` and composed accuracy to `100%`.
+
+**Cost:** five A10G runs this line (`5.4+6.6+9.7+12.6+5.4 min ≈ 39.7 min`, `~$0.73`); budget after this
+line `$1.81 / $30`. Merge request: `exp/moe-expert-ablation` → `main` (do **not** auto-merge).
+
+## 2026-12-14 — `exp/moe-expert-ablation` (`3b891c3`) — CROSS-HOST REGISTER COMPOSITION: SOLO RE-SEATS, REGISTER DOES NOT (NEGATIVE FOR ZERO-SHOT)
+
+**Goal:** does single-pass 2-hop composition via the canonical register ABI transfer across hosts?
+Train writer/reader on `Qwen2.5-0.5B`, then mount the same cartridges on `Qwen2.5-1.5B` calibrated to
+the same canon and compose in one forward pass.
+
+**Protocol:** `scripts/kaggle_register_abi.py` with `ONB_SECOND_HOST=Qwen2.5-1.5B`; `N=8`, `step2=3`,
+`k_kernel=64`, `rank=128`; Host B `calibrate_host(reference_anchors=prof_A)`; then the standard
+cross-host recipe (prompt-only key recalibration + `adapt_cartridge` 30 steps per cart + per-cartridge
+thresholds), followed by recomputing compose-intent / stage-2 keys on B. Modal **A10G** with a persistent
+Hugging Face cache Volume (`onb-hf-cache`): full run `~5.4 min` after the one-time warm download.
+
+| host | Solo A | Solo B | 2-Hop KV | composed 1-Pass |
+| --- | ---: | ---: | ---: | ---: |
+| A (`0.5B`, trained) | `100%` | `100%` | `100%` | **`100%`** |
+| B (`1.5B`) zero-shot, before re-seat | `12.5%` | `0%` | `0%` | `0%` |
+| B (`1.5B`) after re-seat | `100%` | `100%` | `100%` | **`12.5%`** |
+
+Host B `alignment_cos={0: 0.846, 1: 0.847, 2: 0.844, 3: 0.824, 4: 0.789, 5: 0.761}`.
+
+**Result: negative for zero-shot register transfer.** After the standard re-seat the Solo cartridges and
+the host-mediated 2-Hop (`KV=100%`) transfer perfectly, but the **register writer/reader do not** — composed
+1-Pass drops to `12.5%` (1/8). So the register port is **host-coupled** even though the slot MLPs re-seat:
+the writer head maps its host's bus state and the reader consumes a register whose distribution shifted,
+and the stage-2 boundary does not survive the alignment.
+
+**Next:** re-seat the register heads on Host B (writer `register_head` against the canonical spec;
+reader `reg_down` with the frozen writer in the loop; recompute stage-2 keys), then re-test. If that
+recovers composition, the ABI *procedure* is portable but the heads are per-host (like `adapt`); if not,
+register composition is intrinsically host-specific and the host-mediated `compose()` remains the
+portable path. Also note the earlier `--detach` lesson: Modal 1.7 ephemeral apps are cancelled when the
+local client exits, even with `--detach`; run blocking with a large timeout and stop on abort.
+
+**Cost:** `~5.4 min` A10G (`~$0.12`) + one-time model warm download. Budget after this line: `$1.20 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`675c93f`) — INDEPENDENT ADDITIVE ONB CARTRIDGE ON ARC-EASY: **NULL** (SHUFFLED-LABEL CONTROL MATCHES; GENERIC LETTER-PRIOR)
 
 **Goal:** an *independent* ONB cartridge (not a base+task pair, not a donor sidecar) that is **added**
