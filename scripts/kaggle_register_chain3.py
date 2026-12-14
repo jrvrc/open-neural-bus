@@ -182,8 +182,8 @@ def _reset_routing(rt):
     rt._active_gates, rt._active_modes = {}, {}
 
 
-def build_composition(rt, mode, codebook_size, train, steps_w, steps_r, reader_lr):
-    """Fit writer1 -> h2 reader -> writer2 -> h3 reader on the TRAIN split only."""
+def _build_prefix(rt, train, steps_w, steps_r, reader_lr):
+    """Fit writer1 -> h2 reader -> writer2 on the TRAIN split only (host reuse across readers)."""
     h1, h2, h3 = rt.cartridges[H1], rt.cartridges[H2], rt.cartridges[H3]
     for cart in (h1, h2, h3):
         for p in cart.slot_mlps.parameters():
@@ -205,8 +205,8 @@ def build_composition(rt, mode, codebook_size, train, steps_w, steps_r, reader_l
 
     # 2) h2 reader: consume reg1 and reproduce the country->code hop (CE on 2-hop prompts).
     _orchestrate(rt, two_hop=True)
-    h2_reader = ([h2.slot_mlps[str(s)].reg_down.weight for s in range(H2_START, 6)
-                  if h2.slot_mlps[str(s)].reg_down is not None])
+    h2_reader = [h2.slot_mlps[str(s)].reg_down.weight for s in range(H2_START, 6)
+                 if h2.slot_mlps[str(s)].reg_down is not None]
     h2_tgt = [rt.tokenizer.encode(cd, add_special_tokens=False)[0] for _, _, cd, _ in train["triples"]]
     _train_reader(rt, h2, h2_reader, prompts2, h2_tgt, steps_r, reader_lr)
 
@@ -214,8 +214,14 @@ def build_composition(rt, mode, codebook_size, train, steps_w, steps_r, reader_l
     _orchestrate(rt, two_hop=False)
     _train_writer(rt, h2.register_head, prompts3, code_specs, steps_w, 1e-2)
 
-    # 4) h3 reader: consume reg2 and emit the key (CE on 3-hop prompts).
+
+def _train_h3(rt, mode, train, steps_r, reader_lr):
+    """Fit the final (h3) reader on the TRAIN split; caller has enabled the desired port."""
+    h3 = rt.cartridges[H3]
+    for p in h3.slot_mlps.parameters():
+        p.requires_grad_(False)
     _orchestrate(rt, two_hop=False)
+    prompts3 = [p for p, _ in train["composed3"]]
     if mode == "codebook":
         h3_params = []
         for s in range(H3_START, 6):
@@ -315,15 +321,24 @@ def main():
     h1.enable_register_writer()
     h2.enable_register_writer()
     h2.enable_register_reader()
-    if mode == "codebook":
-        h3.enable_register_reader(codebook_size=cb_size)
-    else:
-        h3.enable_register_reader()
     auto_calibrate_threshold(rt)
 
-    build_composition(rt, mode, cb_size, train, steps_w, steps_r, reader_lr)
-    tr_a, ho_a = evaluate(rt, train, held, f"hostA {mode}")
+    def run_readers(rt, tag):
+        _build_prefix(rt, train, steps_w, steps_r, reader_lr)
+        out = {}
+        if mode in ("linear", "both"):
+            h3.enable_register_reader()
+            _train_h3(rt, "linear", train, steps_r, reader_lr)
+            out["linear"] = evaluate(rt, train, held, f"{tag} linear")
+        if mode in ("codebook", "both"):
+            h3.enable_register_reader(codebook_size=cb_size)
+            _train_h3(rt, "codebook", train, steps_r, reader_lr)
+            out["codebook"] = evaluate(rt, train, held, f"{tag} codebook")
+        return out
 
+    res_a = run_readers(rt, "hostA")
+
+    res_b = {}
     second = os.environ.get("ONB_SECOND_HOST")
     if second:
         ref = {k: v.detach().float().cpu() for k, v in prof.reference_anchors.items()}
@@ -336,25 +351,20 @@ def main():
                                 k_bus=256, n_slots=6, reference_anchors=ref)
         print(f"=== cross-host {second} alignment_cos={prof_b.alignment_cos} ===")
         rt_b = ONBRuntime(model_b, tok_b, prof_b, device=device, eps=0.25)
+        facts_by_mid = {H1: facts1, H2: facts2, H3: facts3}
         for cart in (h1, h2, h3):
             rt_b.mount(cart)
-            register_cartridge_keys(rt_b, cart,
-                                    {"org.onb.homeland": facts1, "org.onb.vaultcode": facts2,
-                                     "org.onb.keyring": facts3}[cart.module_id])
-            adapt_cartridge(rt_b, cart,
-                            {"org.onb.homeland": facts1, "org.onb.vaultcode": facts2,
-                             "org.onb.keyring": facts3}[cart.module_id],
+            register_cartridge_keys(rt_b, cart, facts_by_mid[cart.module_id])
+            adapt_cartridge(rt_b, cart, facts_by_mid[cart.module_id],
                             steps=30, lr=5e-3, verbose=False)
         auto_calibrate_threshold(rt_b, per_cartridge=True)
-        build_composition(rt_b, mode, cb_size, train, steps_w, steps_r, reader_lr)
-        tr_b, ho_b = evaluate(rt_b, train, held, f"hostB {mode}")
+        res_b = run_readers(rt_b, "hostB")
 
     print("\n=== summary ===")
-    print(f"hostA {mode}: TRAIN={tr_a*100:.1f}% HELD-OUT={ho_a*100:.1f}%")
-    if second:
-        print(f"hostB {mode}: TRAIN={tr_b*100:.1f}% HELD-OUT={ho_b*100:.1f}%")
+    for tag, res in (("hostA", res_a), ("hostB", res_b)):
+        for m, (tr, ho) in res.items():
+            print(f"{tag} {m}: TRAIN={tr*100:.1f}% HELD-OUT={ho*100:.1f}%")
     print("HELD-OUT >> 0 => compositional generalization; HELD-OUT ~ 0 => lookup/memorization.")
-
 
 if __name__ == "__main__":
     main()

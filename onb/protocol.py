@@ -42,10 +42,12 @@ class CartridgeSlotMLP(nn.Module):
                 temperature=codebook_temperature,
             ).to(self.down.weight.device)
             self.reg_down = None
-        elif self.reg_down is None:
-            self.reg_down = nn.Linear(self.down.in_features, self.down.out_features, bias=False)
-            nn.init.zeros_(self.reg_down.weight)
-            self.reg_down.to(self.down.weight.device)
+        else:
+            self.codebook = None  # switching back to the linear port clears any indexed table
+            if self.reg_down is None:
+                self.reg_down = nn.Linear(self.down.in_features, self.down.out_features, bias=False)
+                nn.init.zeros_(self.reg_down.weight)
+                self.reg_down.to(self.down.weight.device)
         self.register_only = bool(register_only)
         return self
 
