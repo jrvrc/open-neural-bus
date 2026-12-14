@@ -60,6 +60,11 @@ def shuffle_labels(rows, seed):
     return [{"prompt": row["prompt"], "answer": answer} for row, answer in zip(rows, answers)]
 
 
+def write_summary(path, summary):
+    with open(path, "w") as f:
+        json.dump(summary, f, indent=2)
+
+
 def load_frozen(path, device, dtype):
     tok = AutoTokenizer.from_pretrained(path)
     if tok.pad_token is None:
@@ -196,6 +201,8 @@ def main():
         "control": None,
         "second_host": None,
     }
+    summary_path = os.path.join(args.out_dir, "summary.json")
+    write_summary(summary_path, summary)
 
     control_path = os.path.join(args.out_dir, "arc_easy_control.nmod")
     if not args.skip_control:
@@ -227,6 +234,7 @@ def main():
             "after_routed": control_routed,
             "after_forced": control_forced,
         }
+        write_summary(summary_path, summary)
 
     if args.second_host:
         try:
@@ -280,8 +288,7 @@ def main():
             summary["second_host"] = {"name": args.second_host, "error": str(exc)}
 
     summary_path = os.path.join(args.out_dir, "summary.json")
-    with open(summary_path, "w") as f:
-        json.dump(summary, f, indent=2)
+    write_summary(summary_path, summary)
     print(json.dumps(summary, indent=2), flush=True)
 
 
