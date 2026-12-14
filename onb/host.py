@@ -140,6 +140,11 @@ class ONBRuntime:
         # earlier register and publish its own result in the same stage). Default keeps the legacy
         # pre-delta write used by the validated 2-hop pipeline.
         self.register_write_after_delta: bool = False
+        # Gated/overwrite read for register readers: 0.0 = legacy additive delta; 1.0 = replace
+        # the (entity-contaminated) base hidden state at the read position with the norm-matched
+        # register-decoded delta. Values in between interpolate. Readers should also be
+        # ``register_only`` so the decoded delta does not itself depend on the base state.
+        self.register_overwrite: float = 0.0
         # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
         # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
         self.compose_intent_keys: Optional[torch.Tensor] = None
@@ -394,6 +399,23 @@ class ONBRuntime:
             return None
         return self.register
 
+    def _apply_read_overwrite(self, delta: torch.Tensor, h: torch.Tensor,
+                              cart_reg: Optional[torch.Tensor]) -> torch.Tensor:
+        """Blend an additive register delta toward a norm-matched *replacement* of ``h``.
+
+        ``b=0`` returns ``delta`` unchanged (legacy additive read). ``b=1`` makes the read output
+        ``delta * ||h||/||delta|| - h`` so that ``h + out`` equals the norm-matched register decode,
+        i.e. it removes the entity-bearing base state at the read position.
+        """
+        b = float(self.register_overwrite)
+        if cart_reg is None or b <= 0.0:
+            return delta
+        hf = h.float()
+        hn = hf.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+        dn = delta.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+        scaled = delta * (hn / dn)
+        return (1.0 - b) * delta + b * (scaled - hf)
+
     def _apply_slot(self, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         if self.mode == "off" or not self.cartridges:
             return h
@@ -526,7 +548,8 @@ class ONBRuntime:
                 if mode == "full" or not self.lazy:
                     mlp = cart.slot_mlps[str(slot_idx)]
                     delta_bus = mlp(h_bus, register=cart_reg) if cart_reg is not None else mlp(h_bus)
-                    deltas.append(self.decode_bus(delta_bus, h, slot_idx).float())
+                    delta = self.decode_bus(delta_bus, h, slot_idx).float()
+                    deltas.append(self._apply_read_overwrite(delta, h, cart_reg))
                 else:
                     # Partial routing: run the MLP only on triggered query positions.
                     active = gate > 0
@@ -537,7 +560,8 @@ class ONBRuntime:
                     delta_bus = (mlp(h_bus[active], register=reg_active)
                                  if reg_active is not None else mlp(h_bus[active]))
                     delta = torch.zeros_like(h, dtype=torch.float32)
-                    delta[active] = self.decode_bus(delta_bus, h[active], slot_idx).float()
+                    d_active = self.decode_bus(delta_bus, h[active], slot_idx).float()
+                    delta[active] = self._apply_read_overwrite(d_active, h[active], reg_active).float()
                     deltas.append(delta)
                 gates_list.append(gate.unsqueeze(-1))
 

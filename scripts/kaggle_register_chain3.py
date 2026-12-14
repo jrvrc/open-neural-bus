@@ -163,15 +163,17 @@ def _train_writer(rt, head, prompts, specs, steps, lr, groups=None, consistency=
         p.requires_grad_(False)
 
 
-def _train_reader(rt, cart, params, prompts, targets, steps, lr):
+def _train_reader(rt, cart, params, prompts, targets, steps, lr, prompts_alt=None):
     for p in params:
         p.requires_grad_(True)
     opt = torch.optim.AdamW(params, lr=lr)
     enc = _batched(rt.tokenizer, prompts, rt.device)
+    enc_alt = _batched(rt.tokenizer, prompts_alt, rt.device) if prompts_alt else None
     tgt = torch.tensor(targets, device=rt.device)
     for step in range(1, steps + 1):
         opt.zero_grad()
-        loss = F.cross_entropy(rt.model(**enc).logits[:, -1, :], tgt)
+        batch = enc_alt if (enc_alt is not None and step % 2 == 1) else enc
+        loss = F.cross_entropy(rt.model(**batch).logits[:, -1, :], tgt)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0)
         opt.step()
@@ -199,7 +201,7 @@ def _reset_routing(rt):
     rt._active_gates, rt._active_modes = {}, {}
 
 
-def _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency=0.0):
+def _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency=0.0, mask_entity=False):
     """Fit writer1 -> h2 reader -> writer2 on the TRAIN split only (host reuse across readers)."""
     h1, h2, h3 = rt.cartridges[H1], rt.cartridges[H2], rt.cartridges[H3]
     for cart in (h1, h2, h3):
@@ -210,6 +212,11 @@ def _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency=0.0):
                 p.requires_grad_(False)
     prompts3 = [p for p, _ in train["composed3"]]
     prompts2 = [p for p, _ in train["composed2"]]
+    alt2 = alt3 = None
+    if mask_entity:
+        # Entity-masked variants: the answer can only come from the register, not the surface entity.
+        alt2 = ["The homeland of it has vault code"] * len(train["triples"])
+        alt3 = ["The homeland of it has vault code with key"] * len(train["triples"])
     groups = None if train.get("groups") is None else torch.tensor(train["groups"], device=rt.device)
     country_specs = torch.cat(
         [abi.spec_register(rt, f" {c}", S1W) for _, c, _, _ in train["triples"]], dim=0)
@@ -227,7 +234,7 @@ def _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency=0.0):
     h2_reader = [h2.slot_mlps[str(s)].reg_down.weight for s in range(H2_START, 6)
                  if h2.slot_mlps[str(s)].reg_down is not None]
     h2_tgt = [rt.tokenizer.encode(cd, add_special_tokens=False)[0] for _, _, cd, _ in train["triples"]]
-    _train_reader(rt, h2, h2_reader, prompts2, h2_tgt, steps_r, reader_lr)
+    _train_reader(rt, h2, h2_reader, prompts2, h2_tgt, steps_r, reader_lr, prompts_alt=alt2)
 
     # 3) writer2: h2 publishes the code register at slot S2W from its post-delta state.
     _orchestrate(rt, two_hop=False)
@@ -266,19 +273,21 @@ def _init_codebook_from_registers(rt, h3, train):
         cb.keys[:n].copy_(F.normalize(reg.float(), dim=-1)[:n])
 
 
-def _train_h3(rt, mode, train, steps_r, reader_lr, scope="port"):
+def _train_h3(rt, mode, train, steps_r, reader_lr, scope="port", mask_entity=False):
     """Fit the final (h3) reader on the TRAIN split; caller has enabled the desired port."""
     h3 = rt.cartridges[H3]
     for p in h3.slot_mlps.parameters():
         p.requires_grad_(False)
     _orchestrate(rt, two_hop=False)
     prompts3 = [p for p, _ in train["composed3"]]
+    alt3 = (["The homeland of it has vault code with key"] * len(train["triples"])
+            if mask_entity else None)
     if mode == "codebook":
         _init_codebook_from_registers(rt, h3, train)
     h3_params = _reader_params(h3, mode, scope)
     h3_tgt = [rt.tokenizer.encode(k, add_special_tokens=False)[0] for _, _, _, k in train["triples"]]
     print(f"    [h3 {mode} scope={scope}] trainable tensors={len(h3_params)}", flush=True)
-    _train_reader(rt, h3, h3_params, prompts3, h3_tgt, steps_r, reader_lr)
+    _train_reader(rt, h3, h3_params, prompts3, h3_tgt, steps_r, reader_lr, prompts_alt=alt3)
 
 
 def evaluate(rt, train, held, label):
@@ -433,6 +442,9 @@ def main():
     reader_lr = float(_env("ONB_READER_LR", 2e-3))
     reader_scope = _env("ONB_READER_SCOPE", "port")
     consistency = float(_env("ONB_CONSISTENCY", 0.0))
+    overwrite = float(_env("ONB_READ_OVERWRITE", 0.0))
+    mask_entity = _env("ONB_MASK_ENTITY", "0") not in ("0", "", "false", "False")
+    rt.register_overwrite = overwrite
 
     h1 = train_cartridge(rt, H1, facts1, rank=128, steps=steps_a, lr=3e-3, verbose=False)
     rt.unmount(H1)
@@ -478,25 +490,25 @@ def main():
 
     h1.enable_register_writer()
     h2.enable_register_writer()
-    h2.enable_register_reader()
+    h2.enable_register_reader(register_only=overwrite > 0)
     auto_calibrate_threshold(rt)
 
     def run_readers(rt, tag):
         print(f"[phase] {tag}: fitting writer1/h2-reader/writer2", flush=True)
-        _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency)
+        _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency, mask_entity)
         knn_controls(rt, train, held, tag)
         stage_diagnostics(rt, train, f"{tag} train")
         stage_diagnostics(rt, held, f"{tag} held")
         out = {}
         if mode in ("linear", "both"):
             print(f"[phase] {tag}: fitting linear h3 reader", flush=True)
-            h3.enable_register_reader()
-            _train_h3(rt, "linear", train, steps_r, reader_lr, reader_scope)
+            h3.enable_register_reader(register_only=overwrite > 0)
+            _train_h3(rt, "linear", train, steps_r, reader_lr, reader_scope, mask_entity)
             out["linear"] = evaluate(rt, train, held, f"{tag} linear")
         if mode in ("codebook", "both"):
             print(f"[phase] {tag}: fitting codebook h3 reader", flush=True)
-            h3.enable_register_reader(codebook_size=cb_size)
-            _train_h3(rt, "codebook", train, steps_r, reader_lr, reader_scope)
+            h3.enable_register_reader(codebook_size=cb_size, register_only=overwrite > 0)
+            _train_h3(rt, "codebook", train, steps_r, reader_lr, reader_scope, mask_entity)
             out["codebook"] = evaluate(rt, train, held, f"{tag} codebook")
         return out
 
@@ -515,6 +527,7 @@ def main():
                                 k_bus=256, n_slots=6, reference_anchors=ref)
         print(f"=== cross-host {second} alignment_cos={prof_b.alignment_cos} ===")
         rt_b = ONBRuntime(model_b, tok_b, prof_b, device=device, eps=0.25)
+        rt_b.register_overwrite = overwrite
         facts_by_mid = {H1: facts1, H2: facts2, H3: facts3}
         for cart in (h1, h2, h3):
             rt_b.mount(cart)
