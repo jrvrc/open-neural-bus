@@ -1,5 +1,26 @@
 # Experiments
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`53872be`) — SUBSET HEAD RE-SEAT DOES NOT GENERALIZE (NEGATIVE)
+
+**Goal:** decouple head re-seat cost from N by training writer/reader on `S=8` of the N=24 pairs and
+evaluating on all 24 (`ONB_RESEAT_SUBSET=8`). Stage-2 keys still cover all N; only writer/reader samples
+are subset.
+
+| host B (1.5B) | Solo A | Solo B | 2-Hop KV | composed 1-Pass |
+| --- | ---: | ---: | ---: | ---: |
+| subset re-seat 8/24 | `100%` | `100%` | `100%` | **`33.3%`** |
+
+**Result: negative and clean.** `33.3% = 8/24` — composition succeeds **only on the 8 trained pairs**;
+held-out pairs are `0%`. Reader loss on the subset reached `0.149` (converged), yet held-out was `0`
+(zero-shot and recal-keys identical). N=4/subset=2 smoke gave the same signature (`50% = 2/4`).
+
+**Conclusion:** the canonical register→code map is a **per-example lookup**, not a smooth/learnable
+structure, so a subset cannot stand in for the full set. Head re-seat must see all N pairs; the N-scaling
+cost is intrinsic to *training*, not an artifact of using all pairs. The only remaining levers are
+throughput (bf16, fully-batched Host A) to afford the full-N reader (~1500 steps at N=24), not fewer pairs.
+
+**Cost:** one A10G run `~22.6 min` (`~$0.41`); budget after this line `$3.59 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`b04120c`) — SCALE CHECK N=24: HOST A 100%, HOST B 87.5% (READER-LIMITED; WALL-CLOCK WALL)
 
 **Goal:** does the N=8 cross-host result hold at N=24 (`0.5B → 1.5B`)? Lean config `k_kernel=64`,
