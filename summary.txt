@@ -1,219 +1,87 @@
 ONB AUTONOMOUS RESEARCH — SESSION SUMMARY
 =========================================
-Date (UTC): 2026-12-12
-Branch: exp/release-0.4.1 (base: main 664639d)
-State: v0.4.1 RELEASED (tag 3642c13, PyPI live; hardening: residency streamed, WTA hard-1, soft-KL opt-in, cross-family recert); v0.4.0 shipped earlier.
-N=24 & N=48 single-pass composition: composed 1-Pass 100%, Solo A/B/KV=100 (thr0.5), 0% PPL drift.
-Hardening: (1) streamed residency opt-in -> N=1000 sparse saves 786MB (28%), output-identical;
-(2) co-firing K=4/8/16 with WTA hard-1 winner -> 100/96.9/98.4% (bug: winner was softmax-diluted;
-lam=0 beats lam=0.85 under co-fire). Cross-family cert on v0.4.0 DONE: Pythia 100/100/100, Granite 100/100/100,
-Phi 100/91.7/91.7; all 0.00 PPL drift; prompt-only == labeled. (v75 pin/branch error fixed via v04.)
-Soft-KL tested (exp/soft-kl-adapt): NEGATIVE -- same accuracy as hard CE
-(91.7/100/91.7 on 0.5B->1.5B) but 6-19x slower; hard CE stays default (feature opt-in).
-PyPI: open-neural-bus 0.4.0 + 0.4.1 PUBLISHED (wheel+sdist, twine PASSED, install verified).
-Next: v0.5.0 span pooling (register_abi="2") + N=1000 serving/benchmarks.
+Date (UTC): 2026-12-14
+Main: 26da8fd (merged exp/moe-expert-ablation)
+Branch: exp/moe-expert-ablation @ 8f30a1c
 
-Repo:  /home/vm/repositories/open-neural-bus
-Remote: https://github.com/jrvrc/open-neural-bus.git (public)
-Kaggle user: jrvrc123  kernel: jrvrc123/onb-auto-runner
+STATE
+-----
+MERGED TO MAIN: cross-host single-pass 2-hop composition via the canonical register ABI.
+Hop-1 writer trained on Qwen2.5-0.5B, hop-2 reader mounted on Qwen2.5-1.5B, composed in
+ONE forward pass. Verified 100% on Host B after per-host re-seat. No baseline regression.
+Previously in the same branch: additive-ONB ARC cartridge = NULL (shuffled-label control
+matches; generic letter prior), and label-free OLMoE->SmolMoE soft distillation (L15 +16).
 
-COLAB ALTERNATIVE (2026-12-13)
-------------------------------
-Use this if the Kaggle kernel stays QUEUED for more than 10 minutes.
-The Colab CLI is installed at /home/vm/.local/bin/colab and this machine is
-already OAuth-authenticated. If auth expires, `colab new` prints a login URL;
-the user can complete it in a browser.
-  colab usage
-  colab sessions
-  colab new --gpu T4 -s onb-portable
-  colab status -s onb-portable
-  # /tmp/onb_colab_job.py clones exp/shared-readout-v2@5b9c480, runs pytest,
-  # and runs scripts/kaggle_portable_expert.py on a fresh Colab T4.
-  colab exec -s onb-portable -f /tmp/onb_colab_job.py --timeout 0
-  colab download -s onb-portable /content/onb-portable-expert ./colab_out
-  colab stop -s onb-portable
-Notes: Colab compute-unit balance is account-dependent; check `colab usage`.
-Do not cancel the Kaggle run until the Colab job completes and its metrics are
-verified. The Colab job uses the same commit and hyperparameters as Kaggle.
+KEY RESULT (register ABI, N=8, stage2=3, k_kernel=64, rank 128)
+----------------------------------------------------------------
+host                                   | Solo A | Solo B | 2-Hop KV | composed 1-Pass
+A  Qwen2.5-0.5B (trained)              | 100%   | 100%   | 100%     | 100%
+B  Qwen2.5-1.5B zero-shot (Solo reseat)| 100%   | 100%   | 100%     | 12.5%
+B  Qwen2.5-1.5B heads re-seated        | 100%   | 100%   | 100%     | 100%
+alignment_cos={0:0.846,1:0.847,2:0.844,3:0.824,4:0.789,5:0.761}.
+Finding: composition is NOT zero-shot. Solo cartridges + host-mediated compose() transfer
+after the standard re-seat (key recal + adapt_cartridge 30 steps); the register writer/reader
+must be re-seated per host (writer register_head -> spec re-encoded in target canon, cos 1.000;
+reader reg_down with frozen writer in the loop, loss 1.94 -> 0.013). Composed 1-Pass is 100%
+at register thr 0.2/0.3/0.5 for both zero-shot keys and recal-keys on Host B.
+Bug fixed: reader was trained with compose_writer_id=None (writer gate shut, register None),
+pinning loss at chance ln(8)=2.079 for 800 steps; keeping the compose writer open fixed it.
 
-COLAB RESULT (2026-12-13, commit 602daa6)
------------------------------------------
-Colab T4 completed the full control run in 899 s. Kaggle never executed and is
-now CANCEL_ACKNOWLEDGED (queued >1 h; no Kaggle GPU minutes charged).
-  recipient base:              task 0.0%, PPL 21.91
-  recipient portable base:     task 0.0%, PPL 22.04 (+0.60%)
-  multi-host shared expert:    task 100.0%, PPL 21.64 (-1.23%)
-  donor-only control:          task 0.0%, PPL 31.01 (+41.52%)
-  random-expert control:       task 0.0%, PPL 41.27 (+88.36%)
-  zero-expert control:         task 0.0%, PPL 41.26 (+88.31%)
-The first unanchored Colab run hit task 100% but PPL 82.08 (+272%); the
-neutral FFN-delta anchor is required. Host A conformance now PASSES:
-portable Solo A=100%, Solo B=100%, 2-Hop KV=100%, PPL 21.64 vs 21.91
-(-1.23%, no regression); anchor 20 confirms 21.69 (-1.02%). Neutral routing
-is still split 53/47, so "neutral stays on base" remains open; PPL is
-preserved by the anchor. Artifacts are in /tmp/onb_colab_artifacts
-(portable_expert.pt, recipient_bundle/ incl adapters/, summary.json,
-conformance.json).
+PRIOR (same branch, already documented in EXPERIMENTS.md)
+---------------------------------------------------------
+- Additive ONB ARC cartridge: NULL. SmolMoE before 16.5% -> real 25.5/27.0%, shuffled control
+  28.5/27.5% => generic letter prior, not task learning. Qwen 0.5B transfer 70% -> no help.
+- Recall probe: undertrained at ~1.6 epochs (roadmap 5a says 20->80 epochs); does not disprove
+  capacity. Capacity is a storage axis (#5a/#5b), not a reasoning axis.
+- MoE soft distill: L15 +16 letters, L0 +7 (single seed, n=100, below chance base) = needs replication.
 
-v54-v57 DONE — B2 SUCCESS. Compose-intent key forces writer from pos0; writer disabled at stage2;
-  stage2 reader keys from real composed state; writer trained on inference-time state; eval
-  require_entry=False. v57: SoloA 75/B 100/KV 83.3 unchanged, composed 1-Pass 0%->100%.
-  Writer cos=1.0, reader loss 3.47->0.39. Regression test added (115 tests).
-  Budget ~1013.6/1800. Next: scale N>12, then free-text pooling rule.
+CODE (branch exp/moe-expert-ablation)
+-------------------------------------
+  3b891c3  cross-host phase: re-seat Solo carts (key recal + adapt) before composition
+  2f4091f  re-seat writer/reader on target host
+  01bb9ce  expose target-host reader steps/lr (ONB_READER_STEPS_B / ONB_READER_LR_B)
+  8674ffe  fix: keep compose writer open during target-host reader re-seat
+  bc695ce  EXPERIMENTS.md: cross-host positive result
+  8f30a1c  chore: gitignore modal budget ledger
+  scripts/kaggle_register_abi.py: opt-in cross-host phase guarded by ONB_SECOND_HOST.
+  pytest: 168 passed locally at every commit.
 
-v53 DONE — restored calibrated thr (0.61) + expects_register + writer-in-loop reader.
-  Gates: composed homeland=0.00/vault=0.00; soloB 0/1; soloA 1/1. So composed never writes R => 0%.
-  Guards correct (SoloA 75/B 100/KV 83.3). v50's 33% was thr=0.2 leak (forced writer open).
-  Next: register reader stage-2 keys from COMPOSED prompts + early slot-0 compose-intent key that
-  forces writer active from pos 0; then reader consumes R. Not a register-math issue.
-  Budget ~895.6/1800. 114 tests.
+MODAL
+-----
+CLI 1.7.0 in .venv. Runner /tmp/onb_modal_register_cross.py: gpu=A10G, pinned COMMIT,
+persistent HF-cache Volume onb-hf-cache (HF_HOME=/cache/hf), output Volume onb-moe-out.
+Warm step downloads Qwen 0.5B + 1.5B once; full cross-host run ~6-13 min.
+HARD CAP $30 total. Ledger .modal_budget.json (gitignored): used_usd = 1.81 / 30.
+  - aborted client-detached run 2.0m $0.04 (container stopped via app id)
+  - lean N=8 runs + heads re-seat sweep: ~39.7 A10G-min, ~$0.73 total this line
+Lesson: `modal run --detach` does NOT survive local client exit (Modal 1.7); run blocking
+with a large timeout. Always `modal app list` / `modal container list` after interruption
+and `modal app stop -y <app-id>`.
 
-v52 DONE — register-only read port: composed 16.7% and SoloB/KV 16.7% (gating bug: entry thr left 0.2,
-  writer/reader fire on non-compose prompts). Best guard-clean remains v50 (33.3%, SoloA/B/KV preserved).
-  Lesson: register ABI needs a proper compose-intent signal + calibrated thresholds; not yet competitive
-  with B1 ONBRuntime.compose() (robust, host-mediated). Budget ~879/1800. 114 tests.
+KAGGLE
+------
+Untouched this session. .kaggle_budget.json used_mins ~ 1313.12 / 1800 (soft cap 1440).
 
-v50/v51 DONE — register ABI with union gating.
-  v50: cascade_union (stage-2 OR entry gates) + full-batch reader => SoloA 75/B 100/KV 91.7
-       preserved; composed 1-Pass 8.3%->33.3%. Writer cos=1.000. (Positive, guard-clean.)
-  v51: reader 300 steps converged (loss .08) but eval composed 16.7%, SoloB 91.7/KV 83.3 =>
-       train/eval mismatch: reader trained without stage-1 writes. Fix: register-only read
-       port (depend on R not partner h_bus) or simulate stage-1 in training.
-  Budget ~861.6/1800 (wall incl queue). 113 tests.
+NEXT (options)
+--------------
+1) Confirm composition at scale: N=24 / N=48 on 0.5B->1.5B (lean, ~$0.3/run).
+2) Roadmap open ABI item: multi-token / free-text intermediate pooling (register_abi="2").
+3) Quantify the zero-shot gap: how much of the re-seat is needed (writer only? reader only?).
+4) Capacity lanes stay #5a/#5b (storage axis), not reasoning.
 
-v47-v49 DONE — canonical register ABI (B2) prototype (exp/per-slot-cascade, commit 4223177).
-  Plumbing: CartridgeSlotMLP.reg_down (zero-init, lazy), Cartridge.enable_register_writer/reader,
-  .nmod serializes reg_down/register_head (strict=False backcompat), host register_writer_id +
-  cascade_require_entry intent gating. Writer head trained on hop-1 bus -> spec: cos=1.000.
-  Reader (reg_down only) unstable loss. Eval: composed 1-Pass 25% (thr .2/.3), Solo B 100%,
-  KV 25%, Solo A 0% (stage-2 reroute drops homeland: no keys[stage2]); baseline row was mode=off.
-  NEXT: union stage-2 gates (keep hop-1 writing), stabilize reader optimizer, free-text pooling rule.
-  Budget ~795.4/1800 (wall incl queue). 113 tests.
+CAVEATS
+-------
+- info.txt untracked; never commit. kaggle_runner/, kaggle_out/, .venv/, dist/,
+  .modal_budget.json are gitignored.
+- Cross-host composition requires per-host re-seat (not zero-shot); report it as such.
+- Donor/router/backbone frozen in the MoE line; only adapters trained.
 
-v46 DONE (commit ee34d0e, ~10.5 min) — trained cascade adapter (diagnostic).
-  Fine-tune hop-2 up.weight on post-hop-1 state: composed 1-Pass 0% -> 91.7-100%.
-  BUT Solo A 0-25%, Solo B 58-75%, KV 25% -> per-pair adapter overwrites independent behavior.
-  Confirms: per-pair adapter contradicts plug-and-play (kept diagnostic, not merged behavior).
-  SHIPPED instead (main a98cc25): ONBRuntime.compose() (B1, host-mediated, independent) +
-  onb/register.py canonical register ABI prototype (B2). 110 tests. Budget 706.8/1800.
-  B2 next: wire register write-head (hop-1) + read-concat (hop-2), trained to spec not pair.
-
-v45 DONE (commit 12e00ee, ~15.1 min) — composed-query single-pass 2-hop (exp/per-slot-cascade).
-  Redefined metric: 'The homeland of {e} has vault code' -> code (distinct from Solo A; no conflict).
-  Baseline composed 1-Pass=0%. Config B (both carts at stage2): SoloA 75%, SoloB 100%, KV 75-92%,
-  but composed 1-Pass still caps at 8.3% (1/12). Config A drops SoloA to 0-25%.
-  CONCLUSION: routing/keys solved; hop-2 slot MLP cannot map post-hop-1 bus -> code (execution-bound).
-  NEXT MILESTONE: trained cascade adapter (fine-tune hop-2 up.weight on post-hop-1 state,
-  stage-1 active). Infrastructure kept opt-in (105 tests). Budget 696.3/1800.
-
-v42/v43 DONE — single-pass 2-hop revisit: NEGATIVE / METRIC ILL-POSED (exp/per-slot-cascade).
-  v42 per-slot keys from hop-2 prompts: 1-Pass=0% all configs.
-  v43 stage-2 keys from ACTUAL post-hop-1 state (register_cascade_keys capture):
-    gate fires sim~1.0 12/12, 1-Pass=8.3% (=first nonzero) BUT Solo A=0%.
-  KEY INSIGHT: 2-Hop 1-Pass feeds same p_a expecting hop-2 answer; Solo A feeds p_a
-    expecting hop-1 answer -> contradictory for deterministic model. 1-Pass>0 AND
-    Solo A=100% are mutually exclusive by construction. STOP (2-run cap).
-  Kept (opt-in, 104 tests): key_slots, cascade_slot/cascade_threshold,
-    register_cascade_keys, single_pass_two_hop_accuracy. Budget 680.7/1800.
-  NEXT: redefine single-pass metric to a distinct composed query (e.g.
-    'The homeland of {e} has vault code') or explicit stage signal before more GPU.
-
-v41 DONE (commit 73f09a7, ~18.4 min) — contrastive margin INTEGRATED, e2e VERIFIED.
-  ONBRuntime(contrastive_margin from .nmod manifest): z(m=0.75) => route 100.0% @ 0.0% NeuFP;
-  z(m=1.0) 95.8%@0%. Conformance guard PASS: WTA off/on both BarePPL 21.91->21.91,
-  Solo 100/100, 2-Hop KV 100 (default path unchanged; margin opt-in, 0 disables).
-  Feature: Cartridge.neutral (keys.safetensors 'neutral'); competitive_route(neutral_banks,
-  contrastive_margins); ONBRuntime(contrastive_margin=None); train_cartridge(contrastive_margin,
-  neutral_texts); CLI 'onb train --contrastive-margin'. 100 tests pass. Budget 655.8/1800.
-
-v40 DONE (commit 675a636, ~5.1 min) — #2 CONTRASTIVE NEUTRAL MARGIN BREAKS CEILING.
-  s(q)=max cos(q,keys) - lambda*max cos(q,neutral); lambda=0.5, mz=0.75 => 100.0% held-out
-  paraphrase recall @ 0.0% NeuFP (was hard 77.1% @0%FP; 100% previously cost 25% FP).
-  lambda=0.5,mz=1.0 => 95.8% @0%. lambda=0 reproduces 75% (harness matches router).
-  Harness-verified only: script scripts/kaggle_contrastive_transfer.py; neutral bank + lambda
-  NOT yet in ONBRuntime/.nmod (next: store neutral keys in manifest, subtract at routing).
-  v38/v39 were harness bugs (centered cosine; concat seq-len), fixed without new hypothesis.
-  Budget 637.4/1800. Tests: 96 pass.
-
-v37 DONE (commit 084ded3, ~24.4 min) — #2 key-quality variants + #5b LoRA head-to-head.
-  #2: 77.1% @0%NeuFP ceiling is ROBUST to key-bank design (plain/8-proto/288-key/576-key all 77.1%;
-      83.3% only at 8.3% FP). Root cause = paraphrase/neutral distribution overlap; more keys won't help.
-      Next lever: contrastive neutral margin (or host-side paraphrase coverage).
-  #5b: cartridge 82.0% recall @0.00% PPL drift vs LoRA 100% recall but PPL 12.43->384 (+2991%),
-      merged==unmerged (Δ≈0, merge math validated). Cartridge wins (zero drift + 0.5B->1.5B re-seat);
-      LoRA is host-locked. Drift-safe LoRA would need KL/weight-decay reg (future variant).
-  New files: onb/lora.py, tests/test_lora_smoke.py (94 tests pass), scripts/kaggle_keyquality_transfer.py,
-      scripts/kaggle_lora_headtohead.py.
-  GPU used now 617.4 / 1800 (soft cap 1440).
-------------------------------------------------------
-#5a capacity N=500 @80 epochs (cal off): Answer=86.6% (z-on 82.6%, drift 3.35%); route/top1 100%.
-  Trajectory 25.2 -> 32.4 -> 59.8 -> 86.6 across 20/30/60/80 epochs => optimizer-budget-limited,
-  NOT storage. N=500 essentially storable.
-#2 Host B held-out paraphrase (top1=100% everywhere):
-  plain            : abs 50.0% | z(1.0) 75.0% | z(1.5) 68.8%
-  paraphrase-keys  : abs 50.0% | z(1.0) 77.1% | z(1.5) 75.0%   (best 77.1% @0% NeuFP)
-  => residual to 100% is the absolute gate floor only; lower margin / calibrated floor is next.
-  => prototype clustering hurt Host A (54.2% vs plain 70.8%): plain keys + z is cleaner.
-Docs committed on exp branch a1c380a (EXPERIMENTS/ROADMAP). NOT merged to main.
-
-v33 result (commit 0ac125a, ~38.3 min) — capacity N=500 @60 epochs rank64
------------------------------------------------------------------------
-  N=500: Answer 59.8% (cal off) / 58.0% (z-on margin1.5, drift 2.80%); Route/Top1 100%.
-  Trajectory: 25.2% (20ep) -> 32.4% (30ep) -> 59.8% (60ep) => TRAINING-LIMITED, not a storage wall.
-  NOTE: v33's bundled WTA conformance script crashed on `NameError: os` (missing import) and was
-  masked because the shell lacked pipefail; capacity still ran. Fixed in 5bef143 + `set -euo pipefail`.
-
-v32 result (commit 3046965, ~31.6 min) — WTA routing verified
-------------------------------------------------------------
-  Interference K=8: cross-fire 100% -> 0% with Route/Top1=100% and Answer flat
-  (default 7.4 -> 7.0% off; 6.6 -> 6.6% safe-z). WTA removes close-domain co-firing at no cost.
-  Capacity 30ep: N=100 94.0% (off) / 91.0% (z-on, drift 2.80%); N=500 32.4% / 31.6%.
-
-PRIOR RESULTS (v29-v31)
------------------------
-- N=16 anchor 100%; routing/keys scale to N=500 (Route=Top1=100%).
-- Fixed-epoch(20): N=100 32%, N=500 25.2% => training-limited (not storage).
-- K=8 close carts default routing: cross-fire 100%.
-- #2 z-cal: margin1.5 -> NeuFP 0% (vs 25% at 1.0); Host B paraphrase 33.3% -> 58.3% @0% FP.
-
-CODE ADDED ON BRANCH (all opt-in; defaults preserve legacy behaviour)
---------------------------------------------------------------------
-- onb/trainer.py: auto_calibrate_threshold(relative=False default, margin_z), measure_sim_stats,
-  apply_relative_thresholds, manifest sim_threshold_z; train_cartridge(batch_size=None, seed=0).
-- onb/host.py: sim_stats/sim_z_thresholds (mount loads z only if present); winner_take_all=False.
-- onb/protocol.py: competitive_route(winner_take_all=False) — top-sim-only gate when enabled.
-- onb/__init__.py: exports measure_sim_stats, apply_relative_thresholds.
-- scripts/kaggle_capacity_interference.py, scripts/kaggle_wta_conformance.py.
-- tests: test_relative_calibration.py, test_capacity_harness.py, WTA test. 91 pass (local + Kaggle).
-Verified default paths unchanged: relative=False, batch_size=None, winner_take_all=False are exact
-legacy code paths; sim_threshold_z only read if a cartridge manifest carries it.
-
-MERGE STATUS (main now at 95c1bfa)
----------------------------------
-MERGED to main, full branch:
-  - 6e9a29a: opt-in infra (onb/protocol.py, host.py, trainer.py, __init__.py,
-    scripts/kaggle_capacity_interference.py, tests/*), 91 pass.
-  - 95c1bfa: remainder (EXPERIMENTS.md, ROADMAP.md findings, scripts/kaggle_wta_conformance.py), 91 pass.
-main == exp/capacity-interference content (except untracked summary.txt/info.txt). Nothing left to merge.
-exp branch can be deleted once confirmed (not deleted).
-
-GPU BUDGET
-----------
-.kaggle_budget.json used_mins = 593.0 / 1800 (soft cap 1440). Remaining ~1207.0.
-v29 17.1, v30 17.4, v31 19.5, v32 31.6, v33 38.3, v34 7.9, v35 53.9, v36 8.8.
-
-NEXT
-----
-1) Finish v34 conformance guard; if WTA passes (drift<=1%, A>=95%, B>=95%, KV>=90%) WTA is
-   conformance-safe (still keep opt-in until a full cross-host guard re-run).
-2) Optional: N=500 @ more epochs / rank 128 to push past 59.8%.
-3) #2: drive Host B paraphrase 58.3% -> 100% (multi-template keys / per-cart z).
-
-RESUME COMMANDS
----------------
+RESUME
+------
 cd /home/vm/repositories/open-neural-bus
-git fetch --all --prune && git checkout exp/capacity-interference && git pull --rebase
+git status --short --branch
 .venv/bin/python -m pytest -q
-.venv/bin/kaggle kernels status jrvrc123/onb-auto-runner
+.venv/bin/modal app list
+.venv/bin/modal volume get onb-moe-out /tmp/onb_moe_out   # artifacts/log
 
 END SUMMARY
