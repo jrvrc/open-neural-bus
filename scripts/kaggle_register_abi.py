@@ -94,6 +94,18 @@ def capture_h(rt, prompts, slot):
         rt.mode, rt.cascade_slot, rt.register_writer_id = saved_mode, saved_slot, saved_writer
 
 
+def capture_slots(rt, prompts, slots):
+    """Capture canonical bus vectors at several slots in ONE eval forward per prompt."""
+    rt._capture_slots, rt.captured_slot_buses = set(slots), {}
+    try:
+        for p in prompts:
+            ids = rt.tokenizer(p, return_tensors="pt").input_ids.to(rt.device)
+            rt.model(input_ids=ids)
+        return {sl: torch.cat(rt.captured_slot_buses[sl], dim=0) for sl in slots}
+    finally:
+        rt._capture_slots, rt.captured_slot_buses = None, {}
+
+
 def main():
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     tok, model = pp.load_frozen(pp.find_qwen("0.5b", "Qwen/Qwen2.5-0.5B"), device)
@@ -439,45 +451,92 @@ def main():
         rt_b._capture_slots, rt_b.captured_slot_buses = None, {}
         rt_b.mount(cart_b)
 
-        for _p in cart_b.slot_mlps.parameters():
-            _p.requires_grad_(False)
-        _reader_params_b = []
-        for _s in range(stage2, len(rt_b.profile.slots)):
-            _m = cart_b.slot_mlps[str(_s)]
-            _m.reg_down.weight.requires_grad_(True)
-            _reader_params_b.append(_m.reg_down.weight)
-        _opt = torch.optim.AdamW(_reader_params_b, lr=reader_lr_b)
-        _saved_b = (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold,
+        slots_c = list(range(stage2, len(rt_b.profile.slots)))
+        teacher_fit = os.environ.get("ONB_READER_TEACHER_FIT", "0") == "1"
+        if teacher_fit:
+            for _s in slots_c:
+                cart_b.slot_mlps[str(_s)].reg_down.weight.zero_()
+            _solo_prompts = [f for f, _ in facts_b]
+            _comp_prompts = [f for f, _ in composed]
+            _cfg = (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold,
                     rt_b.cascade_require_entry, rt_b.cascade_union,
-                    rt_b.register_writer_id, rt_b.sim_threshold)
-        rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", stage2, None
-        rt_b.cascade_require_entry, rt_b.cascade_union = False, True
-        rt_b.register_writer_id = "org.onb.homeland"
-        rt_b.compose_writer_id = "org.onb.homeland"
-        rt_b.compose_stage = stage2
-        _tok_b = rt_b.tokenizer
-        _prompts_b = [composed[i][0] for i in idx_b]
-        _targets_b = torch.tensor(
-            [_tok_b.encode(codes[i], add_special_tokens=False)[0] for i in idx_b],
-            device=rt_b.device,
-        )
-        _old_side = _tok_b.padding_side
-        _tok_b.padding_side = "left"
-        _enc_b = _tok_b(_prompts_b, return_tensors="pt", padding=True).to(rt_b.device)
-        _pos_b = _enc_b["attention_mask"].cumsum(-1) - 1
-        _pos_b.masked_fill_(_enc_b["attention_mask"] == 0, 0)
-        _enc_b["position_ids"] = _pos_b
-        _tok_b.padding_side = _old_side
-        for step in range(1, reader_steps_b + 1):
-            _opt.zero_grad()
-            _logits = rt_b.model(**_enc_b).logits[:, -1, :]
-            _loss = F.cross_entropy(_logits, _targets_b)
-            _loss.backward(); torch.nn.utils.clip_grad_norm_(_reader_params_b, 1.0); _opt.step()
-            if step % 50 == 0 or step == reader_steps_b:
-                print(f"  [reader-B] step {step:3d} loss={_loss.item():.4f}")
-        (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold, rt_b.cascade_require_entry,
-         rt_b.cascade_union, rt_b.register_writer_id, rt_b.sim_threshold) = _saved_b
-        print("[hostB reseated heads] writer+reader re-seated on Host B")
+                    rt_b.register_writer_id, rt_b.compose_writer_id,
+                    rt_b.compose_stage, rt_b.sim_threshold)
+
+            rt_b.unmount("org.onb.homeland")
+            rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", None, None
+            rt_b.cascade_union = rt_b.cascade_require_entry = False
+            rt_b.register_writer_id = rt_b.compose_writer_id = None
+            rt_b.sim_threshold = -1.0
+            caps_solo = capture_slots(rt_b, _solo_prompts, slots_c)
+            d_solo = {sl: cart_b.slot_mlps[str(sl)].down(caps_solo[sl]) for sl in slots_c}
+
+            rt_b.mount(cart_a)
+            rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", stage2, None
+            rt_b.cascade_require_entry, rt_b.cascade_union = False, True
+            rt_b.register_writer_id = "org.onb.homeland"
+            rt_b.compose_writer_id = "org.onb.homeland"
+            rt_b.compose_stage = stage2
+            rt_b.sim_threshold = -1.0
+            for it in range(3):
+                caps_c = capture_slots(rt_b, _comp_prompts, [write_slot] + slots_c)
+                R = F.normalize(cart_a.register_head(caps_c[write_slot]).float(), dim=-1)
+                Xc = R.double().cpu()
+                Xp = torch.linalg.pinv(Xc)
+                resid = 0.0
+                for sl in slots_c:
+                    d_c = cart_b.slot_mlps[str(sl)].down(caps_c[sl])
+                    Y = (d_solo[sl] - d_c).double().cpu()
+                    Z = Xp @ Y
+                    cart_b.slot_mlps[str(sl)].reg_down.weight.data.copy_(
+                        Z.T.float().to(rt_b.device))
+                    resid += float(((Xc @ Z - Y) ** 2).mean())
+                print(f"  [teacher-fit] iter {it+1} resid={resid/len(slots_c):.3e}")
+            (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold,
+             rt_b.cascade_require_entry, rt_b.cascade_union,
+             rt_b.register_writer_id, rt_b.compose_writer_id,
+             rt_b.compose_stage, rt_b.sim_threshold) = _cfg
+            print("[hostB reseated heads] writer+reader re-seated on Host B (teacher-fit)")
+        else:
+            for _p in cart_b.slot_mlps.parameters():
+                _p.requires_grad_(False)
+            _reader_params_b = []
+            for _s in range(stage2, len(rt_b.profile.slots)):
+                _m = cart_b.slot_mlps[str(_s)]
+                _m.reg_down.weight.requires_grad_(True)
+                _reader_params_b.append(_m.reg_down.weight)
+            _opt = torch.optim.AdamW(_reader_params_b, lr=reader_lr_b)
+            _saved_b = (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold,
+                        rt_b.cascade_require_entry, rt_b.cascade_union,
+                        rt_b.register_writer_id, rt_b.sim_threshold)
+            rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", stage2, None
+            rt_b.cascade_require_entry, rt_b.cascade_union = False, True
+            rt_b.register_writer_id = "org.onb.homeland"
+            rt_b.compose_writer_id = "org.onb.homeland"
+            rt_b.compose_stage = stage2
+            _tok_b = rt_b.tokenizer
+            _prompts_b = [composed[i][0] for i in idx_b]
+            _targets_b = torch.tensor(
+                [_tok_b.encode(codes[i], add_special_tokens=False)[0] for i in idx_b],
+                device=rt_b.device,
+            )
+            _old_side = _tok_b.padding_side
+            _tok_b.padding_side = "left"
+            _enc_b = _tok_b(_prompts_b, return_tensors="pt", padding=True).to(rt_b.device)
+            _pos_b = _enc_b["attention_mask"].cumsum(-1) - 1
+            _pos_b.masked_fill_(_enc_b["attention_mask"] == 0, 0)
+            _enc_b["position_ids"] = _pos_b
+            _tok_b.padding_side = _old_side
+            for step in range(1, reader_steps_b + 1):
+                _opt.zero_grad()
+                _logits = rt_b.model(**_enc_b).logits[:, -1, :]
+                _loss = F.cross_entropy(_logits, _targets_b)
+                _loss.backward(); torch.nn.utils.clip_grad_norm_(_reader_params_b, 1.0); _opt.step()
+                if step % 50 == 0 or step == reader_steps_b:
+                    print(f"  [reader-B] step {step:3d} loss={_loss.item():.4f}")
+            (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold, rt_b.cascade_require_entry,
+             rt_b.cascade_union, rt_b.register_writer_id, rt_b.sim_threshold) = _saved_b
+            print("[hostB reseated heads] writer+reader re-seated on Host B")
 
         def _eval_host_b(label, thr, recalibrate_keys):
             if recalibrate_keys:
