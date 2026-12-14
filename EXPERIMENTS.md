@@ -35,6 +35,15 @@ does **not** help (`forced` slightly hurts); the weak-host lift does not transfe
 cleanly on a different architecture, so the *interface* is portable, but the *effect* is a host-specific
 prior, not task knowledge.
 
+**Train-recall probe (`768f9e6`, same host, the `512` training prompts):** base `20.3%`,
+real forced `25.6%` (`+5.3`), shuffled control forced `22.5%` (`+2.1`). If the cartridge were injecting
+knowledge (memorizing Q→A), real train accuracy would approach `100%`; instead it stays near the
+control. Even on the exact training pairs the delta stores almost nothing — so this was **not**
+knowledge injection at all. Likely causes: `512` associations is far beyond a rank-`64`/6-slot budget
+(ONB fact cartridges are proven at `~12` facts per cartridge), and a shallow delta on the last-token `z`
+cannot index `512` question-specific mappings. Next gate: small-`N` (`~12`) train-recall must hit
+`~100%` before scaling `N`.
+
 **Interpretation / next:** to demonstrate a real gain, (a) evaluate with **full-vocabulary** or
 calibrated letter logits to remove the prior artifact, (b) add a **label-permutation-matched bias
 baseline** (or compare against a constant additive bias vector), and (c) require the control to be
