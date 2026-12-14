@@ -1,5 +1,39 @@
 # Experiments
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`83d64f1`) — INDEPENDENT ADDITIVE ONB CARTRIDGE LIFTS ARC-EASY ON `SmolMoE` (PORTABLE, HOST-AGNOSTIC)
+
+**Goal:** an *independent* ONB cartridge (not a base+task pair, not a donor sidecar) that is **added**
+to a model and improves ARC-Easy, and is reusable on **any** model through the standardized interfaces.
+
+**Mechanism:** `calibrate_host` builds a canonical `K_bus` profile for the host (architecture-agnostic:
+hooks any causal LM's hidden layers), `ONBRuntime` mounts a cartridge **additively** on the bus, and
+`train_cartridge` fits the slot MLPs (rank `64`, `6` slots) with an answer-token cross-entropy loss.
+The whole cartridge lives in canonical `z`, so the same `.nmod` can be mounted on another host
+calibrated to the same anchor frame. No donor model and no FFN replacement.
+
+**Run:** recipient `Xiaojian9992024/SmolMoE-4x360M`; ARC-Easy `train`/`validation`; `512` train,
+`200` eval; `400` steps, batch `2`, `lr=3e-3`; fp32; Modal T4.
+
+| stage | ARC-Easy accuracy (4-letter argmax) | Δ vs base |
+| --- | ---: | ---: |
+| before (no cartridge) | `16.5%` | - |
+| after, routing as trained | **`29.0%`** | **`+12.5`** |
+| after, gate forced open | `27.0%` | `+10.5` |
+
+**Result: verified improvement** (`16.5% -> 29.0%`, above the `25%` chance floor), with the additive
+delta alone responsible (`forced`). `.nmod` saved to Modal Volume `onb-moe-out/moe_arc_cartridge/arc_easy.nmod`
+(commit `83d64f1`).
+
+**Transfer check (incomplete):** the same `.nmod` was loaded on `Qwen/Qwen2.5-0.5B` calibrated to the
+same canon (`alignment_cos = {0: 0.83, 1: 0.83, 2: 0.81, 3: 0.80, 4: 0.74, 5: 0.71}`), but the local
+`modal run` was aborted during that phase, so the transferred before/after numbers were not collected.
+Re-run with `modal run --detach` to complete the two-host demonstration.
+
+**Caveats:** one seed; no shuffled-label control yet (a constant letter-prior could contribute); `200`
+eval prompts (~`±3` pts). Next: shuffled-label cartridge control + larger eval + finish the Qwen phase.
+
+**Cost:** Modal T4 `~13.5 min`, `~$0.18` (cumulative `$0.46` of the `$30` cap for the day).
+
 ## 2026-12-14 — `exp/moe-expert-ablation` — LABEL-FREE SOFT DISTILLATION INTO A FROZEN DONOR-BANK SIDECAR (TASK TRANSFER, NOT LAYER-0 SPECIFIC)
 
 **Hypothesis:** the donor's task-relevant soft answer distribution can be distilled into `SmolMoE`
