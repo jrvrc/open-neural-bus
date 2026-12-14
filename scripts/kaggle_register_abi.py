@@ -448,6 +448,8 @@ def main():
         rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", stage2, None
         rt_b.cascade_require_entry, rt_b.cascade_union = False, True
         rt_b.register_writer_id = "org.onb.homeland"
+        rt_b.compose_writer_id = "org.onb.homeland"
+        rt_b.compose_stage = stage2
         for step in range(1, reader_steps_b + 1):
             _opt.zero_grad(); _total = 0.0
             for i in range(n):
