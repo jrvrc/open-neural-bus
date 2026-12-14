@@ -43,6 +43,29 @@ throughput (bf16, fully-batched Host A) to afford the full-N reader (~1500 steps
 
 **Cost:** one A10G run `~22.6 min` (`~$0.41`); budget after this line `$3.59 / $30`.
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`fe6f5c3`) — READ-SIDE FIXES FAIL: OVERWRITE BREAKS DECODING, MASKING IS NEUTRAL
+
+Follow-up to `dd3da5a` (whose baseline was the best held-out at `21.4%`). Two read-side attempts with
+the same 14-chain / 4-variant (train 3) setup:
+
+| config | reader | TRAIN | HELD-OUT | reg1/reg2 cos (held) | h2 code (held) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `ONB_READ_OVERWRITE=1.0` + `ONB_MASK_ENTITY=1` | linear | `83.3%` | `0.0%` | 1.000 / 1.000 | 0.0% |
+| same | codebook | `26.2%` | `14.3%` | 1.000 / 1.000 | 0.0% |
+| `ONB_READ_OVERWRITE=0.0` + `ONB_MASK_ENTITY=1` | linear | `100.0%` | `0.0%` | 1.000 / 1.000 | 7.1% |
+| same | codebook | `100.0%` | `7.1%` | 1.000 / 1.000 | 7.1% |
+
+**Finding:** replacing (even norm-matched) or masking the base does not help, and full overwrite
+actively breaks decoding (train `100% -> 83.3% / 26.2%`) because the residual stream carries the
+syntax needed to emit the answer. Entity masking is neutral. Across all read-side variants the
+*writers stay perfectly invariant* (`reg1`/`reg2` cos `1.000` on unseen entities) while the
+*token-level* h2 read stays at chance — so the latent chain is correct but additive slot adapters
+cannot force the LM head to ignore prompt/context contamination for an unseen surface form.
+
+Best held-out remains `21.4%` (`dd3da5a`). No improvement here; negative result recorded.
+
+**Cost:** ~`$0.79` (2 A10G runs); budget after this line `$8.37 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`dd3da5a`) — STAGE DIAGNOSTICS: WRITERS ARE INVARIANT, THE READ IS THE LEAK
 
 4 surface variants per atom, composition trained on 3, held out on the 4th (14 chains; train 42 /
