@@ -348,6 +348,69 @@ def main():
           f"composed 1-Pass={comp*100:5.1f}%")
     for thr in (0.2, 0.3, 0.5):
         report(f"register thr={thr:.2f} entry-gate", thr, False)
+
+    second_host = os.environ.get("ONB_SECOND_HOST")
+    if second_host:
+        ref_anchors = {k: v.detach().float().cpu() for k, v in prof.reference_anchors.items()}
+        rt.detach()
+        del rt, model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        tok_b, model_b = pp.load_frozen(second_host, device)
+        prof_b = calibrate_host(
+            model_b, tok_b, device, "second-host",
+            k_kernel=k_kernel, k_bus=256, n_slots=6, reference_anchors=ref_anchors,
+        )
+        print(f"\n=== cross-host: {second_host} alignment_cos={prof_b.alignment_cos} ===")
+        rt_b = ONBRuntime(model_b, tok_b, prof_b, device=device, eps=0.25)
+        rt_b.mount(cart_a)
+        rt_b.mount(cart_b)
+        auto_calibrate_threshold(rt_b)
+        intent_b = capture_h(rt_b, [p for p, _ in composed], 0).to(rt_b.device)
+        rt_b.compose_intent_keys = intent_b
+        rt_b.compose_intent_threshold = 0.6
+        rt_b.compose_writer_id = "org.onb.homeland"
+        rt_b.compose_stage = stage2
+        rt_b.register_writer_id = "org.onb.homeland"
+        rt_b.mode = "eval"
+
+        def _eval_host_b(label, thr, recalibrate_keys):
+            if recalibrate_keys:
+                rt_b.cascade_slot, rt_b.cascade_threshold = stage2, None
+                rt_b.cascade_union, rt_b.cascade_require_entry = True, False
+                rt_b.register_writer_id = "org.onb.homeland"
+                rt_b._capture_slots, rt_b.captured_slot_buses = {stage2}, {}
+                for p, _ in composed:
+                    ids = rt_b.tokenizer(p, return_tensors="pt").input_ids.to(rt_b.device)
+                    rt_b.model(input_ids=ids)
+                cap = rt_b.captured_slot_buses.get(stage2)
+                bank = torch.cat([t.reshape(-1, t.shape[-1]) for t in cap], dim=0)
+                cart_b.keys[stage2] = F.normalize(bank.float(), dim=-1).to(rt_b.device)
+                rt_b._capture_slots, rt_b.captured_slot_buses = None, {}
+            rt_b.compose_writer_id = "org.onb.homeland"
+            rt_b.cascade_slot, rt_b.cascade_threshold = stage2, thr
+            rt_b.cascade_require_entry, rt_b.cascade_union = False, True
+            rt_b.register_writer_id = "org.onb.homeland"
+            rt_b.mode = "eval"
+            sa = _acc(rt_b, facts_a); sb = _acc(rt_b, facts_b); kv = _kv_acc(rt_b, hop_pairs)
+            comp = composed_two_hop_accuracy(rt_b.predict_next_token, composed)
+            print(f"[{label}] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}% | KV={kv*100:5.1f}% | "
+                  f"composed 1-Pass={comp*100:5.1f}%")
+
+        rt_b.cascade_slot, rt_b.cascade_threshold = None, None
+        rt_b.cascade_union, rt_b.cascade_require_entry = False, False
+        rt_b.register_writer_id = rt_b.compose_writer_id = None
+        rt_b.mode = "eval"
+        sa = _acc(rt_b, facts_a); sb = _acc(rt_b, facts_b); kv = _kv_acc(rt_b, hop_pairs)
+        comp = composed_two_hop_accuracy(rt_b.predict_next_token, composed)
+        print(f"[hostB baseline] Solo A={sa*100:5.1f}% | Solo B={sb*100:5.1f}% | KV={kv*100:5.1f}% | "
+              f"composed 1-Pass={comp*100:5.1f}%")
+        rt_b.register_writer_id = "org.onb.homeland"
+        for thr in (0.2, 0.3, 0.5):
+            _eval_host_b(f"hostB register thr={thr:.2f} zero-shot", thr, False)
+        for thr in (0.2, 0.3, 0.5):
+            _eval_host_b(f"hostB register thr={thr:.2f} recal-keys", thr, True)
+
     print("\n=== register ABI complete ===")
 
 
