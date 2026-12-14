@@ -252,30 +252,56 @@ def main():
     countries = [c for c in abi.COUNTRIES if len(tok.encode(" " + c, add_special_tokens=False)) == 1]
     codes = [c for c in abi.CODES if len(tok.encode(c, add_special_tokens=False)) == 1]
     keys = [k for k in KEY_WORDS if len(tok.encode(k, add_special_tokens=False)) == 1]
-    n = min(int(_env("ONB_N", 24)), len(ENTITIES), len(countries), len(codes), len(keys))
-    print(f"=== 3-hop chain: N={n}, device={device} ===")
+    split_mode = _env("ONB_SPLIT_MODE", "shared")
 
-    triples = [(ENTITIES[i], countries[i], codes[i], keys[i]) for i in range(n)]
-    facts1 = [(f"The homeland of {e} is", f" {c}") for e, c, _, _ in triples]
-    facts2 = [(f"The vault code for {c} is", cd) for _, c, cd, _ in triples]
-    facts3 = [(f"The key for {cd} is", k) for _, _, cd, k in triples]
-    composed2 = [(f"The homeland of {e} has vault code", cd) for e, _, cd, _ in triples]
-    composed3 = [(f"The homeland of {e} has vault code with key", k) for e, _, _, k in triples]
+    if split_mode == "shared":
+        # Held-out = a NEW entity over the SAME country/code/key atoms (isolates pair
+        # generalization from unseen-atom difficulty).
+        n_chains = min(int(_env("ONB_CHAINS", 16)), len(countries), len(codes), len(keys),
+                       len(ENTITIES) // 2)
+        chains = [(countries[i], codes[i], keys[i]) for i in range(n_chains)]
+        all_triples = []
+        for i, (c, cd, k) in enumerate(chains):
+            all_triples.append((ENTITIES[2 * i], c, cd, k))
+            all_triples.append((ENTITIES[2 * i + 1], c, cd, k))
+        facts1 = [(f"The homeland of {e} is", f" {c}") for e, c, _, _ in all_triples]
+        facts2 = [(f"The vault code for {c} is", cd) for c, cd, _ in chains]
+        facts3 = [(f"The key for {cd} is", k) for _, cd, k in chains]
+        tr_triples = [t for j, t in enumerate(all_triples) if j % 2 == 0]
+        ho_triples = [t for j, t in enumerate(all_triples) if j % 2 == 1]
 
-    idx = list(range(n))
-    random.Random(0).shuffle(idx)
-    n_train = max(1, min(n - 1, int(round(float(_env("ONB_SPLIT", 0.7)) * n)))) if n > 1 else n
-    tr_idx, ho_idx = sorted(idx[:n_train]), sorted(idx[n_train:])
-    print(f"    split: train={len(tr_idx)} heldout={len(ho_idx)}")
+        def pack(ts):
+            return {
+                "triples": ts,
+                "composed2": [(f"The homeland of {e} has vault code", cd) for e, _, cd, _ in ts],
+                "composed3": [(f"The homeland of {e} has vault code with key", k) for e, _, _, k in ts],
+            }
 
-    def subset(idxs):
-        return {
-            "triples": [triples[i] for i in idxs],
-            "composed2": [composed2[i] for i in idxs],
-            "composed3": [composed3[i] for i in idxs],
-        }
+        train, held = pack(tr_triples), pack(ho_triples)
+        print(f"=== 3-hop chain (shared atoms): {n_chains} chains x 2 entities, device={device} ===")
+        print(f"    split: train={len(tr_triples)} heldout={len(ho_triples)} (same atoms, new entity)")
+    else:
+        n = min(int(_env("ONB_N", 24)), len(ENTITIES), len(countries), len(codes), len(keys))
+        triples = [(ENTITIES[i], countries[i], codes[i], keys[i]) for i in range(n)]
+        facts1 = [(f"The homeland of {e} is", f" {c}") for e, c, _, _ in triples]
+        facts2 = [(f"The vault code for {c} is", cd) for _, c, cd, _ in triples]
+        facts3 = [(f"The key for {cd} is", k) for _, _, cd, k in triples]
+        idx = list(range(n))
+        random.Random(0).shuffle(idx)
+        n_train = max(1, min(n - 1, int(round(float(_env("ONB_SPLIT", 0.7)) * n)))) if n > 1 else n
+        tr_idx, ho_idx = sorted(idx[:n_train]), sorted(idx[n_train:])
 
-    train, held = subset(tr_idx), subset(ho_idx)
+        def subset(idxs):
+            ts = [triples[i] for i in idxs]
+            return {
+                "triples": ts,
+                "composed2": [(f"The homeland of {e} has vault code", cd) for e, _, cd, _ in ts],
+                "composed3": [(f"The homeland of {e} has vault code with key", k) for e, _, _, k in ts],
+            }
+
+        train, held = subset(tr_idx), subset(ho_idx)
+        print(f"=== 3-hop chain: N={n}, device={device} ===")
+        print(f"    split: train={len(tr_idx)} heldout={len(ho_idx)} (held-out atoms)")
 
     k_kernel = int(_env("ONB_K", 64))
     prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel, k_bus=256, n_slots=6)
@@ -287,7 +313,7 @@ def main():
     ce_steps = int(_env("ONB_CE_STEPS", 100))
     ce_lr = float(_env("ONB_CE_LR", 1e-3))
     mode = _env("ONB_READER_MODE", "linear")
-    cb_size = int(_env("ONB_CODEBOOK_SIZE", 0)) or n
+    cb_size = int(_env("ONB_CODEBOOK_SIZE", 0)) or max(1, len(train["triples"]))
     steps_w = int(_env("ONB_WRITER_STEPS", 150))
     steps_r = int(_env("ONB_READER_STEPS", 200))
     reader_lr = float(_env("ONB_READER_LR", 2e-3))
@@ -316,6 +342,8 @@ def main():
         for mid in (H1, H2, H3):
             if mid != cart.module_id:
                 rt.unmount(mid)
+        if cart.module_id not in rt.cartridges:
+            rt.mount(cart)
         rt.sim_threshold, rt.sim_thresholds = -1.0, {}
         print(f"[solo {name}] {_acc(rt, facts)*100:5.1f}%")
     # re-mount everything for composition
