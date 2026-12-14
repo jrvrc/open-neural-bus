@@ -109,6 +109,8 @@ class CrossWidthExpertBank(nn.Module):
             parameter.requires_grad_(False)
         self.donor.eval()
         self.donor_dtype = torch.float16
+        self._diag = False
+        self._diag_done = False
 
     def forward(self, hidden: torch.Tensor) -> torch.Tensor:
         adapted = self.inp(hidden.float()).to(self.donor_dtype)
@@ -117,7 +119,16 @@ class CrossWidthExpertBank(nn.Module):
         donated = self.donor(adapted)
         if self.delta:
             donated = donated - adapted
-        return torch.exp(self.log_scale) * self.out(donated.float())
+        result = torch.exp(self.log_scale) * self.out(donated.float())
+        if self._diag and not self._diag_done:
+            self._diag_done = True
+            print(
+                f"diag sidecar: input {_finite_stats(hidden)} | "
+                f"adapted {_finite_stats(adapted)} | donated {_finite_stats(donated)} | "
+                f"out {_finite_stats(result)}",
+                flush=True,
+            )
+        return result
 
 
 def add_sidecar(recipient, layer_index: int, sidecar: nn.Module):
@@ -303,6 +314,18 @@ def collect_donor_letter_probs(
     return torch.stack(probs)
 
 
+def _finite_stats(tensor: torch.Tensor) -> str:
+    tensor = tensor.detach().float()
+    finite = torch.isfinite(tensor)
+    frac = finite.float().mean().item()
+    if finite.any():
+        vals = tensor[finite]
+        scale = vals.abs().max().item()
+    else:
+        scale = float("nan")
+    return f"finite={frac:.3f} max_abs={scale:.3e}"
+
+
 def train_sidecar_soft(
     model,
     tokenizer,
@@ -338,11 +361,25 @@ def train_sidecar_soft(
             max_length=512,
         ).to(device)
         optimizer.zero_grad()
-        logits = model(**encoding).logits[:, -1].float()
+        out = model(**encoding)
+        logits = _last_token(out.logits.float(), encoding.attention_mask)
         student = logits[:, letter_ids]
         log_probs = F.log_softmax(student, dim=-1)
         teacher = teacher_probs[indices].to(device)
-        loss = -(teacher * log_probs).sum(dim=-1).mean()
+        loss = F.kl_div(log_probs, teacher, reduction="batchmean")
+        if step == 0:
+            print(
+                "diag step1: student_logits "
+                f"{_finite_stats(student)} | log_probs {_finite_stats(log_probs)} | "
+                f"teacher {_finite_stats(teacher)} | loss={float(loss):.4f}",
+                flush=True,
+            )
+        if not torch.isfinite(loss):
+            raise RuntimeError(
+                f"non-finite soft loss at step {step+1}: "
+                f"student_logits {_finite_stats(student)} "
+                f"log_probs {_finite_stats(log_probs)}"
+            )
         loss.backward()
         torch.nn.utils.clip_grad_norm_(
             [sidecar.inp.weight, sidecar.inp.bias, sidecar.out.weight, sidecar.out.bias],
@@ -476,6 +513,9 @@ def main() -> None:
     torch.cuda.empty_cache()
 
     recipient_tok, recipient = load_model(args.recipient, False)
+    if args.objective in {"arc_soft", "neutral_hidden"}:
+        recipient = recipient.float()
+        print("recipient cast to float32 (stable live bank injection)", flush=True)
     recipient_device = resolve_device(recipient)
     for parameter in recipient.parameters():
         parameter.requires_grad_(False)
@@ -501,6 +541,7 @@ def main() -> None:
         zero_shot = before
         handle = add_mlp_replacement(recipient, args.recipient_layer, sidecar)
         history: List[Dict] = []
+        sidecar._diag = True
         if not args.skip_train:
             history = train_sidecar_soft(
                 recipient,
