@@ -251,15 +251,21 @@ def main():
     rt.mode, rt.cascade_slot, rt.cascade_threshold = "eval", stage2, None
     rt.cascade_require_entry, rt.cascade_union = False, True
     rt.register_writer_id = "org.onb.homeland"
+    _prompts_a = [composed[i][0] for i in range(n)]
+    _targets_a = torch.tensor(
+        [rt.tokenizer.encode(codes[i], add_special_tokens=False)[0] for i in range(n)],
+        device=rt.device,
+    )
+    _old_side_a = rt.tokenizer.padding_side
+    rt.tokenizer.padding_side = "left"
+    _enc_a = rt.tokenizer(_prompts_a, return_tensors="pt", padding=True).to(rt.device)
+    _pos_a = _enc_a["attention_mask"].cumsum(-1) - 1
+    _pos_a.masked_fill_(_enc_a["attention_mask"] == 0, 0)
+    _enc_a["position_ids"] = _pos_a
+    rt.tokenizer.padding_side = _old_side_a
     for step in range(1, reader_steps + 1):
         opt.zero_grad()
-        total = 0.0
-        for i in range(n):
-            enc = rt.tokenizer(composed[i][0], return_tensors="pt").to(rt.device)
-            logits = rt.model(**enc).logits[0, -1, :]
-            tid = rt.tokenizer.encode(codes[i], add_special_tokens=False)[0]
-            total = total + F.cross_entropy(logits, torch.tensor(tid, device=rt.device))
-        loss = total / n
+        loss = F.cross_entropy(rt.model(**_enc_a).logits[:, -1, :], _targets_a)
         loss.backward(); torch.nn.utils.clip_grad_norm_(reader_params, 1.0); opt.step()
         if step % 40 == 0 or step == reader_steps:
             print(f"  [reader] step {step:3d} loss={loss.item():.4f}")

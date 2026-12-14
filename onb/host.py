@@ -144,6 +144,7 @@ class ONBRuntime:
         self.train_module_id: Optional[str] = None
 
         self._hooks = []
+        self._pre_hook = None
         self._portable_ffns: List[Tuple[int, object, PortableFFN]] = []
         self._active_gates: Dict[str, torch.Tensor] = {}
         self._active_modes: Dict[str, str] = {}
@@ -167,6 +168,14 @@ class ONBRuntime:
 
     def _attach_hooks(self) -> None:
         self.detach()
+
+        def _reset_forward_state(mod, inp):
+            self.register = None
+            self.compose_intent = False
+            self._active_gates = {}
+            self._active_modes = {}
+
+        self._pre_hook = self.model.register_forward_pre_hook(_reset_forward_state)
         layers = get_hidden_layers(self.model)
         layer_to_slot = {sb.layer_idx: s_idx for s_idx, sb in self.profile.slots.items()}
         for l_idx, s_idx in layer_to_slot.items():
@@ -180,6 +189,9 @@ class ONBRuntime:
             self._hooks.append(h)
 
     def detach(self) -> None:
+        if self._pre_hook is not None:
+            self._pre_hook.remove()
+            self._pre_hook = None
         for h in self._hooks:
             h.remove()
         self._hooks.clear()
@@ -339,6 +351,7 @@ class ONBRuntime:
             self.captured_slot_buses.setdefault(slot_idx, []).append(h_bus[:, -1, :].detach())
         if slot_idx == 0:
             self.compose_intent = False
+            self.register = None
             if self.compose_intent_keys is not None and self.compose_intent_keys.numel() > 0:
                 qn = F.normalize(h_bus[:, -1, :].float(), dim=-1)
                 kn = F.normalize(self.compose_intent_keys.float(), dim=-1)
@@ -456,6 +469,10 @@ class ONBRuntime:
                     continue
                 self._activate(mid)
                 cart_reg = read_register if getattr(cart, "expects_register", False) else None
+                if cart_reg is not None and h_bus.dim() == 3 and cart_reg.dim() == 2:
+                    # Register is per-sample; broadcast over the token axis so both the full and
+                    # partial (active-token) paths see matching leading dims.
+                    cart_reg = cart_reg.unsqueeze(1).expand(-1, h_bus.shape[1], -1)
                 if mode == "full" or not self.lazy:
                     mlp = cart.slot_mlps[str(slot_idx)]
                     delta_bus = mlp(h_bus, register=cart_reg) if cart_reg is not None else mlp(h_bus)
@@ -464,8 +481,11 @@ class ONBRuntime:
                     # Partial routing: run the MLP only on triggered query positions.
                     active = gate > 0
                     mlp = cart.slot_mlps[str(slot_idx)]
-                    delta_bus = (mlp(h_bus[active], register=cart_reg)
-                                 if cart_reg is not None else mlp(h_bus[active]))
+                    reg_active = cart_reg
+                    if reg_active is not None and reg_active.dim() == 3:
+                        reg_active = reg_active[active]
+                    delta_bus = (mlp(h_bus[active], register=reg_active)
+                                 if reg_active is not None else mlp(h_bus[active]))
                     delta = torch.zeros_like(h, dtype=torch.float32)
                     delta[active] = self.decode_bus(delta_bus, h[active], slot_idx).float()
                     deltas.append(delta)
