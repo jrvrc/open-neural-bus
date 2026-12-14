@@ -14,6 +14,7 @@ Your mission is to implement milestones from `ROADMAP.md` on isolated Git branch
    - `pytest` (`100%` pass)
    - Host A (`0.5B`) `MountedPPL` drift `<= 1.0%` (`~21.91`)
    - Host A (`0.5B`) `Solo A >= 95%`, `Solo B >= 95%`, `2-Hop KV >= 90%` (baseline is `100%` / `100%` / `100%`)
+6. **Modal.com spend is hard-capped at `$30` total (never exceed, in any case).** Track every Modal run in `.modal_budget.json` (`limit_usd: 30`, update `used_usd`/`runs` after each run). Before launching, confirm `used_usd + estimated_run_usd < 30`. A `~10-15 min` T4 run (incl. image build) is roughly `$0.10-0.25`; estimate before running. If a `modal run` is interrupted locally, the server-side task keeps billing — immediately `modal app list` and `modal app stop -y <app-id>` any surviving app/container.
 
 ---
 
