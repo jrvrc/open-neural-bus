@@ -398,6 +398,7 @@ def main():
         # transfer zero-shot?".
         writer_steps_b = int(os.environ.get("ONB_WRITER_STEPS_B", "200"))
         reader_steps_b = int(os.environ.get("ONB_READER_STEPS_B", "200"))
+        reader_lr_b = float(os.environ.get("ONB_READER_LR_B", str(reader_lr)))
         rt_b.unmount("org.onb.vaultcode")
         rt_b.mount(cart_a)
         rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", None, None
@@ -440,7 +441,7 @@ def main():
             _m = cart_b.slot_mlps[str(_s)]
             _m.reg_down.weight.requires_grad_(True)
             _reader_params_b.append(_m.reg_down.weight)
-        _opt = torch.optim.AdamW(_reader_params_b, lr=reader_lr)
+        _opt = torch.optim.AdamW(_reader_params_b, lr=reader_lr_b)
         _saved_b = (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold,
                     rt_b.cascade_require_entry, rt_b.cascade_union,
                     rt_b.register_writer_id, rt_b.sim_threshold)
