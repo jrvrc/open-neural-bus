@@ -11,6 +11,7 @@ Composed query: "The homeland of {e} has vault code" -> code.
 
 import importlib.util
 import os
+import random
 
 import torch
 import torch.nn.functional as F
@@ -399,14 +400,18 @@ def main():
         writer_steps_b = int(os.environ.get("ONB_WRITER_STEPS_B", "200"))
         reader_steps_b = int(os.environ.get("ONB_READER_STEPS_B", "200"))
         reader_lr_b = float(os.environ.get("ONB_READER_LR_B", str(reader_lr)))
+        subset_b = int(os.environ.get("ONB_RESEAT_SUBSET", "0"))
+        idx_b = list(range(n)) if subset_b <= 0 else sorted(
+            random.Random(0).sample(range(n), min(subset_b, n)))
+        print(f"  [hostB subset] re-seat on {len(idx_b)}/{n} examples")
         rt_b.unmount("org.onb.vaultcode")
         rt_b.mount(cart_a)
         rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", None, None
         rt_b.cascade_union = rt_b.cascade_require_entry = False
         rt_b.register_writer_id = rt_b.compose_writer_id = None
-        X_b = capture_h(rt_b, [p for p, _ in composed], write_slot).to(rt_b.device)
+        X_b = capture_h(rt_b, [composed[i][0] for i in idx_b], write_slot).to(rt_b.device)
         specs_b = torch.cat(
-            [spec_register(rt_b, f" {countries[i]}", write_slot) for i in range(n)], dim=0
+            [spec_register(rt_b, f" {countries[i]}", write_slot) for i in idx_b], dim=0
         )
         for _p in cart_a.slot_mlps.parameters():
             _p.requires_grad_(False)
@@ -451,9 +456,9 @@ def main():
         rt_b.compose_writer_id = "org.onb.homeland"
         rt_b.compose_stage = stage2
         _tok_b = rt_b.tokenizer
-        _prompts_b = [composed[i][0] for i in range(n)]
+        _prompts_b = [composed[i][0] for i in idx_b]
         _targets_b = torch.tensor(
-            [_tok_b.encode(codes[i], add_special_tokens=False)[0] for i in range(n)],
+            [_tok_b.encode(codes[i], add_special_tokens=False)[0] for i in idx_b],
             device=rt_b.device,
         )
         _old_side = _tok_b.padding_side
