@@ -1,5 +1,44 @@
 # Experiments
 
+## 2026-12-14 — `exp/moe-expert-ablation` — LABEL-FREE SOFT DISTILLATION INTO A FROZEN DONOR-BANK SIDECAR (TASK TRANSFER, NOT LAYER-0 SPECIFIC)
+
+**Hypothesis:** the donor's task-relevant soft answer distribution can be distilled into `SmolMoE`
+through a frozen OLMoE MoE-bank sidecar with **no ground-truth labels**, and the transfer should be
+strongest where donor experts matter most (layer `0`).
+
+**Protocol:** donor `allenai/OLMoE-1B-7B-0924` layer-`L` bank frozen (4-bit); recipient
+`Xiaojian9992024/SmolMoE-4x360M` layer-`L` MLP replaced by a cross-width sidecar (in `960->2048`,
+out `2048->960`, adapters only; live backbone cast to float32). Teacher targets are the donor's
+softmax over `A/B/C/D` on `512` ARC-Easy **train** prompts (no answer labels). `400` steps, batch
+`2`, `lr=1e-4`, `100` validation prompts. Modal T4 (`~5 min`/run).
+
+**Bug fixed first:** Kaggle v7 (`2e071c6`) reported `soft_loss=NaN` from step 1. Causes: right-padding
+with `logits[:, -1]` (trained on the pad token), fp16 live backbone + frozen 4-bit bank overflow, and
+`0*(-inf)` in the manual product. Fixed in `62975cf` (mask-aware last token, float32 backbone,
+`F.kl_div`) and verified finite (`1.07 -> ~0.3-0.8`). Added a 4-letter restricted metric in `50d12f6`.
+
+**Metric note:** the soft target only constrains the `A/B/C/D` logits, so the full-vocabulary argmax
+used by the other objectives is the wrong yardstick. ``letters`` = argmax over the four letter logits.
+
+| target layer | before (full) | after (full) | before (letters) | after (letters) | Δ letters |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| `0` (most important donor layer) | `5.0%` | `0.0%` | `16.0%` | `23.0%` | **`+7`** |
+| `15` (least important donor layer) | `5.0%` | **`32.0%`** | `16.0%` | **`32.0%`** | **`+16`** |
+
+**Interpretation:** label-free *task-relevant* soft distillation beats the label-free neutral controls
+(neutral-LM `4.0%`, neutral-hidden `0.0%` full-vocab), so the teacher's task signal does transfer
+without answer labels. **But** the least-important donor layer (`15`) gives a *larger* gain than the
+most-important (`0`), so this is **not** layer-0 donor-expert relocation; it is generic task-relevant
+soft-label transfer into the recipient through the sidecar. Full-vocab accuracy is layer-sensitive
+(`L0 0%`, `L15 32%`). Accuracy stays far below the donor (`81%`).
+
+**Caveats:** one seed; the `16%` letter baseline is below the `25%` chance floor (tokenization /
+calibration imperfect); `+7`/`+16` on `100` examples is a few counts (noise `~±4`). The layer-15 result
+needs replication before any claim.
+
+**Cost:** Modal T4 `~$0.18` for the two runs (well under the `$30` cap). Artifacts in the Modal Volume
+`onb-moe-out` (`moe_soft_l0.json`, `moe_soft_l15.json`).
+
 ## 2026-12-13 — `exp/moe-expert-ablation` — ARC-EASY DONOR EXPERT ABLATION (NEGATIVE FOR SINGLE LAST-LAYER EXPERT)
 
 **Hypothesis:** a larger pretrained MoE contains one expert whose removal would specifically hurt an
