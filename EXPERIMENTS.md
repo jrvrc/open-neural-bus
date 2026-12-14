@@ -1,5 +1,35 @@
 # Experiments
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`b04120c`) — SCALE CHECK N=24: HOST A 100%, HOST B 87.5% (READER-LIMITED; WALL-CLOCK WALL)
+
+**Goal:** does the N=8 cross-host result hold at N=24 (`0.5B → 1.5B`)? Lean config `k_kernel=64`,
+`stage2=3`, rank 128; Host A `steps_a=steps_b=300`, `ce=200`, reader 500; Host B re-seat writer 200,
+reader (batched) up to 2000; Modal A10G, cached models.
+
+| host | Solo A | Solo B | 2-Hop KV | composed 1-Pass | reader loss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A `0.5B` | `100%` | `100%` | `100%` | **`100%`** | 0.108 (converged) |
+| B `1.5B` re-seated, reader 800 | `100%` | `100%` | `100%` | **`87.5%`** | 1.31 (chance `ln24=3.18`) |
+| B `1.5B`, reader 2000 (timed out @ ~550) | — | — | — | — | 1.26 (still falling) |
+
+**Result:** composition **holds at N=24 on the trained host (100%)**. Cross-host reaches **87.5%** and the
+reader loss is still monotonically decreasing — it is **reader-optimization-limited**, not an ABI failure
+(N=8 with a converged reader was 100%; here writer cos=1.000, Solo/KV=100%).
+
+**Wall-clock wall (key finding):** per-sample Host A training dominates (~12–20 min), and the batched
+1.5B reader is `~1.4 s/step` at batch 24, so 2000 steps exceed the 1500 s function timeout. Converging the
+N=24 reader needs ~1500 steps (~35 min) — impractical per iteration. Register **training**, not inference,
+is the scaling bottleneck.
+
+**Implications / next:**
+- Re-seat heads on a small **subset** (the register→code map is N-agnostic), then scale Solo carts to N —
+  decouples head cost from N.
+- Fix the batched register broadcast (`protocol.py` `d + r`: `[B,D]` vs `[B,T,D]`) so Host A training can be
+  fully batched; a batched Host A + subset head re-seat should make N=48 feasible.
+- N=48 deferred until training throughput is fixed.
+
+**Cost:** four A10G runs (`0.6+24.2+24.6+25.7 ≈ 75.1 min`, `~$1.37`); budget after this line `$3.18 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`8674ffe`) — **CROSS-HOST 1-PASS COMPOSITION RECOVERED VIA PER-HOST RE-SEAT (POSITIVE)**
 
 **Goal:** make the canonical register ABI compose cross-host (`0.5B` → `1.5B`) in a single forward pass.
