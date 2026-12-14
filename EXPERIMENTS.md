@@ -43,6 +43,32 @@ throughput (bf16, fully-batched Host A) to afford the full-N reader (~1500 steps
 
 **Cost:** one A10G run `~22.6 min` (`~$0.41`); budget after this line `$3.59 / $30`.
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`debe21d`) — 3-HOP CHAIN + CODEBOOK: MEMORIZES TRAIN, NO HELD-OUT GENERALIZATION
+
+Decisive test of the three prototyping ideas on the real 0.5B host. Orchestrated 3-hop register
+chain: h1 (entity->country) writes reg1; h2 reads reg1 and writes reg2 (code); h3 reads reg2 and
+emits the key. **Shared-atom split** so held-out is a *new entity over the SAME country/code/key*
+(isolates pair generalization from unseen-atom difficulty). All composition params (writer1, h2
+reader, writer2, h3 reader) fit on TRAIN only; readers use a full-slot adapter scope.
+
+| final reader | TRAIN | HELD-OUT |
+| --- | ---: | ---: |
+| linear `reg_down` | `100.0%` | `12.5%` (2/16) |
+| indexed codebook (size 16, addresses init from train reg2) | `100.0%` | `0.0%` (0/16) |
+
+Solo A/B/C = `100 / 100 / 100`. Hop1->hop2 is exact (writer cos `1.000`, h2 reader loss `0.015`);
+both readers drive train CE to ~`0`. Yet held-out is at chance (codebook exactly 0%; linear 2/16).
+
+**Conclusion:** the chain memorizes the composed TRAIN set but does **not** generalize to new entities
+over the same atoms. The register ABI is a lookup/interpolation channel at this scale, not a
+compositional generalizer; N=1000 would be capacity-pushed memorization unless the address space is
+made semantic/hierarchical.
+
+**Fixes along the way:** solo-eval remount bug (B/C were measured without a mounted cart -> 0%);
+HF `kernels` fused ops hung/segfaulted Qwen2 on A10G -> pinned `transformers==4.46.3`.
+
+**Cost:** ~`$1.1` (3 A10G runs); budget after this line `$6.90 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`63a58e7`) — BATCHING + BUG FIX: CORRECT BUT READER IS COMPUTE-BOUND
 
 **Changes:** (1) per-forward register reset via a model pre-hook (`host.py`); (2) batch-safe register
