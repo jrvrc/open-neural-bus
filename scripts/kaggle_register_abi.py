@@ -17,7 +17,12 @@ import torch.nn.functional as F
 
 from onb import ONBRuntime, calibrate_host, train_cartridge
 from onb.eval import composed_two_hop_accuracy
-from onb.trainer import auto_calibrate_threshold, register_cascade_keys
+from onb.trainer import (
+    adapt_cartridge,
+    auto_calibrate_threshold,
+    register_cartridge_keys,
+    register_cascade_keys,
+)
 
 _PP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kaggle_paraphrase_transfer.py")
 _spec = importlib.util.spec_from_file_location("pp_transfer", _PP_PATH)
@@ -366,6 +371,19 @@ def main():
         rt_b.mount(cart_a)
         rt_b.mount(cart_b)
         auto_calibrate_threshold(rt_b)
+
+        for _cart, _facts in ((cart_a, facts_a), (cart_b, facts_b)):
+            register_cartridge_keys(rt_b, _cart, _facts)
+            adapt_cartridge(rt_b, _cart, _facts, steps=30, lr=5e-3, verbose=False)
+        auto_calibrate_threshold(rt_b, per_cartridge=True)
+        rt_b.mode = "eval"
+        rt_b.cascade_slot, rt_b.cascade_threshold = None, None
+        rt_b.cascade_union, rt_b.cascade_require_entry = False, False
+        rt_b.register_writer_id = rt_b.compose_writer_id = None
+        sa_r = _acc(rt_b, facts_a); sb_r = _acc(rt_b, facts_b); kv_r = _kv_acc(rt_b, hop_pairs)
+        print(f"[hostB reseated] Solo A={sa_r*100:5.1f}% | Solo B={sb_r*100:5.1f}% | "
+              f"KV={kv_r*100:5.1f}%")
+
         intent_b = capture_h(rt_b, [p for p, _ in composed], 0).to(rt_b.device)
         rt_b.compose_intent_keys = intent_b
         rt_b.compose_intent_threshold = 0.6
