@@ -216,7 +216,38 @@ def _build_prefix(rt, train, steps_w, steps_r, reader_lr):
     _train_writer(rt, h2.register_head, prompts3, code_specs, steps_w, 1e-2)
 
 
-def _train_h3(rt, mode, train, steps_r, reader_lr):
+def _reader_params(h3, mode, scope):
+    if scope == "full":
+        params = []
+        for s in range(H3_START, 6):
+            params += [p for p in h3.slot_mlps[str(s)].parameters()]
+        return params
+    if mode == "codebook":
+        params = []
+        for s in range(H3_START, 6):
+            cb = h3.slot_mlps[str(s)].codebook
+            if cb is not None:
+                params += [cb.keys, cb.values]
+        return params
+    return [h3.slot_mlps[str(s)].reg_down.weight for s in range(H3_START, 6)
+            if h3.slot_mlps[str(s)].reg_down is not None]
+
+
+def _init_codebook_from_registers(rt, h3, train):
+    """Seed the codebook addresses with the TRAIN reg2 vectors (a fair lookup-table baseline)."""
+    _orchestrate(rt, two_hop=False)
+    prompts = [p for p, _ in train["composed3"]]
+    enc = _batched(rt.tokenizer, prompts, rt.device)
+    with torch.no_grad():
+        rt.model(**enc)
+        reg = rt.register
+    cb = h3.slot_mlps[str(H3_START)].codebook
+    n = min(cb.size, reg.shape[0])
+    with torch.no_grad():
+        cb.keys[:n].copy_(F.normalize(reg.float(), dim=-1)[:n])
+
+
+def _train_h3(rt, mode, train, steps_r, reader_lr, scope="port"):
     """Fit the final (h3) reader on the TRAIN split; caller has enabled the desired port."""
     h3 = rt.cartridges[H3]
     for p in h3.slot_mlps.parameters():
@@ -224,15 +255,10 @@ def _train_h3(rt, mode, train, steps_r, reader_lr):
     _orchestrate(rt, two_hop=False)
     prompts3 = [p for p, _ in train["composed3"]]
     if mode == "codebook":
-        h3_params = []
-        for s in range(H3_START, 6):
-            cb = h3.slot_mlps[str(s)].codebook
-            if cb is not None:
-                h3_params += [cb.keys, cb.values]
-    else:
-        h3_params = [h3.slot_mlps[str(s)].reg_down.weight for s in range(H3_START, 6)
-                     if h3.slot_mlps[str(s)].reg_down is not None]
+        _init_codebook_from_registers(rt, h3, train)
+    h3_params = _reader_params(h3, mode, scope)
     h3_tgt = [rt.tokenizer.encode(k, add_special_tokens=False)[0] for _, _, _, k in train["triples"]]
+    print(f"    [h3 {mode} scope={scope}] trainable tensors={len(h3_params)}", flush=True)
     _train_reader(rt, h3, h3_params, prompts3, h3_tgt, steps_r, reader_lr)
 
 
@@ -317,6 +343,7 @@ def main():
     steps_w = int(_env("ONB_WRITER_STEPS", 150))
     steps_r = int(_env("ONB_READER_STEPS", 200))
     reader_lr = float(_env("ONB_READER_LR", 2e-3))
+    reader_scope = _env("ONB_READER_SCOPE", "port")
 
     h1 = train_cartridge(rt, H1, facts1, rank=128, steps=steps_a, lr=3e-3, verbose=False)
     rt.unmount(H1)
@@ -364,12 +391,12 @@ def main():
         if mode in ("linear", "both"):
             print(f"[phase] {tag}: fitting linear h3 reader", flush=True)
             h3.enable_register_reader()
-            _train_h3(rt, "linear", train, steps_r, reader_lr)
+            _train_h3(rt, "linear", train, steps_r, reader_lr, reader_scope)
             out["linear"] = evaluate(rt, train, held, f"{tag} linear")
         if mode in ("codebook", "both"):
             print(f"[phase] {tag}: fitting codebook h3 reader", flush=True)
             h3.enable_register_reader(codebook_size=cb_size)
-            _train_h3(rt, "codebook", train, steps_r, reader_lr)
+            _train_h3(rt, "codebook", train, steps_r, reader_lr, reader_scope)
             out["codebook"] = evaluate(rt, train, held, f"{tag} codebook")
         return out
 
