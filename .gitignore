@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 .venv/
 dist/
+.modal_budget.json
