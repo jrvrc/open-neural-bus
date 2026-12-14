@@ -36,13 +36,14 @@ cleanly on a different architecture, so the *interface* is portable, but the *ef
 prior, not task knowledge.
 
 **Train-recall probe (`768f9e6`, same host, the `512` training prompts):** base `20.3%`,
-real forced `25.6%` (`+5.3`), shuffled control forced `22.5%` (`+2.1`). If the cartridge were injecting
-knowledge (memorizing Q→A), real train accuracy would approach `100%`; instead it stays near the
-control. Even on the exact training pairs the delta stores almost nothing — so this was **not**
-knowledge injection at all. Likely causes: `512` associations is far beyond a rank-`64`/6-slot budget
-(ONB fact cartridges are proven at `~12` facts per cartridge), and a shallow delta on the last-token `z`
-cannot index `512` question-specific mappings. Next gate: small-`N` (`~12`) train-recall must hit
-`~100%` before scaling `N`.
+real forced `25.6%` (`+5.3`), shuffled control forced `22.5%` (`+2.1`). **Confound (corrected):** the
+training budget was `400` steps x batch `2` over `512` prompts = **`~1.6` epochs**, far below the
+roadmap #5a finding that `N=500` recall is **optimizer-budget-limited** (`25% @ 20 ep -> 87% @ 80 ep`).
+So the low recall is **expected at this budget and does not disprove storage capacity**; the probe was
+simply undertrained (roadmap-consistent). What the probe *does* support is the ARC generalization null:
+real and control were trained at the **same** budget, and real did not beat control, so the held-out
+lift is a prior, not learned Q→A. To test storage fairly, reuse the roadmap capacity harness with proper
+epochs; capacity is a storage axis and does not by itself add ARC-style reasoning.
 
 **Interpretation / next:** to demonstrate a real gain, (a) evaluate with **full-vocabulary** or
 calibrated letter logits to remove the prior artifact, (b) add a **label-permutation-matched bias
