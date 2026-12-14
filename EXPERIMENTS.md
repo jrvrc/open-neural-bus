@@ -43,6 +43,29 @@ throughput (bf16, fully-batched Host A) to afford the full-N reader (~1500 steps
 
 **Cost:** one A10G run `~22.6 min` (`~$0.41`); budget after this line `$3.59 / $30`.
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`dd3da5a`) — STAGE DIAGNOSTICS: WRITERS ARE INVARIANT, THE READ IS THE LEAK
+
+4 surface variants per atom, composition trained on 3, held out on the 4th (14 chains; train 42 /
+held-out 14); 800 reader steps, full adapter scope, stage-wise diagnostics.
+
+| stage | TRAIN | HELD-OUT |
+| --- | ---: | ---: |
+| `reg1` cos(spec country) | `1.000` (100% >0.9) | `1.000` (100% >0.9) |
+| h2 code token acc | `100.0%` | `14.3%` (chance 7.1%) |
+| `reg2` cos(spec code) | `1.000` (100% >0.9) | `1.000` (100% >0.9) |
+| h3 key token acc (final) | `100.0%` | `21.4%` |
+
+`solo A held-out = 100%`; `kNN(register)=0%`, `kNN(entity)=0%`.
+
+**Finding:** three train surface forms per atom make the *writers* fully entity-invariant — both
+`reg1` and `reg2` sit at cos `1.000` on unseen entities. The remaining failure is the **additive
+read**: the register delta is added on top of an entity-contaminated base hidden state, so the LM
+head still sees the entity (h2 14.3%, h3 21.4%). Held-out improved `0% -> 21.4%` (3x chance) with
+no train/solo regression, but the 60% gate is not met. Next lever is the read (overwrite/gated or
+base-suppressing injection + entity dropout), not more writer training or hardware.
+
+**Cost:** ~`$0.36` (1 A10G run); budget after this line `$7.58 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`8aae3b0`) — INVARIANCE PRESSURE: SMALL-N POSITIVE, FULL-N NEGATIVE
 
 Added a multi-variant invariance split (`ONB_VARIANTS=3`, composition trained on 2 surface entities
