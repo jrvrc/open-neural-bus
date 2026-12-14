@@ -1,5 +1,294 @@
 # Experiments
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`8674ffe`) — **CROSS-HOST 1-PASS COMPOSITION RECOVERED VIA PER-HOST RE-SEAT (POSITIVE)**
+
+**Goal:** make the canonical register ABI compose cross-host (`0.5B` → `1.5B`) in a single forward pass.
+Supersedes the zero-shot negative immediately below: that run re-seated the **Solo** cartridges but not
+the register heads, so the writer/reader stayed host-A-specific.
+
+**Protocol:** `scripts/kaggle_register_abi.py` with `ONB_SECOND_HOST=Qwen2.5-1.5B`, `N=8`, `stage2=3`,
+`k_kernel=64`, rank 128. On Host B: (1) prompt-only key recalibration + `adapt_cartridge` 30 steps per
+Solo cart; (2) **writer** `register_head` re-trained against the canonical *spec re-encoded in B's canon*
+(200 steps, `cos→1.000`); (3) stage-2 keys recomputed from B's composed single-pass state; (4) **reader**
+`reg_down` re-seated with the frozen writer in the loop (800 steps, `lr=8e-3`, loss `1.94→0.013`).
+Modal **A10G**, persistent HF-cache Volume → `~12.6 min` (was 5–10 min lean).
+
+| host | Solo A | Solo B | 2-Hop KV | composed 1-Pass |
+| --- | ---: | ---: | ---: | ---: |
+| A (`0.5B`, trained) | `100%` | `100%` | `100%` | `100%` |
+| B (`1.5B`) zero-shot, Solo-re-seated only | `100%` | `100%` | `100%` | `12.5%` |
+| B (`1.5B`) **heads re-seated** | `100%` | `100%` | `100%` | **`100%`** |
+
+Host B `alignment_cos={0: 0.846, 1: 0.847, 2: 0.844, 3: 0.824, 4: 0.789, 5: 0.761}`; composed 1-Pass is
+`100%` at register thresholds `0.2/0.3/0.5` for both **zero-shot keys** and **recal-keys**.
+
+**Result: positive.** The ABI *procedure* is portable: with per-host re-seat, a hop-1 writer trained on
+`0.5B` and a hop-2 reader on `1.5B` compose to the correct final token in **one pass at 100%**, up from
+`0%` (cross-host baseline) and `12.5%` (Solo-re-seat only). No baseline regression on Host A. The key
+finding is that composition is **not zero-shot**: the register heads are per-host (like `adapt`), whereas
+the Solo cartridges + host-mediated `compose()` already transfer after the standard re-seat.
+
+**Bug fixed en route:** the first re-seat attempt trained the reader with `compose_writer_id=None`, so the
+writer gate was shut, the register was `None`, and reader loss sat at chance (`ln 8 = 2.079`) for 800 steps.
+Keeping `compose_writer_id` open during reader training dropped loss to `0.013` and composed accuracy to `100%`.
+
+**Cost:** five A10G runs this line (`5.4+6.6+9.7+12.6+5.4 min ≈ 39.7 min`, `~$0.73`); budget after this
+line `$1.81 / $30`. Merge request: `exp/moe-expert-ablation` → `main` (do **not** auto-merge).
+
+## 2026-12-14 — `exp/moe-expert-ablation` (`3b891c3`) — CROSS-HOST REGISTER COMPOSITION: SOLO RE-SEATS, REGISTER DOES NOT (NEGATIVE FOR ZERO-SHOT)
+
+**Goal:** does single-pass 2-hop composition via the canonical register ABI transfer across hosts?
+Train writer/reader on `Qwen2.5-0.5B`, then mount the same cartridges on `Qwen2.5-1.5B` calibrated to
+the same canon and compose in one forward pass.
+
+**Protocol:** `scripts/kaggle_register_abi.py` with `ONB_SECOND_HOST=Qwen2.5-1.5B`; `N=8`, `step2=3`,
+`k_kernel=64`, `rank=128`; Host B `calibrate_host(reference_anchors=prof_A)`; then the standard
+cross-host recipe (prompt-only key recalibration + `adapt_cartridge` 30 steps per cart + per-cartridge
+thresholds), followed by recomputing compose-intent / stage-2 keys on B. Modal **A10G** with a persistent
+Hugging Face cache Volume (`onb-hf-cache`): full run `~5.4 min` after the one-time warm download.
+
+| host | Solo A | Solo B | 2-Hop KV | composed 1-Pass |
+| --- | ---: | ---: | ---: | ---: |
+| A (`0.5B`, trained) | `100%` | `100%` | `100%` | **`100%`** |
+| B (`1.5B`) zero-shot, before re-seat | `12.5%` | `0%` | `0%` | `0%` |
+| B (`1.5B`) after re-seat | `100%` | `100%` | `100%` | **`12.5%`** |
+
+Host B `alignment_cos={0: 0.846, 1: 0.847, 2: 0.844, 3: 0.824, 4: 0.789, 5: 0.761}`.
+
+**Result: negative for zero-shot register transfer.** After the standard re-seat the Solo cartridges and
+the host-mediated 2-Hop (`KV=100%`) transfer perfectly, but the **register writer/reader do not** — composed
+1-Pass drops to `12.5%` (1/8). So the register port is **host-coupled** even though the slot MLPs re-seat:
+the writer head maps its host's bus state and the reader consumes a register whose distribution shifted,
+and the stage-2 boundary does not survive the alignment.
+
+**Next:** re-seat the register heads on Host B (writer `register_head` against the canonical spec;
+reader `reg_down` with the frozen writer in the loop; recompute stage-2 keys), then re-test. If that
+recovers composition, the ABI *procedure* is portable but the heads are per-host (like `adapt`); if not,
+register composition is intrinsically host-specific and the host-mediated `compose()` remains the
+portable path. Also note the earlier `--detach` lesson: Modal 1.7 ephemeral apps are cancelled when the
+local client exits, even with `--detach`; run blocking with a large timeout and stop on abort.
+
+**Cost:** `~5.4 min` A10G (`~$0.12`) + one-time model warm download. Budget after this line: `$1.20 / $30`.
+
+## 2026-12-14 — `exp/moe-expert-ablation` (`675c93f`) — INDEPENDENT ADDITIVE ONB CARTRIDGE ON ARC-EASY: **NULL** (SHUFFLED-LABEL CONTROL MATCHES; GENERIC LETTER-PRIOR)
+
+**Goal:** an *independent* ONB cartridge (not a base+task pair, not a donor sidecar) that is **added**
+to a model and improves ARC-Easy, and is reusable on **any** model through the standardized interfaces.
+
+**Mechanism:** `calibrate_host` builds a canonical `K_bus` profile for the host (architecture-agnostic:
+hooks any causal LM's hidden layers), `ONBRuntime` mounts a cartridge **additively** on the bus, and
+`train_cartridge` fits the slot MLPs (rank `64`, `6` slots) with an answer-token cross-entropy loss.
+The whole cartridge lives in canonical `z`, so the same `.nmod` can be mounted on another host
+calibrated to the same anchor frame. No donor model and no FFN replacement.
+
+**Run:** recipient `Xiaojian9992024/SmolMoE-4x360M`; ARC-Easy `train`/`validation`; `512` train,
+`200` eval; `400` steps, batch `2`, `lr=3e-3`; fp32; Modal T4. Control = identical prompts/keys,
+answer labels **shuffled** (same marginal letter distribution, broken input→label mapping).
+
+| stage | ARC-Easy (4-letter argmax) | Δ vs base |
+| --- | ---: | ---: |
+| before (no cartridge) | `16.5%` | - |
+| real labels, routed / forced | `25.5%` / `27.0%` | `+9.0` / `+10.5` |
+| **shuffled labels (control)**, routed / forced | **`28.5%` / `27.5%`** | **`+12.0` / `+11.0`** |
+
+**Result: NULL.** The shuffled-label control matches (and slightly exceeds) the real-label cartridge,
+so the apparent gain is **not** learning the question→answer mapping. The additive delta acts as a
+generic answer/letter-prior shift: any cartridge trained on the ARC prompt distribution lifts the
+4-letter argmax of this weak host (`16.5%`, below the `25%` chance floor) to `~27%` regardless of labels.
+An earlier single run showed `29.0%` routed for the real cartridge, but with the control in hand that
+number is a letter-prior artifact, not a capability improvement. No verified improvement.
+
+**Transfer check (completed):** the same `.nmod` on `Qwen/Qwen2.5-0.5B` (calibrated to the same canon,
+`alignment_cos = {0: 0.83, 1: 0.83, 2: 0.81, 3: 0.80, 4: 0.74, 5: 0.71}`): before `70.0%`,
+routed `70.0%`, forced `67.0%`, shuffled control forced `68.5%`. On a stronger dense host the cartridge
+does **not** help (`forced` slightly hurts); the weak-host lift does not transfer. The `.nmod` mounts
+cleanly on a different architecture, so the *interface* is portable, but the *effect* is a host-specific
+prior, not task knowledge.
+
+**Train-recall probe (`768f9e6`, same host, the `512` training prompts):** base `20.3%`,
+real forced `25.6%` (`+5.3`), shuffled control forced `22.5%` (`+2.1`). **Confound (corrected):** the
+training budget was `400` steps x batch `2` over `512` prompts = **`~1.6` epochs**, far below the
+roadmap #5a finding that `N=500` recall is **optimizer-budget-limited** (`25% @ 20 ep -> 87% @ 80 ep`).
+So the low recall is **expected at this budget and does not disprove storage capacity**; the probe was
+simply undertrained (roadmap-consistent). What the probe *does* support is the ARC generalization null:
+real and control were trained at the **same** budget, and real did not beat control, so the held-out
+lift is a prior, not learned Q→A. To test storage fairly, reuse the roadmap capacity harness with proper
+epochs; capacity is a storage axis and does not by itself add ARC-style reasoning.
+
+**Interpretation / next:** to demonstrate a real gain, (a) evaluate with **full-vocabulary** or
+calibrated letter logits to remove the prior artifact, (b) add a **label-permutation-matched bias
+baseline** (or compare against a constant additive bias vector), and (c) require the control to be
+flat. Only then is a cartridge delta attributable to task learning.
+
+**Cost:** Modal T4 `~13.5 min` + `~19.5 min`, `~$0.46` for this cartridge line (cumulative `$0.84`
+of the `$30` cap for the day).
+
+## 2026-12-14 — `exp/moe-expert-ablation` — LABEL-FREE SOFT DISTILLATION INTO A FROZEN DONOR-BANK SIDECAR (TASK TRANSFER, NOT LAYER-0 SPECIFIC)
+
+**Hypothesis:** the donor's task-relevant soft answer distribution can be distilled into `SmolMoE`
+through a frozen OLMoE MoE-bank sidecar with **no ground-truth labels**, and the transfer should be
+strongest where donor experts matter most (layer `0`).
+
+**Protocol:** donor `allenai/OLMoE-1B-7B-0924` layer-`L` bank frozen (4-bit); recipient
+`Xiaojian9992024/SmolMoE-4x360M` layer-`L` MLP replaced by a cross-width sidecar (in `960->2048`,
+out `2048->960`, adapters only; live backbone cast to float32). Teacher targets are the donor's
+softmax over `A/B/C/D` on `512` ARC-Easy **train** prompts (no answer labels). `400` steps, batch
+`2`, `lr=1e-4`, `100` validation prompts. Modal T4 (`~5 min`/run).
+
+**Bug fixed first:** Kaggle v7 (`2e071c6`) reported `soft_loss=NaN` from step 1. Causes: right-padding
+with `logits[:, -1]` (trained on the pad token), fp16 live backbone + frozen 4-bit bank overflow, and
+`0*(-inf)` in the manual product. Fixed in `62975cf` (mask-aware last token, float32 backbone,
+`F.kl_div`) and verified finite (`1.07 -> ~0.3-0.8`). Added a 4-letter restricted metric in `50d12f6`.
+
+**Metric note:** the soft target only constrains the `A/B/C/D` logits, so the full-vocabulary argmax
+used by the other objectives is the wrong yardstick. ``letters`` = argmax over the four letter logits.
+
+| target layer | before (full) | after (full) | before (letters) | after (letters) | Δ letters |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| `0` (most important donor layer) | `5.0%` | `0.0%` | `16.0%` | `23.0%` | **`+7`** |
+| `15` (least important donor layer) | `5.0%` | **`32.0%`** | `16.0%` | **`32.0%`** | **`+16`** |
+
+**Interpretation:** label-free *task-relevant* soft distillation beats the label-free neutral controls
+(neutral-LM `4.0%`, neutral-hidden `0.0%` full-vocab), so the teacher's task signal does transfer
+without answer labels. **But** the least-important donor layer (`15`) gives a *larger* gain than the
+most-important (`0`), so this is **not** layer-0 donor-expert relocation; it is generic task-relevant
+soft-label transfer into the recipient through the sidecar. Full-vocab accuracy is layer-sensitive
+(`L0 0%`, `L15 32%`). Accuracy stays far below the donor (`81%`).
+
+**Caveats:** one seed; the `16%` letter baseline is below the `25%` chance floor (tokenization /
+calibration imperfect); `+7`/`+16` on `100` examples is a few counts (noise `~±4`). The layer-15 result
+needs replication before any claim.
+
+**Cost:** Modal T4 `~$0.18` for the two runs (well under the `$30` cap). Artifacts in the Modal Volume
+`onb-moe-out` (`moe_soft_l0.json`, `moe_soft_l15.json`).
+
+## 2026-12-13 — `exp/moe-expert-ablation` — ARC-EASY DONOR EXPERT ABLATION (NEGATIVE FOR SINGLE LAST-LAYER EXPERT)
+
+**Hypothesis:** a larger pretrained MoE contains one expert whose removal would specifically hurt an
+existing benchmark, making that frozen expert a candidate for a no-expert-training transplant into a
+smaller MoE.
+
+**Models:** donor `allenai/OLMoE-1B-7B-0924` (64 experts, top-8, last layer `15`); recipient
+`Xiaojian9992024/SmolMoE-4x360M` (4 experts + shared expert). Both are MoEs; donor total is larger.
+**Benchmark:** `allenai/ai2_arc`, `ARC-Easy` `validation`; `100` prompts for routing selection and
+`100` disjoint prompts for evaluation. No weights are trained; donor is 4-bit on Colab T4.
+
+| model | ARC-Easy |
+| --- | ---: |
+| donor `OLMoE-1B-7B` | **`81.0%`** |
+| recipient `SmolMoE-4x360M` | **`5.0%`** |
+
+There is a very large donor/recipient gap, but it is **not localized in one last-layer expert**.
+
+| intervention | ARC-Easy | drop |
+| --- | ---: | ---: |
+| donor baseline | `81.0%` | — |
+| mask top-8 routed last-layer experts, one at a time | `80-81%` | `0-1 pt` |
+| mask **all 64** last-layer experts, one at a time | `80-81%` | max `1 pt` |
+| remove **all** last-layer experts together | `80.0%` | `1 pt` |
+| remove **all experts in all 16 layers** | **`0.0%`** | **`81 pts`** |
+| layer-0 spot check, top-2 experts | `80-81%` | `0-1 pt` |
+
+Top last-layer routing counts over `100` selection prompts: `e3=100`, `e17=100`, `e52=100`,
+`e58=100`, `e60=96`, `e34=79`, `e24=69`, `e38=63`. Masking `e3`, `e17`, `e58`, or `e60` costs
+exactly `1` point; masking all other experts costs `0`. The full 64-expert sweep only found five
+one-point drops (`e3`, `e17`, `e26`, `e58`, `e60`); `e26` had only `32` selection routes.
+
+**Interpretation:** at the last layer, ARC-Easy capability is **distributed/redundant**, not carried
+by one identifiable expert. The top-8 router selection is nearly saturated across several experts,
+and removing any one is compensated by the remaining experts and/or the residual stream. The lesion
+test separates the two hypotheses: removing all last-layer experts costs only `1 pt`, but removing
+all experts in all 16 layers collapses ARC-Easy to **`0%`**. Attention/residual alone therefore does
+not carry the capability; the experts are **collectively necessary across depth**, even though no
+single last-layer expert is individually necessary. This is a negative result for a frozen
+**single-expert** transplant at the transplant target layer, and it argues for a multi-layer or
+expert-bank transplant rather than one last-layer expert.
+
+**Caveats:** `100` evaluation examples (`1 pt = 1 example`), 4-bit donor, router-score masking (not
+zeroing expert weights), and one benchmark. The all-layer lesion is a non-standard attention-only
+model, so its `0%` is an upper-bound demonstration that experts matter collectively, not a claim
+that attention is useless. The result should be repeated on `ARC-Challenge`/`OpenBookQA`.
+
+**Layer-bank sweep (`--layer-bank-sweep`):** remove **all** experts from one layer at a time.
+
+| layer | ARC-Easy | drop |
+| ---: | ---: | ---: |
+| `0` | `42.0%` | **`39 pts`** |
+| `9` | `46.0%` | `35 pts` |
+| `8` | `63.0%` | `18 pts` |
+| `4` | `64.0%` | `17 pts` |
+| `11` | `64.0%` | `17 pts` |
+| `1` | `67.0%` | `14 pts` |
+| `5` | `68.0%` | `13 pts` |
+| `14` | `68.0%` | `13 pts` |
+| `7` | `73.0%` | `8 pts` |
+| `10` | `73.0%` | `8 pts` |
+| `3` | `74.0%` | `7 pts` |
+| `2` | `75.0%` | `6 pts` |
+| `6` | `77.0%` | `4 pts` |
+| `13` | `78.0%` | `3 pts` |
+| `12` | `79.0%` | `2 pts` |
+| `15` | `80.0%` | `1 pt` |
+
+**Layer result:** layer `0` is the most important bank (`81 -> 42%`), layer `9` is second
+(`81 -> 46%`), and the last layer is nearly irrelevant (`81 -> 80%`). This explains the null
+single-expert last-layer result: the capability is distributed across depth, with the strongest
+contribution in early/mid layers. The next transplant should be a **layer-bank** transplant, starting
+with layer `0` or `9`, not a single last-layer expert. Cross-width OLMoE -> SmolMoE transport needs
+frozen donor experts plus a per-layer input/output adapter and router remap; no expert training.
+
+**Artifacts:** `scripts/moe_expert_ablation.py`; JSON at `/tmp/moe_expert_ablation.json`,
+`/tmp/moe_expert_ablation_all.json`, `/tmp/moe_lesion.json`, and `/tmp/moe_layerbank.json`. Colab T4
+`~32 min` total; no Kaggle GPU minutes.
+
+### Layer-0 cross-width bank transplant (adapter-capacity control)
+
+**Goal:** transplant the whole 64-expert OLMoE layer-0 bank into `SmolMoE-4x360M` with the donor
+bank frozen, training only cross-width adapters and a scalar gate.
+
+**Protocol:** `scripts/moe_layer_bank_transplant.py`; donor layer `0` (64 experts, hidden `2048`)
+frozen; recipient layer `0` hidden `960`; sidecar is input adapter `960 -> 2048`, donor pre-MLP
+norm + frozen bank, output adapter `2048 -> 960`, scalar gate. Train only the adapters/gate for
+`400` steps (`lr=1e-4`); evaluate `100` validation examples. The main run trains on `512` ARC-Easy
+**train** examples with answer CE; the label-free control trains on neutral calibration text with
+causal LM loss and no ARC labels. No donor or recipient weights are trained.
+
+| variant | ARC-Easy |
+| --- | ---: |
+| recipient before | `5.0%` |
+| recipient + untrained layer-0 sidecar | `5.0%` |
+| recipient + **task-supervised** layer-0 sidecar | **`34.0%`** |
+| recipient + task-supervised **layer-15** control sidecar | **`32.0%`** |
+| recipient + **label-free** layer-0 sidecar (neutral LM) | **`4.0%`** |
+| recipient + **label-free hidden distill**, layer-0 MLP replacement | **`0.0%`** |
+| recipient + label-free hidden distill, **layer-15** control | **`1.0%`** |
+
+**Interpretation:** the layer-0 bank gives `+29 pts` only when the adapters are trained with ARC-Easy
+labels; the least-important layer-15 bank gives `+27 pts` under the same labeled budget. The
+`2`-point difference is within noise (`2` examples). This is evidence that the observed gain is
+**adapter capacity + task supervision**, not a layer-0-specific transfer of donor knowledge. The
+label-free control is decisive: adapters trained only on neutral calibration text (no ARC labels)
+move ARC-Easy `5.0% -> 4.0%`. The frozen bank is not shown to carry the ARC-Easy capability into the
+recipient. The control is essential: without it, the 29-point gain would look like a transplant
+success.
+
+**Neutral hidden distillation:** a stricter label-free test matched donor layer-0 MLP input and
+delta targets on the 12 neutral calibration texts, then replaced the recipient layer-0 MLP with the
+frozen donor bank at the answer position. Only the cross-width adapters were trained; no ARC labels
+were used. Hidden MSE fell to `0.77` (layer 0) / `1.20` (layer 15), but ARC-Easy collapsed
+`5.0% -> 0.0%` (layer 0) and `5.0% -> 1.0%` (layer 15). The layer-15 control is equally destructive,
+so this small neutral-text hidden distillation does not show donor-specific transfer. It likely
+overfits the 12 calibration texts and does not cover the ARC hidden distribution.
+
+**Bus question:** the direct sidecar used a bespoke input adapter, donor norm, frozen bank, and output
+adapter. The ONB bus would standardize the same mapping into canonical `z` and make the bank reusable
+across hosts, but it does not remove the adapters or create task knowledge. For native OLMoE experts,
+the bus is not a shortcut; it is the same process with a shared interface.
+
+**Artifacts:** `scripts/moe_layer_bank_transplant.py`; JSON at `/tmp/moe_transplant_l0.json`,
+`/tmp/moe_transplant_l15.json`, `/tmp/moe_transplant_neutral.json`, `/tmp/moe_hidden_l0_last.json`,
+and `/tmp/moe_hidden_l15_last.json`. Colab T4 `~20 min` for the five runs; no Kaggle GPU minutes.
+
 ## 2026-12-13 — `exp/shared-readout-v2` — REAL `1.5B -> 0.5B` MULTI-HOST EXPERT (COLAB T4, POSITIVE WITH CAVEAT)
 
 **Branch/commit:** `exp/shared-readout-v2@602daa6`
