@@ -43,6 +43,33 @@ throughput (bf16, fully-batched Host A) to afford the full-N reader (~1500 steps
 
 **Cost:** one A10G run `~22.6 min` (`~$0.41`); budget after this line `$3.59 / $30`.
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`8aae3b0`) — INVARIANCE PRESSURE: SMALL-N POSITIVE, FULL-N NEGATIVE
+
+Added a multi-variant invariance split (`ONB_VARIANTS=3`, composition trained on 2 surface entities
+per atom, held out on a 3rd over the SAME atoms), a within-atom consistency penalty on the writers,
+and kNN controls (content-address vs surface).
+
+Full run (16 chains x 3 entities; train 32 / held-out 16; 600 reader steps; full adapter scope):
+
+| final reader | TRAIN | HELD-OUT |
+| --- | ---: | ---: |
+| linear | `100.0%` | `0.0%` |
+| indexed codebook (size 32) | `100.0%` | `0.0%` |
+
+`kNN(register)=6.2%`, `kNN(entity)=6.2%` (both chance); `solo A held-out=100%`; writer cos `1.000`.
+
+Meanwhile a CPU smoke at **N=3 chains** gave `HELD-OUT=100%` with `kNN(register)=100%`,
+`kNN(entity)=0%`.
+
+**Verdict:** two-variant training alone does **not** remove entity contamination at N=16 — the
+held-out entity's `reg2` is at chance distance from the same atom's train `reg2`. The N=3 positive
+shows the mechanism *can* generalize when the concept space is tiny, so the failure is
+scale/overfitting of the writer rather than an absolute ceiling. Next lever: 3-of-4 variants per
+atom (n_chains=14) plus stage-wise diagnostics (`reg1` cos, `h2` code acc, `reg2` cos) to localize
+where the entity identity leaks.
+
+**Cost:** ~`$0.32` (1 A10G run); budget after this line `$7.22 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`debe21d`) — 3-HOP CHAIN + CODEBOOK: MEMORIZES TRAIN, NO HELD-OUT GENERALIZATION
 
 Decisive test of the three prototyping ideas on the real 0.5B host. Orchestrated 3-hop register
