@@ -1,6 +1,6 @@
 # Experiments
 
-## 2026-12-14 — `exp/moe-expert-ablation` (`83d64f1`) — INDEPENDENT ADDITIVE ONB CARTRIDGE LIFTS ARC-EASY ON `SmolMoE` (PORTABLE, HOST-AGNOSTIC)
+## 2026-12-14 — `exp/moe-expert-ablation` (`675c93f`) — INDEPENDENT ADDITIVE ONB CARTRIDGE ON ARC-EASY: **NULL** (SHUFFLED-LABEL CONTROL MATCHES; GENERIC LETTER-PRIOR)
 
 **Goal:** an *independent* ONB cartridge (not a base+task pair, not a donor sidecar) that is **added**
 to a model and improves ARC-Easy, and is reusable on **any** model through the standardized interfaces.
@@ -12,27 +12,36 @@ The whole cartridge lives in canonical `z`, so the same `.nmod` can be mounted o
 calibrated to the same anchor frame. No donor model and no FFN replacement.
 
 **Run:** recipient `Xiaojian9992024/SmolMoE-4x360M`; ARC-Easy `train`/`validation`; `512` train,
-`200` eval; `400` steps, batch `2`, `lr=3e-3`; fp32; Modal T4.
+`200` eval; `400` steps, batch `2`, `lr=3e-3`; fp32; Modal T4. Control = identical prompts/keys,
+answer labels **shuffled** (same marginal letter distribution, broken input→label mapping).
 
-| stage | ARC-Easy accuracy (4-letter argmax) | Δ vs base |
+| stage | ARC-Easy (4-letter argmax) | Δ vs base |
 | --- | ---: | ---: |
 | before (no cartridge) | `16.5%` | - |
-| after, routing as trained | **`29.0%`** | **`+12.5`** |
-| after, gate forced open | `27.0%` | `+10.5` |
+| real labels, routed / forced | `25.5%` / `27.0%` | `+9.0` / `+10.5` |
+| **shuffled labels (control)**, routed / forced | **`28.5%` / `27.5%`** | **`+12.0` / `+11.0`** |
 
-**Result: verified improvement** (`16.5% -> 29.0%`, above the `25%` chance floor), with the additive
-delta alone responsible (`forced`). `.nmod` saved to Modal Volume `onb-moe-out/moe_arc_cartridge/arc_easy.nmod`
-(commit `83d64f1`).
+**Result: NULL.** The shuffled-label control matches (and slightly exceeds) the real-label cartridge,
+so the apparent gain is **not** learning the question→answer mapping. The additive delta acts as a
+generic answer/letter-prior shift: any cartridge trained on the ARC prompt distribution lifts the
+4-letter argmax of this weak host (`16.5%`, below the `25%` chance floor) to `~27%` regardless of labels.
+An earlier single run showed `29.0%` routed for the real cartridge, but with the control in hand that
+number is a letter-prior artifact, not a capability improvement. No verified improvement.
 
-**Transfer check (incomplete):** the same `.nmod` was loaded on `Qwen/Qwen2.5-0.5B` calibrated to the
-same canon (`alignment_cos = {0: 0.83, 1: 0.83, 2: 0.81, 3: 0.80, 4: 0.74, 5: 0.71}`), but the local
-`modal run` was aborted during that phase, so the transferred before/after numbers were not collected.
-Re-run with `modal run --detach` to complete the two-host demonstration.
+**Transfer check (completed):** the same `.nmod` on `Qwen/Qwen2.5-0.5B` (calibrated to the same canon,
+`alignment_cos = {0: 0.83, 1: 0.83, 2: 0.81, 3: 0.80, 4: 0.74, 5: 0.71}`): before `70.0%`,
+routed `70.0%`, forced `67.0%`, shuffled control forced `68.5%`. On a stronger dense host the cartridge
+does **not** help (`forced` slightly hurts); the weak-host lift does not transfer. The `.nmod` mounts
+cleanly on a different architecture, so the *interface* is portable, but the *effect* is a host-specific
+prior, not task knowledge.
 
-**Caveats:** one seed; no shuffled-label control yet (a constant letter-prior could contribute); `200`
-eval prompts (~`±3` pts). Next: shuffled-label cartridge control + larger eval + finish the Qwen phase.
+**Interpretation / next:** to demonstrate a real gain, (a) evaluate with **full-vocabulary** or
+calibrated letter logits to remove the prior artifact, (b) add a **label-permutation-matched bias
+baseline** (or compare against a constant additive bias vector), and (c) require the control to be
+flat. Only then is a cartridge delta attributable to task learning.
 
-**Cost:** Modal T4 `~13.5 min`, `~$0.18` (cumulative `$0.46` of the `$30` cap for the day).
+**Cost:** Modal T4 `~13.5 min` + `~19.5 min`, `~$0.46` for this cartridge line (cumulative `$0.84`
+of the `$30` cap for the day).
 
 ## 2026-12-14 — `exp/moe-expert-ablation` — LABEL-FREE SOFT DISTILLATION INTO A FROZEN DONOR-BANK SIDECAR (TASK TRANSFER, NOT LAYER-0 SPECIFIC)
 
