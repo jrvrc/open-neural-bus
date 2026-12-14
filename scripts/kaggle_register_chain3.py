@@ -16,9 +16,15 @@ Design
   indexed key/value table (``onb/codebook.py``), whose address space is ``ONB_CODEBOOK_SIZE``.
 * ``ONB_SECOND_HOST`` re-seats the same cartridges on a second host (e.g. 0.5B -> 1.5B) and repeats
   the train/held-out fit, measuring cross-host portability.
+* ``ONB_VARIANTS``/``ONB_TRAIN_VARIANTS`` give each atom several surface entities: composition
+  heads see ``train_variants`` of them (invariance pressure) and are tested on a never-composed
+  entity. ``ONB_CONSISTENCY`` adds a within-atom variance penalty on the writer.
+* kNN controls: ``kNN(register)`` shows the composed register is content-addressed (not a
+  surface shortcut); ``kNN(entity)`` is the surface-only baseline (expect ~chance).
 
-Env: ONB_N, ONB_SPLIT, ONB_STEPS_{A,B,C}, ONB_CE_STEPS, ONB_WRITER_STEPS, ONB_READER_STEPS,
-ONB_READER_LR, ONB_READER_MODE, ONB_CODEBOOK_SIZE, ONB_SECOND_HOST.
+Env: ONB_N, ONB_SPLIT, ONB_SPLIT_MODE, ONB_CHAINS, ONB_VARIANTS, ONB_TRAIN_VARIANTS,
+ONB_CONSISTENCY, ONB_STEPS_{A,B,C}, ONB_CE_STEPS, ONB_WRITER_STEPS, ONB_READER_STEPS,
+ONB_READER_LR, ONB_READER_MODE, ONB_READER_SCOPE, ONB_CODEBOOK_SIZE, ONB_SECOND_HOST.
 """
 
 import faulthandler
@@ -127,7 +133,7 @@ def _orchestrate(rt, two_hop=False):
         rt.register_writers = [(S1W, H1), (S2W, H2)]
 
 
-def _train_writer(rt, head, prompts, specs, steps, lr):
+def _train_writer(rt, head, prompts, specs, steps, lr, groups=None, consistency=0.0, tag="writer"):
     for p in head.parameters():
         p.requires_grad_(True)
     opt = torch.optim.AdamW(head.parameters(), lr=lr)
@@ -138,11 +144,21 @@ def _train_writer(rt, head, prompts, specs, steps, lr):
         reg = rt.register
         assert reg is not None, "writer did not fire; check stage schedule/gates"
         loss = 1.0 - F.cosine_similarity(reg.float(), specs.float(), dim=-1).mean()
+        pen = reg.new_zeros(())
+        if consistency and groups is not None:
+            uniq = torch.unique(groups)
+            for g in uniq:
+                z = reg[groups == g]
+                if z.shape[0] > 1:
+                    pen = pen + z.var(dim=0, unbiased=False).mean()
+            pen = pen / max(1, uniq.numel())
+            loss = loss + consistency * pen
         loss.backward()
         opt.step()
         if step % 50 == 0 or step == steps:
             cos = F.cosine_similarity(reg.detach().float(), specs.float(), dim=-1).mean().item()
-            print(f"    [writer] step {step:3d} cos={cos:.3f}")
+            extra = f" var={pen.item():.4f}" if consistency else ""
+            print(f"    [{tag}] step {step:3d} cos={cos:.3f}{extra}")
     for p in head.parameters():
         p.requires_grad_(False)
 
@@ -183,7 +199,7 @@ def _reset_routing(rt):
     rt._active_gates, rt._active_modes = {}, {}
 
 
-def _build_prefix(rt, train, steps_w, steps_r, reader_lr):
+def _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency=0.0):
     """Fit writer1 -> h2 reader -> writer2 on the TRAIN split only (host reuse across readers)."""
     h1, h2, h3 = rt.cartridges[H1], rt.cartridges[H2], rt.cartridges[H3]
     for cart in (h1, h2, h3):
@@ -194,6 +210,7 @@ def _build_prefix(rt, train, steps_w, steps_r, reader_lr):
                 p.requires_grad_(False)
     prompts3 = [p for p, _ in train["composed3"]]
     prompts2 = [p for p, _ in train["composed2"]]
+    groups = None if train.get("groups") is None else torch.tensor(train["groups"], device=rt.device)
     country_specs = torch.cat(
         [abi.spec_register(rt, f" {c}", S1W) for _, c, _, _ in train["triples"]], dim=0)
     code_specs = torch.cat(
@@ -202,7 +219,8 @@ def _build_prefix(rt, train, steps_w, steps_r, reader_lr):
     # 1) writer1: h1 publishes the country register at slot S1W (schedule h1 only so it is not
     # overwritten by writer2 later in the same forward).
     _orchestrate(rt, two_hop=True)
-    _train_writer(rt, h1.register_head, prompts3, country_specs, steps_w, 1e-2)
+    _train_writer(rt, h1.register_head, prompts3, country_specs, steps_w, 1e-2,
+                  groups=groups, consistency=consistency, tag="writer1")
 
     # 2) h2 reader: consume reg1 and reproduce the country->code hop (CE on 2-hop prompts).
     _orchestrate(rt, two_hop=True)
@@ -213,7 +231,8 @@ def _build_prefix(rt, train, steps_w, steps_r, reader_lr):
 
     # 3) writer2: h2 publishes the code register at slot S2W from its post-delta state.
     _orchestrate(rt, two_hop=False)
-    _train_writer(rt, h2.register_head, prompts3, code_specs, steps_w, 1e-2)
+    _train_writer(rt, h2.register_head, prompts3, code_specs, steps_w, 1e-2,
+                  groups=groups, consistency=consistency, tag="writer2")
 
 
 def _reader_params(h3, mode, scope):
@@ -270,6 +289,41 @@ def evaluate(rt, train, held, label):
     return tr, ho
 
 
+def _register_matrix(rt, cases):
+    _orchestrate(rt, two_hop=False)
+    enc = _batched(rt.tokenizer, [p for p, _ in cases], rt.device)
+    with torch.no_grad():
+        rt.model(**enc)
+        reg = rt.register
+    return F.normalize(reg.float(), dim=-1)
+
+
+def _entity_matrix(rt, cases):
+    ids = [rt.tokenizer.encode(e, add_special_tokens=False)[0] for e, _, _, _ in cases]
+    with torch.no_grad():
+        emb = rt.model.get_input_embeddings().weight[torch.tensor(ids, device=rt.device)].float()
+    return F.normalize(emb, dim=-1)
+
+
+def knn_controls(rt, train, held, label):
+    """Content-address control + surface-only baseline.
+
+    kNN(register): the composition works iff held-out reg2 lands on the same atom's train reg2
+    (content addressing).  kNN(entity): nearest train *entity* token embedding is a surface-only
+    shortcut; if the chain were exploiting surface similarity this would succeed instead.
+    """
+    def knn(tr_x, ho_x):
+        idx = (ho_x @ tr_x.T).argmax(-1).tolist()
+        keys_tr = [k for *_, k in train["triples"]]
+        keys_ho = [k for *_, k in held["triples"]]
+        return sum(keys_tr[i] == kh for i, kh in zip(idx, keys_ho)) / max(1, len(keys_ho))
+
+    acc_reg = knn(_register_matrix(rt, train["composed3"]), _register_matrix(rt, held["composed3"]))
+    acc_ent = knn(_entity_matrix(rt, train["triples"]), _entity_matrix(rt, held["triples"]))
+    print(f"[control {label}] kNN(register)={acc_reg*100:5.1f}% | kNN(entity)={acc_ent*100:5.1f}%")
+    return acc_reg, acc_ent
+
+
 def main():
     faulthandler.dump_traceback_later(600, repeat=True)
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -282,30 +336,41 @@ def main():
 
     if split_mode == "shared":
         # Held-out = a NEW entity over the SAME country/code/key atoms (isolates pair
-        # generalization from unseen-atom difficulty).
+        # generalization from unseen-atom difficulty). With ONB_VARIANTS>2 the composition heads
+        # see the atom with several surface entities (invariance pressure) and are tested on an
+        # entity never used for composition; the solo h1 still stores *all* entities.
+        variants = max(2, int(_env("ONB_VARIANTS", 2)))
+        train_variants = max(1, min(variants - 1, int(_env("ONB_TRAIN_VARIANTS", variants - 1))))
         n_chains = min(int(_env("ONB_CHAINS", 16)), len(countries), len(codes), len(keys),
-                       len(ENTITIES) // 2)
+                       len(ENTITIES) // variants)
         chains = [(countries[i], codes[i], keys[i]) for i in range(n_chains)]
-        all_triples = []
-        for i, (c, cd, k) in enumerate(chains):
-            all_triples.append((ENTITIES[2 * i], c, cd, k))
-            all_triples.append((ENTITIES[2 * i + 1], c, cd, k))
+        all_triples, atom_groups = [], []
+        for v in range(variants):
+            for i, (c, cd, k) in enumerate(chains):
+                all_triples.append((ENTITIES[v * n_chains + i], c, cd, k))
+                atom_groups.append(i)
         facts1 = [(f"The homeland of {e} is", f" {c}") for e, c, _, _ in all_triples]
         facts2 = [(f"The vault code for {c} is", cd) for c, cd, _ in chains]
         facts3 = [(f"The key for {cd} is", k) for _, cd, k in chains]
-        tr_triples = [t for j, t in enumerate(all_triples) if j % 2 == 0]
-        ho_triples = [t for j, t in enumerate(all_triples) if j % 2 == 1]
+        tr_mask = [(j // n_chains) < train_variants for j in range(len(all_triples))]
+        tr_triples = [t for t, m in zip(all_triples, tr_mask) if m]
+        ho_triples = [t for t, m in zip(all_triples, tr_mask) if not m]
+        tr_groups = [g for g, m in zip(atom_groups, tr_mask) if m]
 
-        def pack(ts):
+        def pack(ts, groups):
             return {
                 "triples": ts,
+                "groups": groups,
                 "composed2": [(f"The homeland of {e} has vault code", cd) for e, _, cd, _ in ts],
                 "composed3": [(f"The homeland of {e} has vault code with key", k) for e, _, _, k in ts],
             }
 
-        train, held = pack(tr_triples), pack(ho_triples)
-        print(f"=== 3-hop chain (shared atoms): {n_chains} chains x 2 entities, device={device} ===")
-        print(f"    split: train={len(tr_triples)} heldout={len(ho_triples)} (same atoms, new entity)")
+        train, held = pack(tr_triples, tr_groups), pack(ho_triples, None)
+        print(f"=== 3-hop chain (shared atoms): {n_chains} chains x {variants} entities "
+              f"(train {train_variants}, held-out {variants - train_variants}), device={device} ===")
+        print(f"    split: train={len(tr_triples)} heldout={len(ho_triples)} "
+              f"(same atoms, new entity)")
+        assert not ({e for e, *_ in tr_triples} & {e for e, *_ in ho_triples}), "entity leak"
     else:
         n = min(int(_env("ONB_N", 24)), len(ENTITIES), len(countries), len(codes), len(keys))
         triples = [(ENTITIES[i], countries[i], codes[i], keys[i]) for i in range(n)]
@@ -321,6 +386,7 @@ def main():
             ts = [triples[i] for i in idxs]
             return {
                 "triples": ts,
+                "groups": None,
                 "composed2": [(f"The homeland of {e} has vault code", cd) for e, _, cd, _ in ts],
                 "composed3": [(f"The homeland of {e} has vault code with key", k) for e, _, _, k in ts],
             }
@@ -344,6 +410,7 @@ def main():
     steps_r = int(_env("ONB_READER_STEPS", 200))
     reader_lr = float(_env("ONB_READER_LR", 2e-3))
     reader_scope = _env("ONB_READER_SCOPE", "port")
+    consistency = float(_env("ONB_CONSISTENCY", 0.0))
 
     h1 = train_cartridge(rt, H1, facts1, rank=128, steps=steps_a, lr=3e-3, verbose=False)
     rt.unmount(H1)
@@ -373,6 +440,14 @@ def main():
             rt.mount(cart)
         rt.sim_threshold, rt.sim_thresholds = -1.0, {}
         print(f"[solo {name}] {_acc(rt, facts)*100:5.1f}%")
+    # the held-out entity fact IS stored; only the composition heads never saw it
+    for mid in (H2, H3):
+        rt.unmount(mid)
+    if H1 not in rt.cartridges:
+        rt.mount(h1)
+    rt.sim_threshold, rt.sim_thresholds = -1.0, {}
+    ho_facts1 = [(f"The homeland of {e} is", f" {c}") for e, c, _, _ in ho_triples]
+    print(f"[solo A held-out] {_acc(rt, ho_facts1)*100:5.1f}%")
     # re-mount everything for composition
     for cart in (h1, h2, h3):
         if cart.module_id not in rt.cartridges:
@@ -386,7 +461,8 @@ def main():
 
     def run_readers(rt, tag):
         print(f"[phase] {tag}: fitting writer1/h2-reader/writer2", flush=True)
-        _build_prefix(rt, train, steps_w, steps_r, reader_lr)
+        _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency)
+        knn_controls(rt, train, held, tag)
         out = {}
         if mode in ("linear", "both"):
             print(f"[phase] {tag}: fitting linear h3 reader", flush=True)
