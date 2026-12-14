@@ -132,6 +132,14 @@ class ONBRuntime:
         # defaults to ``cascade_slot``).
         self.register_read_from_slot: Optional[int] = None
         self.register_writers: Optional[List[Tuple[int, str]]] = None
+        # Explicit multi-stage orchestration for orchestrated pipelines (depth>2). Each entry is
+        # ``(from_slot, [module_ids])`` applied for every slot >= ``from_slot`` until the next
+        # entry. When set, it overrides learned routing during eval (the host drives the stages).
+        self.stage_schedule: Optional[List[Tuple[int, List[str]]]] = None
+        # Write the register from the *post-delta* state of the writing slot (so a hop can read an
+        # earlier register and publish its own result in the same stage). Default keeps the legacy
+        # pre-delta write used by the validated 2-hop pipeline.
+        self.register_write_after_delta: bool = False
         # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
         # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
         self.compose_intent_keys: Optional[torch.Tensor] = None
@@ -419,7 +427,21 @@ class ONBRuntime:
 
         if self.mode == "eval":
             stage2 = self.cascade_slot is not None and slot_idx == self.cascade_slot
-            if slot_idx == 0 or stage2:
+            if self.stage_schedule is not None:
+                _active_mods: List[str] = []
+                for _from, _mods in self.stage_schedule:
+                    if slot_idx >= int(_from):
+                        _active_mods = list(_mods)
+                _gates = {
+                    _m: torch.ones(h_bus.shape[0], h_bus.shape[1],
+                                   device=h_bus.device, dtype=h_bus.dtype)
+                    for _m in _active_mods if _m in self.cartridges
+                }
+                self._active_gates = _gates
+                self._active_modes = _classify_gate_activity(_gates)
+                self.last_gates = {_m: 1.0 for _m in _gates}
+                self.last_sims = {}
+            elif slot_idx == 0 or stage2:
                 key_banks, key_centers = self._key_banks_and_centers(slot_idx)
                 if stage2 and self.cascade_require_entry and self._active_gates:
                     key_banks = {
@@ -480,7 +502,8 @@ class ONBRuntime:
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
                 self.last_sims = {mid: float(s[0, -1].item()) for mid, s in sims.items()}
 
-            self._write_register_at(slot_idx, h_bus)
+            if not self.register_write_after_delta:
+                self._write_register_at(slot_idx, h_bus)
             read_register = self._register_for_slot(slot_idx)
             deltas = []
             gates_list = []
@@ -519,8 +542,13 @@ class ONBRuntime:
                 gates_list.append(gate.unsqueeze(-1))
 
             if not deltas:
+                if self.register_write_after_delta:
+                    self._write_register_at(slot_idx, h_bus)
                 return h
-            return (h.float() + decorrelate_deltas(deltas, gates_list, lam=self.lam)).to(h.dtype)
+            h_out = (h.float() + decorrelate_deltas(deltas, gates_list, lam=self.lam)).to(h.dtype)
+            if self.register_write_after_delta:
+                self._write_register_at(slot_idx, self.encode_bus(h_out, slot_idx))
+            return h_out
 
         return h
 

@@ -160,3 +160,34 @@ def test_three_stage_forward_reads_hop_specific_register():
     assert torch.allclose(seen[2], reg1, atol=1e-5)
     assert torch.allclose(seen[4], reg2, atol=1e-5)
     assert not torch.allclose(seen[2], seen[4], atol=1e-4)
+
+
+def test_stage_schedule_overrides_activation_per_slot():
+    rt = _runtime(n_slots=4)
+    a = _cart("org.test.a", n_slots=4)
+    b = _cart("org.test.b", n_slots=4)
+    rt.mount(a)
+    rt.mount(b)
+    rt.mode = "eval"
+    rt.lazy = False
+    rt.stage_schedule = [(0, ["org.test.a"]), (2, ["org.test.b"])]
+
+    h = torch.randn(1, 3, rt.profile.d_model)
+    rt._apply_slot(h, 0)
+    assert set(rt._active_gates) == {"org.test.a"}
+    rt._apply_slot(h, 1)
+    assert set(rt._active_gates) == {"org.test.a"}
+    rt._apply_slot(h, 2)
+    assert set(rt._active_gates) == {"org.test.b"}
+    rt._apply_slot(h, 3)
+    assert set(rt._active_gates) == {"org.test.b"}
+
+
+def test_stage_schedule_ignores_modules_not_mounted():
+    rt = _runtime(n_slots=3)
+    a = _cart("org.test.a", n_slots=3)
+    rt.mount(a)
+    rt.mode = "eval"
+    rt.stage_schedule = [(0, ["org.test.a", "org.test.ghost"])]
+    rt._apply_slot(torch.randn(1, 2, rt.profile.d_model), 0)
+    assert set(rt._active_gates) == {"org.test.a"}
