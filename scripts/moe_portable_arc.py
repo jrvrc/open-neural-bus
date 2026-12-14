@@ -45,7 +45,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--layer", type=int, default=0)
     parser.add_argument("--k-z", type=int, default=256)
     parser.add_argument("--expert-hidden", type=int, default=1024)
-    parser.add_argument("--base-steps", type=int, default=300)
+    parser.add_argument("--base-steps", type=int, default=1500)
+    parser.add_argument("--base-capture-limit", type=int, default=128)
     parser.add_argument("--steps", type=int, default=400)
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--lr-expert", type=float, default=1e-3)
@@ -94,7 +95,7 @@ def evaluate(model, tokenizer, rows: Sequence[Dict], device, letters_only: bool)
 
 
 @torch.no_grad()
-def capture_neutral(recipient, tokenizer, layer, device) -> Tuple[torch.Tensor, torch.Tensor]:
+def capture_mlp_io(recipient, tokenizer, layer, texts, device) -> Tuple[torch.Tensor, torch.Tensor]:
     store: Dict[str, List[torch.Tensor]] = {"x": [], "y": []}
 
     def hook(module, inputs, output):
@@ -104,7 +105,7 @@ def capture_neutral(recipient, tokenizer, layer, device) -> Tuple[torch.Tensor, 
 
     handle = layer.mlp.register_forward_hook(hook)
     try:
-        for text in CALIBRATION_TEXTS:
+        for text in texts:
             enc = tokenizer(text, return_tensors="pt").to(device)
             recipient(**enc)
     finally:
@@ -255,7 +256,17 @@ def main() -> None:
     before_letters = evaluate(recipient, recipient_tok, eval_rows, device, letters_only=True)
     print(f"recipient before full={before_full*100:.1f}% letters={before_letters*100:.1f}%", flush=True)
 
-    x_neutral, y_neutral = capture_neutral(recipient, recipient_tok, layer, device)
+    x_neutral, y_neutral = capture_mlp_io(
+        recipient, recipient_tok, layer, CALIBRATION_TEXTS, device
+    )
+    base_texts = CALIBRATION_TEXTS + [
+        train_rows[i]["prompt"] for i in range(min(args.base_capture_limit, len(train_rows)))
+    ]
+    x_base, y_base = capture_mlp_io(recipient, recipient_tok, layer, base_texts, device)
+    print(
+        f"base capture rows={x_base.shape[0]} neutral rows={x_neutral.shape[0]}",
+        flush=True,
+    )
     block = PortableMoEBlock(
         d_host=recipient.config.hidden_size,
         k_z=args.k_z,
@@ -267,7 +278,7 @@ def main() -> None:
         block.interface.from_z.bias.zero_()
     ffn = PortableFFN(block).to(device)
     layer.mlp = ffn
-    base_loss = distill_base(ffn, x_neutral, y_neutral, args.base_steps, args.base_lr)
+    base_loss = distill_base(ffn, x_base, y_base, args.base_steps, args.base_lr)
     base_full = evaluate(recipient, recipient_tok, eval_rows, device, letters_only=False)
     base_letters = evaluate(recipient, recipient_tok, eval_rows, device, letters_only=True)
     print(f"base distill loss={base_loss:.4f} full={base_full*100:.1f}% letters={base_letters*100:.1f}%", flush=True)
