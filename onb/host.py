@@ -125,6 +125,13 @@ class ONBRuntime:
         # cartridges consume it at/after ``cascade_slot`` via their ``reg_down`` port.
         self.register_writer_id = register_writer_id
         self.register: Optional[torch.Tensor] = None
+        # Multi-hop register chain (depth > 2): when ``register_writers`` is set, each
+        # ``(slot_idx, module_id)`` overwrites the bus register at that slot, handing a single
+        # register off hop-by-hop (write@s1 -> read@s2 -> write@s3 -> read@s4 ...). Reader ports
+        # may consume the register at/after ``register_read_from_slot`` (legacy 2-hop path
+        # defaults to ``cascade_slot``).
+        self.register_read_from_slot: Optional[int] = None
+        self.register_writers: Optional[List[Tuple[int, str]]] = None
         # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
         # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
         self.compose_intent_keys: Optional[torch.Tensor] = None
@@ -342,6 +349,43 @@ class ONBRuntime:
         delta_host = (((delta_bus.float() * self.gain) * sb.sigma) @ sb.R_align.T) @ sb.Q_bus.T
         return spherical_cap(delta_host, h.float(), sb.Q_kernel, eps=self.eps).to(h.dtype)
 
+    def _write_register_at(self, slot_idx: int, h_bus: torch.Tensor) -> None:
+        """Update the bus register if a scheduled writer fires at ``slot_idx`` (eval only)."""
+        if self.mode != "eval":
+            return
+        if self.register_writers is not None:
+            for ws, mid in self.register_writers:
+                if int(ws) != int(slot_idx):
+                    continue
+                cart = self.cartridges.get(mid)
+                gate = self._active_gates.get(mid)
+                if (cart is not None and cart.register_head is not None
+                        and gate is not None and float(gate.detach().max()) > 0):
+                    self.register = F.normalize(
+                        cart.register_head(h_bus[:, -1, :]).float(), dim=-1)
+                elif mid in self.cartridges:
+                    self.register = None
+            return
+        # Legacy single-writer path: write just before the cascade stage (slot 0 if no cascade).
+        write_slot = self.cascade_slot - 1 if self.cascade_slot is not None else 0
+        if slot_idx == write_slot and self.register_writer_id in self.cartridges:
+            writer = self.cartridges[self.register_writer_id]
+            gate = self._active_gates.get(self.register_writer_id)
+            if writer.register_head is not None and gate is not None and float(gate.detach().max()) > 0:
+                self.register = F.normalize(
+                    writer.register_head(h_bus[:, -1, :]).float(), dim=-1)
+            else:
+                self.register = None
+
+    def _register_for_slot(self, slot_idx: int) -> Optional[torch.Tensor]:
+        """Return the register visible to reader ports at ``slot_idx`` (or None)."""
+        read_from = self.register_read_from_slot
+        if read_from is None:
+            read_from = self.cascade_slot
+        if read_from is None or slot_idx < read_from:
+            return None
+        return self.register
+
     def _apply_slot(self, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         if self.mode == "off" or not self.cartridges:
             return h
@@ -436,25 +480,8 @@ class ONBRuntime:
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
                 self.last_sims = {mid: float(s[0, -1].item()) for mid, s in sims.items()}
 
-            if (
-                self.mode == "eval"
-                and slot_idx == (self.cascade_slot - 1 if self.cascade_slot is not None else 0)
-                and self.register_writer_id in self.cartridges
-            ):
-                writer = self.cartridges[self.register_writer_id]
-                writer_gate = self._active_gates.get(self.register_writer_id)
-                writer_open = writer_gate is not None and float(writer_gate.max()) > 0
-                if writer.register_head is not None and writer_open:
-                    reg = F.normalize(writer.register_head(h_bus[:, -1, :]).float(), dim=-1)
-                    self.register = reg
-                elif self.register_writer_id in self.cartridges:
-                    self.register = None
-
-            read_register = (
-                self.register
-                if (self.cascade_slot is not None and slot_idx >= self.cascade_slot)
-                else None
-            )
+            self._write_register_at(slot_idx, h_bus)
+            read_register = self._register_for_slot(slot_idx)
             deltas = []
             gates_list = []
             for mid, cart in self.cartridges.items():
