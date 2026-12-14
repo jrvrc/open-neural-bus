@@ -21,6 +21,7 @@ Env: ONB_N, ONB_SPLIT, ONB_STEPS_{A,B,C}, ONB_CE_STEPS, ONB_WRITER_STEPS, ONB_RE
 ONB_READER_LR, ONB_READER_MODE, ONB_CODEBOOK_SIZE, ONB_SECOND_HOST.
 """
 
+import faulthandler
 import importlib.util
 import os
 import random
@@ -244,6 +245,7 @@ def evaluate(rt, train, held, label):
 
 
 def main():
+    faulthandler.dump_traceback_later(600, repeat=True)
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     tok, model = pp.load_frozen(pp.find_qwen("0.5b", "Qwen/Qwen2.5-0.5B"), device)
 
@@ -297,14 +299,17 @@ def main():
     h3 = train_cartridge(rt, H3, facts3, rank=128, steps=steps_c, lr=3e-3, verbose=False)
     rt.unmount(H3)
 
+    print("[phase] solo CE fine-tune", flush=True)
     for cart, facts in ((h1, facts1), (h2, facts2), (h3, facts3)):
         rt.mount(cart)
         _ce_solo(rt, cart, facts, ce_steps, ce_lr, device)
         rt.unmount(cart.module_id)
 
+    print("[phase] registering keys", flush=True)
     for cart, facts in ((h1, facts1), (h2, facts2), (h3, facts3)):
         rt.mount(cart)
         register_cartridge_keys(rt, cart, facts)
+    print("[phase] calibrating thresholds", flush=True)
     auto_calibrate_threshold(rt)
     _reset_routing(rt)
     for cart, facts, name in ((h1, facts1, "A"), (h2, facts2, "B"), (h3, facts3, "C")):
@@ -317,6 +322,7 @@ def main():
     for cart in (h1, h2, h3):
         if cart.module_id not in rt.cartridges:
             rt.mount(cart)
+    print("[phase] solo eval done", flush=True)
 
     h1.enable_register_writer()
     h2.enable_register_writer()
@@ -324,13 +330,16 @@ def main():
     auto_calibrate_threshold(rt)
 
     def run_readers(rt, tag):
+        print(f"[phase] {tag}: fitting writer1/h2-reader/writer2", flush=True)
         _build_prefix(rt, train, steps_w, steps_r, reader_lr)
         out = {}
         if mode in ("linear", "both"):
+            print(f"[phase] {tag}: fitting linear h3 reader", flush=True)
             h3.enable_register_reader()
             _train_h3(rt, "linear", train, steps_r, reader_lr)
             out["linear"] = evaluate(rt, train, held, f"{tag} linear")
         if mode in ("codebook", "both"):
+            print(f"[phase] {tag}: fitting codebook h3 reader", flush=True)
             h3.enable_register_reader(codebook_size=cb_size)
             _train_h3(rt, "codebook", train, steps_r, reader_lr)
             out["codebook"] = evaluate(rt, train, held, f"{tag} codebook")
@@ -365,6 +374,7 @@ def main():
         for m, (tr, ho) in res.items():
             print(f"{tag} {m}: TRAIN={tr*100:.1f}% HELD-OUT={ho*100:.1f}%")
     print("HELD-OUT >> 0 => compositional generalization; HELD-OUT ~ 0 => lookup/memorization.")
+    faulthandler.cancel_dump_traceback_later()
 
 if __name__ == "__main__":
     main()
