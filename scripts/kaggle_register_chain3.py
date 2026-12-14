@@ -324,6 +324,28 @@ def knn_controls(rt, train, held, label):
     return acc_reg, acc_ent
 
 
+def _reg_cos(rt, split, slot, text_of):
+    _orchestrate(rt, two_hop=(slot == S1W))
+    enc = _batched(rt.tokenizer, [p for p, _ in split["composed3"]], rt.device)
+    with torch.no_grad():
+        rt.model(**enc)
+        reg = rt.register.float()
+    specs = torch.cat([abi.spec_register(rt, text_of(t), slot) for t in split["triples"]], 0).float()
+    cos = F.cosine_similarity(F.normalize(reg, dim=-1), F.normalize(specs, dim=-1), dim=-1)
+    return cos
+
+
+def stage_diagnostics(rt, split, label):
+    """Localize where held-out entity identity leaks: reg1, h2 read, reg2, h3 read."""
+    c1 = _reg_cos(rt, split, S1W, lambda t: f" {t[1]}")
+    code_acc = _acc(rt, split["composed2"])
+    c2 = _reg_cos(rt, split, S2W, lambda t: t[2])
+    key_acc = _acc(rt, split["composed3"])
+    print(f"[diag {label}] reg1_cos={c1.mean():.3f} (>0.9={100*(c1>0.9).float().mean():4.0f}%) | "
+          f"h2 code={code_acc*100:5.1f}% | reg2_cos={c2.mean():.3f} "
+          f"(>0.9={100*(c2>0.9).float().mean():4.0f}%) | h3 key={key_acc*100:5.1f}%")
+
+
 def main():
     faulthandler.dump_traceback_later(600, repeat=True)
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -463,6 +485,8 @@ def main():
         print(f"[phase] {tag}: fitting writer1/h2-reader/writer2", flush=True)
         _build_prefix(rt, train, steps_w, steps_r, reader_lr, consistency)
         knn_controls(rt, train, held, tag)
+        stage_diagnostics(rt, train, f"{tag} train")
+        stage_diagnostics(rt, held, f"{tag} held")
         out = {}
         if mode in ("linear", "both"):
             print(f"[phase] {tag}: fitting linear h3 reader", flush=True)
