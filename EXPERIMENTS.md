@@ -1,5 +1,27 @@
 # Experiments
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`5b2c94d`) — CLOSED-FORM TEACHER-FIT READER: FAST BUT INACCURATE (NEGATIVE)
+
+**Goal:** replace the slow CE-through-model reader loop with a closed-form fit. Capture, once, at each
+slot `s>=stage2`: the Solo-cart bus delta `d_solo` and the composed bus delta `d_comp`, then solve
+`reg_down_s(R) = d_solo - d_comp` by min-norm least squares (`pinv`), iterated 3× (`ONB_READER_TEACHER_FIT=1`).
+
+| Host B (1.5B), N=24 | bus residual | Solo A | Solo B | KV | composed 1-Pass |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| teacher-fit reader | `~3e-29` (exact) | `91.7–95.8%` | `100%` | `91.7–95.8%` | **`66.7–70.8%`** |
+| CE reader, 800 steps (prior) | — | `100%` | `100%` | `100%` | `87.5%` (rising) |
+
+**Result: negative.** The bus-space fit is exact yet composition is only ~70%, because the host-space
+delta is `decode_bus(·, h, s)` with `spherical_cap` depending on `h`: equal `delta_bus` under different
+`h` (solo vs composed) does not give equal host-space deltas. The min-norm `reg_down` also has large
+weights that leak into Solo routing (Solo A/KV drop to `91.7%`). Correct fast fitting would need to match
+in *host/logit* space (invert `decode_bus`/`silu`), not bus space.
+
+**Conclusion:** the CE reader is still the accurate path; cross-host N=24 is **compute-limited** (87.5% at
+800 steps, still decreasing loss). Exact 100% needs ~1500 CE steps (~35 min/run) or a host-space fit.
+
+**Cost:** one A10G run `~23.6 min` (`~$0.43`); budget after this line `$4.02 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`53872be`) — SUBSET HEAD RE-SEAT DOES NOT GENERALIZE (NEGATIVE)
 
 **Goal:** decouple head re-seat cost from N by training writer/reader on `S=8` of the N=24 pairs and
