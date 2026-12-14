@@ -43,6 +43,27 @@ throughput (bf16, fully-batched Host A) to afford the full-N reader (~1500 steps
 
 **Cost:** one A10G run `~22.6 min` (`~$0.41`); budget after this line `$3.59 / $30`.
 
+## 2026-12-14 — `exp/moe-expert-ablation` (`63a58e7`) — BATCHING + BUG FIX: CORRECT BUT READER IS COMPUTE-BOUND
+
+**Changes:** (1) per-forward register reset via a model pre-hook (`host.py`); (2) batch-safe register
+broadcast in `_apply_slot` for both full and partial (active-token) routing (`[B,k] -> [B,T,k]`, indexed by
+the same mask) — this fixed a real `[B,D]` vs `[B,T,D]` crash; (3) batched Host A reader (position_ids,
+left-pad). 168 tests pass.
+
+**Result:** batching did **not** cut wall-clock much: the 1.5B reader is **compute-bound** (a batch-24
+forward+backward is ~1.4 s/step), so Host B still dominates (~20 min). LR sweep at N=24:
+
+| reader LR (800 steps) | composed 1-Pass | note |
+| --- | ---: | --- |
+| `8e-3` (prior) | `87.5%` | still descending |
+| `2e-2` | `75.0%` | unstable (loss jumps) |
+
+So the N=24 cross-host ceiling remains `87.5%` and the cost is **FLOPs per step**, not launch overhead.
+Getting to ~100% needs ~1500 steps (~35 min) at `8e-3`, a better optimizer/schedule, or a hybrid
+teacher-fit warm start + short CE polish.
+
+**Cost:** one A10G run `~22.3 min` (`~$0.41`); budget after this line `$4.43 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`b04120c`) — SCALE CHECK N=24: HOST A 100%, HOST B 87.5% (READER-LIMITED; WALL-CLOCK WALL)
 
 **Goal:** does the N=8 cross-host result hold at N=24 (`0.5B → 1.5B`)? Lean config `k_kernel=64`,
