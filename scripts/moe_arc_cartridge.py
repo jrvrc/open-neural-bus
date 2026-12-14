@@ -52,6 +52,14 @@ def load_rows(dataset, config, split, limit, seed):
     return rows
 
 
+def shuffle_labels(rows, seed):
+    import random
+
+    answers = [row["answer"] for row in rows]
+    random.Random(seed).shuffle(answers)
+    return [{"prompt": row["prompt"], "answer": answer} for row, answer in zip(rows, answers)]
+
+
 def load_frozen(path, device, dtype):
     tok = AutoTokenizer.from_pretrained(path)
     if tok.pad_token is None:
@@ -109,6 +117,8 @@ def parse_args():
     parser.add_argument("--train-limit", type=int, default=512)
     parser.add_argument("--eval-limit", type=int, default=200)
     parser.add_argument("--module-id", default="org.onb.arc_easy")
+    parser.add_argument("--control-module-id", default="org.onb.arc_easy_control")
+    parser.add_argument("--skip-control", action="store_true")
     parser.add_argument("--canon-id", default="onb-arc-canon")
     parser.add_argument("--rank", type=int, default=64)
     parser.add_argument("--steps", type=int, default=400)
@@ -183,44 +193,91 @@ def main():
         "after_routed": routed,
         "after_forced": forced,
         "canon_id": args.canon_id,
+        "control": None,
         "second_host": None,
     }
 
-    if args.second_host:
-        del runtime, model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-        tok2, model2 = load_frozen(args.second_host, device, dtype)
-        prof2 = calibrate_host(
-            model2,
-            tok2,
-            device,
-            model_name=args.second_host,
-            k_kernel=args.k_kernel,
-            k_bus=args.k_bus,
-            n_slots=args.n_slots,
-            reference_anchors=ref_anchors,
-            canon_id=args.canon_id,
+    control_path = os.path.join(args.out_dir, "arc_easy_control.nmod")
+    if not args.skip_control:
+        control_rows = shuffle_labels(train_rows, args.seed + 1)
+        control_dataset = [(row["prompt"], f" {row['answer']}") for row in control_rows]
+        runtime.unmount(args.module_id)
+        control = train_cartridge(
+            runtime,
+            args.control_module_id,
+            control_dataset,
+            rank=args.rank,
+            steps=args.steps,
+            lr=args.lr,
+            batch_size=args.batch_size,
+            verbose=True,
         )
-        print(f"[{args.second_host}] alignment_cos={prof2.alignment_cos}", flush=True)
-        runtime2 = ONBRuntime(model2, tok2, prof2, device=device, eps=0.25)
-        before2 = evaluate(runtime2, eval_rows, device)
-        runtime2.mount(load_nmod(nmod_path, device=device))
-        auto_calibrate_threshold(runtime2)
-        routed2 = evaluate(runtime2, eval_rows, device, force=False)
-        forced2 = evaluate(runtime2, eval_rows, device, force=True)
+        auto_calibrate_threshold(runtime)
+        control_routed = evaluate(runtime, eval_rows, device, force=False)
+        control_forced = evaluate(runtime, eval_rows, device, force=True)
         print(
-            f"[{args.second_host}] ARC-Easy before={before2*100:.1f}% routed={routed2*100:.1f}% "
-            f"forced={forced2*100:.1f}% (delta forced={100*(forced2-before2):+.1f} pts)",
+            f"[{args.recipient}] SHUFFLED-CONTROL routed={control_routed*100:.1f}% "
+            f"forced={control_forced*100:.1f}% (delta forced={100*(control_forced-before):+.1f} pts)",
             flush=True,
         )
-        summary["second_host"] = {
-            "name": args.second_host,
-            "before": before2,
-            "after_routed": routed2,
-            "after_forced": forced2,
-            "alignment_cos": prof2.alignment_cos,
+        save_nmod(control, control_path)
+        runtime.unmount(args.control_module_id)
+        runtime.mount(cartridge)
+        summary["control"] = {
+            "after_routed": control_routed,
+            "after_forced": control_forced,
         }
+
+    if args.second_host:
+        try:
+            del runtime, model
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            tok2, model2 = load_frozen(args.second_host, device, dtype)
+            prof2 = calibrate_host(
+                model2,
+                tok2,
+                device,
+                model_name=args.second_host,
+                k_kernel=args.k_kernel,
+                k_bus=args.k_bus,
+                n_slots=args.n_slots,
+                reference_anchors=ref_anchors,
+                canon_id=args.canon_id,
+            )
+            print(f"[{args.second_host}] alignment_cos={prof2.alignment_cos}", flush=True)
+            runtime2 = ONBRuntime(model2, tok2, prof2, device=device, eps=0.25)
+            before2 = evaluate(runtime2, eval_rows, device)
+            runtime2.mount(load_nmod(nmod_path, device=device))
+            auto_calibrate_threshold(runtime2)
+            routed2 = evaluate(runtime2, eval_rows, device, force=False)
+            forced2 = evaluate(runtime2, eval_rows, device, force=True)
+            runtime2.unmount(args.module_id)
+            control2 = {}
+            if not args.skip_control:
+                runtime2.mount(load_nmod(control_path, device=device))
+                auto_calibrate_threshold(runtime2)
+                control2 = {
+                    "after_routed": evaluate(runtime2, eval_rows, device, force=False),
+                    "after_forced": evaluate(runtime2, eval_rows, device, force=True),
+                }
+            print(
+                f"[{args.second_host}] ARC-Easy before={before2*100:.1f}% routed={routed2*100:.1f}% "
+                f"forced={forced2*100:.1f}% (delta forced={100*(forced2-before2):+.1f} pts) "
+                f"control_forced={control2.get('after_forced', 0.0)*100:.1f}%",
+                flush=True,
+            )
+            summary["second_host"] = {
+                "name": args.second_host,
+                "before": before2,
+                "after_routed": routed2,
+                "after_forced": forced2,
+                "alignment_cos": prof2.alignment_cos,
+                "control": control2 or None,
+            }
+        except Exception as exc:
+            print(f"[{args.second_host}] FAILED: {exc}", flush=True)
+            summary["second_host"] = {"name": args.second_host, "error": str(exc)}
 
     summary_path = os.path.join(args.out_dir, "summary.json")
     with open(summary_path, "w") as f:
