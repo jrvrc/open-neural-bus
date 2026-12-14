@@ -218,6 +218,27 @@ def evaluate(model, tokenizer, rows: Sequence[Dict], device: torch.device) -> fl
     return correct / max(1, len(rows))
 
 
+def evaluate_letters(
+    model, tokenizer, rows: Sequence[Dict], device: torch.device
+) -> float:
+    """Accuracy of the argmax restricted to the four answer letters.
+
+    The soft-distillation objective only shapes the A/B/C/D logits, so the
+    full-vocabulary argmax checked by ``evaluate`` is the wrong yardstick for it.
+    """
+    model.eval()
+    letter_ids = [target_id(tokenizer, letter) for letter in "ABCD"]
+    correct = 0
+    with torch.no_grad():
+        for row in rows:
+            encoding = tokenizer(row["prompt"], return_tensors="pt").to(device)
+            logits = model(**encoding).logits[0, -1].float()
+            restricted = logits[letter_ids]
+            predicted = letter_ids[int(restricted.argmax().item())]
+            correct += int(predicted == target_id(tokenizer, row["answer"]))
+    return correct / max(1, len(rows))
+
+
 def train_sidecar(
     model,
     tokenizer,
@@ -528,8 +549,16 @@ def main() -> None:
 
     before = evaluate(recipient, recipient_tok, eval_rows, recipient_device)
     print(f"recipient before ARC-Easy={before*100:.1f}%", flush=True)
+    after_letters = None
+    before_letters = None
 
     if args.objective == "arc_soft":
+        before_letters = evaluate_letters(
+            recipient, recipient_tok, eval_rows, recipient_device
+        )
+        print(
+            f"recipient before ARC-Easy (letters)={before_letters*100:.1f}%", flush=True
+        )
         sidecar = CrossWidthExpertBank(
             donor_block,
             donor_hidden=donor_hidden,
@@ -553,6 +582,13 @@ def main() -> None:
                 args,
             )
         after = evaluate(recipient, recipient_tok, eval_rows, recipient_device)
+        after_letters = evaluate_letters(
+            recipient, recipient_tok, eval_rows, recipient_device
+        )
+        print(
+            f"recipient + trained sidecar ARC-Easy (letters)={after_letters*100:.1f}%",
+            flush=True,
+        )
         handle.remove()
     elif args.objective == "neutral_hidden":
         sidecar = CrossWidthExpertBank(
@@ -609,6 +645,13 @@ def main() -> None:
         "before": before,
         "zero_shot": zero_shot,
         "after": after,
+        "before_letters": before_letters,
+        "after_letters": after_letters,
+        "gain_letters_pct": (
+            (after_letters - before_letters) * 100.0
+            if after_letters is not None and before_letters is not None
+            else None
+        ),
         "gain_pct": (after - before) * 100.0,
         "history": history,
         "elapsed_s": time.time() - t0,
