@@ -50,18 +50,32 @@ class Cartridge:
             self.register_head = self.register_head.to(device)
         return self
 
-    def enable_register_reader(self, register_only: bool = False) -> "Cartridge":
-        """Create zero-init register read ports on every slot (B2 ABI reader side).
+    def enable_register_reader(
+        self,
+        register_only: bool = False,
+        codebook_size: int = 0,
+        codebook_temperature: float = 16.0,
+    ) -> "Cartridge":
+        """Create register read ports on every slot (B2 ABI reader side).
 
         ``register_only=True`` makes the port depend only on the register (partner-independent).
+        ``codebook_size > 0`` swaps the linear ``reg_down`` map for an indexed key/value table
+        (``onb/codebook.py``), decoupling address capacity from ``k_bus``.
         """
         for module in self.slot_mlps.values():
-            module.enable_register_port(register_only=register_only)
+            module.enable_register_port(
+                register_only=register_only,
+                codebook_size=codebook_size,
+                codebook_temperature=codebook_temperature,
+            )
         self.expects_register = True
         self.manifest["register_abi"] = REGISTER_ABI_VERSION
         self.manifest["register_reader"] = True
         self.manifest["register_only"] = bool(register_only)
         self.manifest["expects_register"] = True
+        if codebook_size and int(codebook_size) > 0:
+            self.manifest["register_codebook"] = int(codebook_size)
+            self.manifest["register_codebook_temperature"] = float(codebook_temperature)
         return self
 
     def enable_register_writer(self) -> "Cartridge":
@@ -117,7 +131,15 @@ def load_nmod(directory: str, device: str | torch.device = "cpu") -> Cartridge:
             f"{manifest['register_abi']!r}; register support will be ignored."
         )
     w_tensors = load_file(os.path.join(directory, "weights.safetensors"), device=str(device))
-    if any(k.endswith("reg_down.weight") for k in w_tensors):
+    codebook_keys = [k for k in w_tensors if k.endswith("codebook.keys")]
+    if codebook_keys:
+        size = int(manifest.get("register_codebook") or w_tensors[codebook_keys[0]].shape[0])
+        cart.enable_register_reader(
+            register_only=bool(manifest.get("register_only", False)),
+            codebook_size=size,
+            codebook_temperature=float(manifest.get("register_codebook_temperature", 16.0)),
+        )
+    elif any(k.endswith("reg_down.weight") for k in w_tensors):
         cart.enable_register_reader(register_only=bool(manifest.get("register_only", False)))
     mlp_keys = {k: v for k, v in w_tensors.items() if not k.startswith("register_head.")}
     cart.slot_mlps.load_state_dict(mlp_keys, strict=False)
