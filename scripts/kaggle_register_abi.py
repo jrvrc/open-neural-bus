@@ -392,6 +392,76 @@ def main():
         rt_b.register_writer_id = "org.onb.homeland"
         rt_b.mode = "eval"
 
+        # Re-seat the register heads on Host B: writer target is the *spec* re-encoded in B's canon,
+        # and the reader adapts with the frozen writer in the loop. Stage-2 keys come from B's own
+        # composed single-pass state. This separates "can the ABI be re-seated?" from "does it
+        # transfer zero-shot?".
+        writer_steps_b = int(os.environ.get("ONB_WRITER_STEPS_B", "200"))
+        reader_steps_b = int(os.environ.get("ONB_READER_STEPS_B", "200"))
+        rt_b.unmount("org.onb.vaultcode")
+        rt_b.mount(cart_a)
+        rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", None, None
+        rt_b.cascade_union = rt_b.cascade_require_entry = False
+        rt_b.register_writer_id = rt_b.compose_writer_id = None
+        X_b = capture_h(rt_b, [p for p, _ in composed], write_slot).to(rt_b.device)
+        specs_b = torch.cat(
+            [spec_register(rt_b, f" {countries[i]}", write_slot) for i in range(n)], dim=0
+        )
+        for _p in cart_a.slot_mlps.parameters():
+            _p.requires_grad_(False)
+        cart_a.register_head.weight.requires_grad_(True)
+        _opt = torch.optim.AdamW([cart_a.register_head.weight], lr=1e-2)
+        for step in range(1, writer_steps_b + 1):
+            reg = F.normalize(cart_a.register_head(X_b), dim=-1)
+            loss = 1.0 - (reg * specs_b).sum(dim=-1).mean()
+            _opt.zero_grad(); loss.backward(); _opt.step()
+            if step % 50 == 0 or step == writer_steps_b:
+                cos = (reg.detach() * specs_b).sum(dim=-1).mean().item()
+                print(f"  [writer-B] step {step:3d} loss={loss.item():.4f} cos={cos:.3f}")
+        cart_a.register_head.weight.requires_grad_(False)
+
+        rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", stage2, None
+        rt_b.cascade_union, rt_b.cascade_require_entry = True, False
+        rt_b.register_writer_id = "org.onb.homeland"
+        rt_b._capture_slots, rt_b.captured_slot_buses = {stage2}, {}
+        for _p, _ in composed:
+            _ids = rt_b.tokenizer(_p, return_tensors="pt").input_ids.to(rt_b.device)
+            rt_b.model(input_ids=_ids)
+        _cap = rt_b.captured_slot_buses.get(stage2)
+        _bank = torch.cat([t.reshape(-1, t.shape[-1]) for t in _cap], dim=0)
+        cart_b.keys[stage2] = F.normalize(_bank.float(), dim=-1).to(rt_b.device)
+        rt_b._capture_slots, rt_b.captured_slot_buses = None, {}
+        rt_b.mount(cart_b)
+
+        for _p in cart_b.slot_mlps.parameters():
+            _p.requires_grad_(False)
+        _reader_params_b = []
+        for _s in range(stage2, len(rt_b.profile.slots)):
+            _m = cart_b.slot_mlps[str(_s)]
+            _m.reg_down.weight.requires_grad_(True)
+            _reader_params_b.append(_m.reg_down.weight)
+        _opt = torch.optim.AdamW(_reader_params_b, lr=reader_lr)
+        _saved_b = (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold,
+                    rt_b.cascade_require_entry, rt_b.cascade_union,
+                    rt_b.register_writer_id, rt_b.sim_threshold)
+        rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold = "eval", stage2, None
+        rt_b.cascade_require_entry, rt_b.cascade_union = False, True
+        rt_b.register_writer_id = "org.onb.homeland"
+        for step in range(1, reader_steps_b + 1):
+            _opt.zero_grad(); _total = 0.0
+            for i in range(n):
+                _enc = rt_b.tokenizer(composed[i][0], return_tensors="pt").to(rt_b.device)
+                _logits = rt_b.model(**_enc).logits[0, -1, :]
+                _tid = rt_b.tokenizer.encode(codes[i], add_special_tokens=False)[0]
+                _total = _total + F.cross_entropy(_logits, torch.tensor(_tid, device=rt_b.device))
+            _loss = _total / n
+            _loss.backward(); torch.nn.utils.clip_grad_norm_(_reader_params_b, 1.0); _opt.step()
+            if step % 50 == 0 or step == reader_steps_b:
+                print(f"  [reader-B] step {step:3d} loss={_loss.item():.4f}")
+        (rt_b.mode, rt_b.cascade_slot, rt_b.cascade_threshold, rt_b.cascade_require_entry,
+         rt_b.cascade_union, rt_b.register_writer_id, rt_b.sim_threshold) = _saved_b
+        print("[hostB reseated heads] writer+reader re-seated on Host B")
+
         def _eval_host_b(label, thr, recalibrate_keys):
             if recalibrate_keys:
                 rt_b.cascade_slot, rt_b.cascade_threshold = stage2, None
