@@ -2816,3 +2816,32 @@ is forced only after the prefill gate fires (sticky trigger).
 
 Caveats: closed-set tenants; held-out is template hold-out (not unseen tenants); null set is 6
 dialogues; T_formal held values are single-token (format-only task). No GPU spent.
+
+## Phase 2 — concurrent stack + symbolic SQLite middleware ($0 CPU, 2026-12-16)
+
+**Stack.** Three prefill sensors (`org_resolver`, `ops_intent`, `compliance_pii`) read disjoint
+single-token atoms at their own turn-end positions; `strict_json` is mounted alongside. Atoms:
+NATO `Alpha..Xray` (tenants) / `Yankee,Sigma,Omega,Tau,Theta,Chi` (6 actions) /
+`Clean,Email,Phone,Secret` (4 policies) — all disjoint.
+
+| metric | org | ops | policy |
+|---|---|---|---|
+| solo held | 100% | 100% | 100% |
+| concurrent (24 mixed turns) | 100% | 100% | 100% |
+| gate fire / idle | 100% / 0% | 100% / 0% | 100% / 0% |
+| hard-null false fire | 0% | 58% | 67% |
+
+- Multi-hot: `24/24` all three sensors fire; all-4 composition `8/8` (3 sensors prefill +
+  `strict_json` reply). `strict_json`: canonical/content/fire `100%`, `MountedPPL drift = 0.0000%`,
+  false fire on combined turns `0%` after calibrating its threshold on non-format turns.
+- **End-to-end SQLite:** `24/24` exact, `0` hallucinated keys, `0` policy leaks; live key rotation
+  `K-ACME-00 -> K-MUT-77` is followed without retraining. Redaction triggers on email/phone/secret.
+- Host copy of the verified key: `8/12 = 66.7%` (0.5B); the runtime's structured answer is exact.
+
+**Design finding:** the concurrent heads must read their **own turn slice** (tenant turn / intent
+turn / policy turn), not the concatenated dialogue; full-context heads dropped to `83%/87%`, while
+slice heads reached `100%`. Feature caching (`/tmp/phase2_feat_delta3.pt`) makes CPU iteration
+~2 s after the first pass.
+
+Caveats: closed-set 24 tenants; hard-negative (tenant-only) prompts still false-fire the action/
+policy gates, though idle prompts are clean; host copying is limited by the 0.5B model. No GPU spent.
