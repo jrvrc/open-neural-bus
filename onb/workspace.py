@@ -209,3 +209,87 @@ def train_halt(rt, ids: torch.Tensor, program, steps: int = 200, lr: float = 3e-
     for p in params:
         p.requires_grad_(False)
     return rt.halt_head
+
+
+def _run_step(rt, ids, w, step):
+    rt.workspace = w
+    rt.workspace_writers = [(step["write_slot"], step["module"])]
+    rt.workspace_read_slots = step.get("read_slots")
+    rt.stage_schedule = step["schedule"]
+    rt.register_writers = None
+    out = rt.model(input_ids=ids)
+    return rt._workspace_out, out.logits
+
+
+def train_step_spec(rt, ids: torch.Tensor, program, i: int, spec: torch.Tensor,
+                    params, steps: int = 200, lr: float = 3e-3, verbose: bool = True,
+                    tag: str = ""):
+    """Train step ``i``'s reader/writer so the workspace ``w_i`` matches a canonical spec.
+
+    Earlier steps run under ``no_grad`` and their workspace is detached (rollout distribution,
+    no BPTT), so the only gradient path is the step-``i`` candidate.
+    """
+    if ids.dim() == 1:
+        ids = ids.unsqueeze(0)
+    rt.workspace_mode = True
+    rt.workspace_write_mode = "last"
+    spec_n = F.normalize(spec.float(), dim=-1)
+    with torch.no_grad():
+        w = init_workspace(rt, ids)
+        for j in range(i):
+            cand, _ = _run_step(rt, ids, w, program[j])
+            w = update_workspace(w, cand, "replace")
+    for p in params:
+        p.requires_grad_(True)
+    opt = torch.optim.AdamW(params, lr=lr)
+    for step in range(1, steps + 1):
+        opt.zero_grad()
+        cand, _ = _run_step(rt, ids, w, program[i])
+        assert cand is not None, f"step {i} writer did not fire"
+        w_i = F.normalize(cand.float(), dim=-1)
+        loss = 1.0 - F.cosine_similarity(w_i, spec_n, dim=-1).mean()
+        loss.backward()
+        opt.step()
+        if verbose and (step % 50 == 0 or step == steps):
+            cos = F.cosine_similarity(w_i.detach(), spec_n, dim=-1).mean().item()
+            print(f"    [spec {tag} step{i}] {step:3d} cos={cos:.3f}", flush=True)
+    for p in params:
+        p.requires_grad_(False)
+    return float(F.cosine_similarity(w_i.detach(), spec_n, dim=-1).mean().item())
+
+
+@torch.no_grad()
+def program_diagnostics(rt, ids: torch.Tensor, program, specs=None):
+    if ids.dim() == 1:
+        ids = ids.unsqueeze(0)
+    rt.workspace_mode = True
+    rt.workspace_write_mode = "last"
+    w = init_workspace(rt, ids)
+    rows = []
+    for i, step in enumerate(program):
+        cand, _ = _run_step(rt, ids, w, step)
+        gates = getattr(rt, "last_gates", None) or {}
+        gate = float(gates.get(step["module"], 0.0))
+        cos = float("nan")
+        if cand is not None and specs is not None and specs[i] is not None:
+            cos = float(F.cosine_similarity(
+                F.normalize(cand.float(), dim=-1), F.normalize(specs[i].float(), dim=-1), dim=-1).mean())
+        w = update_workspace(w, cand, "replace")
+        rows.append({"step": i, "gate": gate, "cos": cos})
+    return rows
+
+
+@torch.no_grad()
+def program_with_swap(rt, ids: torch.Tensor, program, swap_after: int = -1, alt_w=None):
+    """Run the program; after step ``swap_after`` replace the workspace with ``alt_w`` (or zeros)."""
+    if ids.dim() == 1:
+        ids = ids.unsqueeze(0)
+    rt.workspace_mode = True
+    rt.workspace_write_mode = "last"
+    w = init_workspace(rt, ids)
+    for i, step in enumerate(program):
+        cand, _ = _run_step(rt, ids, w, step)
+        w = update_workspace(w, cand, "replace")
+        if i == swap_after:
+            w = torch.zeros_like(w) if alt_w is None else F.normalize(alt_w.float(), dim=-1)
+    return rt.logit_port(w.float()).argmax(dim=-1)
