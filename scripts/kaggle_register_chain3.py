@@ -802,6 +802,31 @@ def main():
                   f"swap w2(spec): follows={fol(sw2, f2):.0f}% | "
                   f"swap w2(=w2[perm]): follows={fol(sw2p, tp):.0f}% | "
                   f"zero w2: acc={acc(z2):.1f}%", flush=True)
+        if os.environ.get("ONB_WS_HANDOFF", "0") not in ("0", "", "false", "False"):
+            prev = (rt.stage_schedule, rt.register_writers, rt.mode, rt.workspace_mode,
+                    rt.sim_threshold)
+            try:
+                rt.mode = "eval"; rt.workspace_mode = False; rt.register_writers = None
+                rt.stage_schedule = [(0, [H1]), (H2_START, [])]
+                rt.sim_threshold, rt.sim_thresholds = -1.0, {}
+                for name, ids, split, ibl in (("train", ids_tr, train, ids_tr_blind),
+                                              ("held", ids_ho, held, ids_ho_blind)):
+                    prompts = [f"The homeland of {e} is" for e, _, _, _ in split["triples"]]
+                    rt.workspace_mode, rt.workspace = False, None
+                    preds = [rt.predict_next_token(pp)[0].strip() or "it" for pp in prompts]
+                    truth = [c.strip() for _, c, _, _ in split["triples"]]
+                    cacc = sum(a == b for a, b in zip(preds, truth)) / max(1, len(truth))
+                    w0 = torch.cat([abi.spec_register(rt, f" {c}", S1W) for c in preds], 0)
+                    w0 = F.normalize(w0 - mus[0], dim=-1, eps=1e-6)
+                    _, w3, _ = reason_program(rt, ids, prog[1:], init=w0, ids_blind=ibl)
+                    pk = rt.logit_port(w3.float()).argmax(-1)
+                    tgt = torch.tensor(_tgt(split), device=rt.device)
+                    print(f"[handoff {name}] country={cacc*100:.0f}% | key="
+                          f"{(pk == tgt).float().mean().item()*100:.1f}%", flush=True)
+            finally:
+                (rt.stage_schedule, rt.register_writers, rt.mode, rt.workspace_mode,
+                 rt.sim_threshold) = prev
+
         rt.workspace_mode = False
 
     res_a = {} if skip_train else run_readers(rt, "hostA")

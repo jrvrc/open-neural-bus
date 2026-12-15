@@ -2765,3 +2765,13 @@ Correction to earlier entries: the "reg cos `1.000` on held-out" diagnostics wer
 against `spec_register` targets that had collapsed to a shared `mu_bus` direction (1e-4 margins).
 Those cos values were vacuous; the token-level held-out failures remain real, but the
 "representation is correct" claim was not established.
+
+**CHAPTER CLOSED (2026-12-15).** Positive causal proof: replacing `w2` with another chain's
+actual workspace makes the program follow that chain's key `100%` (train), and zeroing `w2`
+drops train to chance. Exact representation bound: the invariant intermediate exists in the
+`lm_head` logits (`100%` held atom prediction, centered cos `0.347`) but *not* in the hidden
+bus at any slot (`-0.033` Δ_h1, `-0.057` slot4, `-0.053` slot5, `-0.059` final hidden). Hidden-
+state register-bus composition is therefore closed as refuted (single-pass + workspace loop).
+The only open lever is a logit-space bottleneck with a variant-consistency loss. An in-harness
+`ONB_WS_HANDOFF` check was attempted but did not reproduce solo-100% (all cartridges mounted);
+it is open, not confirmed. Merged to `main`.
