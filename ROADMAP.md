@@ -393,7 +393,7 @@ unseen entities: `held_acc = 100%` in one prefill pass, `fire_rate = 100%` (marg
 ### Phase 2: Concurrent Stacking + Symbolic Middleware (~$2 training + $0 local CPU)
 
 - [x] Train orthogonal signal cartridges: `ops_intent` (actions) and `compliance_pii` (PII/policy
-  flags), each assigned disjoint `atom_token_ids` (NATO `Alpha..Xray` vs `Yankee/Sigma/Omeg a/Tau/
+  flags), each assigned disjoint `atom_token_ids` (NATO `Alpha..Xray` vs `Yankee/Sigma/Omega/Tau/
   Theta/Chi` vs `Clean/Email/Phone/Secret`). *(CPU sensors, `scripts/phase2_signal_data.py`.)*
 - [x] Mount all `4` modules simultaneously: `[org_resolver, ops_intent, compliance_pii, T_formal]`.
   Test `0` firing (idle), single firing, partial firing, and all `4` firing together (sensors extract
