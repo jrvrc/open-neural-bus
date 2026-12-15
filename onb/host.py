@@ -163,6 +163,8 @@ class ONBRuntime:
         self.workspace_writers: List[Tuple[int, str]] = []
         self.workspace_read_slots: Optional[set] = None
         self.workspace_query_only: bool = True
+        # "sum": combine all writers in a pass; "last": each writer overwrites (program steps).
+        self.workspace_write_mode: str = "sum"
         # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
         # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
         self.compose_intent_keys: Optional[torch.Tensor] = None
@@ -243,6 +245,8 @@ class ONBRuntime:
         self.workspace_writers: List[Tuple[int, str]] = []
         self.workspace_read_slots: Optional[set] = None
         self.workspace_query_only: bool = True
+        # "sum": combine all writers in a pass; "last": each writer overwrites (program steps).
+        self.workspace_write_mode: str = "sum"
         if self._pre_hook is not None:
             self._pre_hook.remove()
             self._pre_hook = None
@@ -487,8 +491,11 @@ class ONBRuntime:
             if (cart is not None and cart.register_head is not None and gate is not None
                     and float(gate.detach().max()) > 0):
                 cand = F.normalize(cart.register_head(h_bus[:, -1, :]).float(), dim=-1)
-                self._workspace_out = (cand if self._workspace_out is None
-                                       else F.normalize(self._workspace_out + cand, dim=-1))
+                if self.workspace_write_mode == "last":
+                    self._workspace_out = cand
+                else:
+                    self._workspace_out = (cand if self._workspace_out is None
+                                           else F.normalize(self._workspace_out + cand, dim=-1))
 
     def _apply_read_overwrite(self, delta: torch.Tensor, h: torch.Tensor,
                               cart_reg: Optional[torch.Tensor]) -> torch.Tensor:

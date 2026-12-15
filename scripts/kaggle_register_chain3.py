@@ -36,7 +36,9 @@ import torch
 import torch.nn.functional as F
 
 from onb import ONBRuntime, calibrate_host, train_cartridge
-from onb.workspace import train_workspace_port, workspace_predict
+from onb.workspace import (
+    train_program_port, program_predict, train_halt, reason_program,
+)
 from onb.eval import composed_two_hop_accuracy
 from onb.trainer import (
     adapt_cartridge,
@@ -539,32 +541,51 @@ def main():
         return [rt.tokenizer.encode(k, add_special_tokens=False)[0] for _, _, _, k in split["triples"]]
 
     def run_workspace(rt, tag):
-        # W0 = reg1 (country) from a two-hop pass, so h2 starts from the state it was trained on.
-        rt.workspace_mode = False
-        _orchestrate(rt, two_hop=True)
+        prompts3 = [p for p, _ in train["composed3"]]
         ids_tr, ids_ho = _ids(train), _ids(held)
-        with torch.no_grad():
-            rt.model(input_ids=ids_tr)
-            w0_tr = rt.register.clone()
-            rt.model(input_ids=ids_ho)
-            w0_ho = rt.register.clone()
-        rt.workspace_mode = True
-        rt.workspace_writers = [(S2W, H2)]
-        rt.workspace_read_slots = {H2_START, 4, H3_START}
+        tgt_tr, tgt_ho = _tgt(train), _tgt(held)
+        # 1) h3 reader (code -> key), teacher-forced on the register chain (reg2 available).
+        h3.enable_register_reader()
+        _orchestrate(rt, two_hop=False)
+        h3_reader = _reader_params(h3, "linear", reader_scope)
+        _train_reader(rt, h3, h3_reader, prompts3, tgt_tr, steps_r, reader_lr)
+        # 2) h3 key writer: publish spec(key) at slot 5 (teacher-forced chain).
+        h3.enable_register_writer()
+        key_specs = torch.cat([abi.spec_register(rt, k, H3_START)
+                               for _, _, _, k in train["triples"]], 0)
+        rt.stage_schedule = [(0, [H1]), (H2_START, [H2]), (H3_START, [H3])]
+        rt.register_writers = [(S1W, H1), (S2W, H2), (H3_START, H3)]
+        rt.register_write_after_delta = True
+        _train_writer(rt, h3.register_head, prompts3, key_specs, steps_w, 1e-2, tag="writer3")
+        # 3) program: one hop per step, workspace carried across steps.
+        prog = [
+            {"module": H1, "schedule": [(0, [H1]), (H2_START, [])],
+             "write_slot": S1W, "read_slots": None},
+            {"module": H2, "schedule": [(0, []), (H2_START, [H2]), (H3_START, [])],
+             "write_slot": S2W, "read_slots": {H2_START, 4}},
+            {"module": H3, "schedule": [(0, []), (H3_START, [H3])],
+             "write_slot": H3_START, "read_slots": {H3_START}},
+        ]
         rt.workspace_query_only = True
         rt.logit_port_replace = True
-        _orchestrate(rt, two_hop=False)
         rt.register_writers = None
-        tgt_tr, tgt_ho = _tgt(train), _tgt(held)
         for T in ws_T:
-            print(f"[phase] {tag}: workspace T={T} rule={ws_rule} alpha={ws_alpha}", flush=True)
-            train_workspace_port(rt, ids_tr, tgt_tr, T, steps=ws_steps, lr=3e-3,
-                                 rule=ws_rule, alpha=ws_alpha, init=w0_tr, rank=ws_rank)
-            ptr = workspace_predict(rt, ids_tr, T, ws_rule, ws_alpha, init=w0_tr)
-            pho = workspace_predict(rt, ids_ho, T, ws_rule, ws_alpha, init=w0_ho)
+            program = prog[:T] if T <= len(prog) else prog + [prog[-1]] * (T - len(prog))
+            print(f"[phase] {tag}: program T={T} (hops={len(program)})", flush=True)
+            train_program_port(rt, ids_tr, tgt_tr, program, steps=ws_steps, lr=3e-3,
+                               rule=ws_rule, alpha=ws_alpha, init=None, rank=ws_rank)
+            ptr = program_predict(rt, ids_tr, program, ws_rule, ws_alpha, init=None)
+            pho = program_predict(rt, ids_ho, program, ws_rule, ws_alpha, init=None)
             atr = (ptr == torch.tensor(tgt_tr, device=rt.device)).float().mean().item()
             aho = (pho == torch.tensor(tgt_ho, device=rt.device)).float().mean().item()
-            print(f"[{tag} workspace T={T}] TRAIN={atr*100:5.1f}% | HELD-OUT={aho*100:5.1f}%")
+            print(f"[{tag} program T={T}] TRAIN={atr*100:5.1f}% | HELD-OUT={aho*100:5.1f}%")
+        # 4) halt head over the full program.
+        rt.workspace_write_mode = "last"
+        halt = train_halt(rt, ids_tr, prog, steps=ws_steps)
+        _, _, path_tr = reason_program(rt, ids_tr, prog, halt_head=halt)
+        _, _, path_ho = reason_program(rt, ids_ho, prog, halt_head=halt)
+        print(f"[{tag} halt] steps train={len(path_tr)} held={len(path_ho)} "
+              f"(target {len(prog)})")
         rt.workspace_mode = False
 
     res_a = run_readers(rt, "hostA")
