@@ -145,6 +145,11 @@ class ONBRuntime:
         # register-decoded delta. Values in between interpolate. Readers should also be
         # ``register_only`` so the decoded delta does not itself depend on the base state.
         self.register_overwrite: float = 0.0
+        # Direct register -> vocabulary logit port: emit the answer at the final position from the
+        # canonical register alone, bypassing residual-stream contamination on unseen inputs.
+        self.logit_port: Optional[torch.nn.Module] = None
+        self.logit_port_enabled: bool = False
+        self._logit_hook = None
         # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
         # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
         self.compose_intent_keys: Optional[torch.Tensor] = None
@@ -209,6 +214,9 @@ class ONBRuntime:
             self._hooks.append(h)
 
     def detach(self) -> None:
+        if self._logit_hook is not None:
+            self._logit_hook.remove()
+            self._logit_hook = None
         if self._pre_hook is not None:
             self._pre_hook.remove()
             self._pre_hook = None
@@ -398,6 +406,34 @@ class ONBRuntime:
         if read_from is None or slot_idx < read_from:
             return None
         return self.register
+
+    def enable_logit_port(self, rank: int = 64) -> None:
+        """Attach a low-rank register->vocab bias on the LM head (final token only)."""
+        import torch.nn as nn
+        if self.logit_port is not None:
+            return
+        out_emb = self.model.get_output_embeddings()
+        vocab = int(getattr(out_emb.weight, "shape", (0, 0))[0])
+        k = int(self.profile.k_bus)
+        self.logit_port = nn.Sequential(
+            nn.Linear(k, rank, bias=False),
+            nn.Linear(rank, vocab, bias=False),
+        ).to(self.device)
+        nn.init.zeros_(self.logit_port[1].weight)
+
+        def _port_hook(mod, inp, out):
+            if (not self.logit_port_enabled or self.register is None
+                    or not torch.is_tensor(out) or out.dim() != 3):
+                return out
+            reg = self.register
+            if reg.dim() != 2:
+                return out
+            bias = self.logit_port(reg.float()).to(out.dtype)
+            out = out.clone()
+            out[:, -1, :] = out[:, -1, :] + bias
+            return out
+
+        self._logit_hook = out_emb.register_forward_hook(_port_hook)
 
     def _apply_read_overwrite(self, delta: torch.Tensor, h: torch.Tensor,
                               cart_reg: Optional[torch.Tensor]) -> torch.Tensor:
