@@ -36,6 +36,7 @@ import torch
 import torch.nn.functional as F
 
 from onb import ONBRuntime, calibrate_host, train_cartridge
+from onb.workspace import train_workspace_port, workspace_predict
 from onb.eval import composed_two_hop_accuracy
 from onb.trainer import (
     adapt_cartridge,
@@ -446,6 +447,12 @@ def main():
     reader_scope = _env("ONB_READER_SCOPE", "port")
     logit_rank = int(_env("ONB_LOGIT_RANK", 64))
     logit_replace = _env("ONB_LOGIT_REPLACE", "0") not in ("0", "", "false", "False")
+    ws_on = _env("ONB_WORKSPACE", "0") not in ("0", "", "false", "False")
+    ws_rule = _env("ONB_WS_RULE", "addnorm")
+    ws_alpha = float(_env("ONB_WS_ALPHA", 0.5))
+    ws_steps = int(_env("ONB_WS_STEPS", 200))
+    ws_rank = int(_env("ONB_WS_RANK", 64))
+    ws_T = [int(x) for x in _env("ONB_WS_T", "1,2,4,8").split(",") if x.strip()]
     consistency = float(_env("ONB_CONSISTENCY", 0.0))
     overwrite = float(_env("ONB_READ_OVERWRITE", 0.0))
     mask_entity = _env("ONB_MASK_ENTITY", "0") not in ("0", "", "false", "False")
@@ -525,7 +532,44 @@ def main():
             rt.logit_port_enabled = False
         return out
 
+    def _ids(split):
+        return _batched(rt.tokenizer, [p for p, _ in split["composed3"]], rt.device)["input_ids"]
+
+    def _tgt(split):
+        return [rt.tokenizer.encode(k, add_special_tokens=False)[0] for _, _, _, k in split["triples"]]
+
+    def run_workspace(rt, tag):
+        # W0 = reg1 (country) from a two-hop pass, so h2 starts from the state it was trained on.
+        rt.workspace_mode = False
+        _orchestrate(rt, two_hop=True)
+        ids_tr, ids_ho = _ids(train), _ids(held)
+        with torch.no_grad():
+            rt.model(input_ids=ids_tr)
+            w0_tr = rt.register.clone()
+            rt.model(input_ids=ids_ho)
+            w0_ho = rt.register.clone()
+        rt.workspace_mode = True
+        rt.workspace_writers = [(S2W, H2)]
+        rt.workspace_read_slots = {H2_START, 4, H3_START}
+        rt.workspace_query_only = True
+        rt.logit_port_replace = True
+        _orchestrate(rt, two_hop=False)
+        rt.register_writers = None
+        tgt_tr, tgt_ho = _tgt(train), _tgt(held)
+        for T in ws_T:
+            print(f"[phase] {tag}: workspace T={T} rule={ws_rule} alpha={ws_alpha}", flush=True)
+            train_workspace_port(rt, ids_tr, tgt_tr, T, steps=ws_steps, lr=3e-3,
+                                 rule=ws_rule, alpha=ws_alpha, init=w0_tr, rank=ws_rank)
+            ptr = workspace_predict(rt, ids_tr, T, ws_rule, ws_alpha, init=w0_tr)
+            pho = workspace_predict(rt, ids_ho, T, ws_rule, ws_alpha, init=w0_ho)
+            atr = (ptr == torch.tensor(tgt_tr, device=rt.device)).float().mean().item()
+            aho = (pho == torch.tensor(tgt_ho, device=rt.device)).float().mean().item()
+            print(f"[{tag} workspace T={T}] TRAIN={atr*100:5.1f}% | HELD-OUT={aho*100:5.1f}%")
+        rt.workspace_mode = False
+
     res_a = run_readers(rt, "hostA")
+    if ws_on:
+        run_workspace(rt, "hostA")
 
     res_b = {}
     second = os.environ.get("ONB_SECOND_HOST")

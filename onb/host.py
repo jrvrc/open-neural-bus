@@ -153,6 +153,16 @@ class ONBRuntime:
         # False: the port only adds a bias on top of the host logits.
         self.logit_port_replace: bool = False
         self._logit_hook = None
+        # Persistent workspace + outer loop (opt-in; distinct from the per-forward register).
+        # ``workspace`` survives the forward reset; writers stage candidates into
+        # ``_workspace_out`` and the outer loop applies the update rule.
+        self.workspace: Optional[torch.Tensor] = None
+        self.workspace_mode: bool = False
+        self._workspace_in: Optional[torch.Tensor] = None
+        self._workspace_out: Optional[torch.Tensor] = None
+        self.workspace_writers: List[Tuple[int, str]] = []
+        self.workspace_read_slots: Optional[set] = None
+        self.workspace_query_only: bool = True
         # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
         # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
         self.compose_intent_keys: Optional[torch.Tensor] = None
@@ -202,6 +212,9 @@ class ONBRuntime:
             self.compose_intent = False
             self._active_gates = {}
             self._active_modes = {}
+            # The register resets every forward; the workspace does not.
+            self._workspace_in = self.workspace
+            self._workspace_out = None
 
         self._pre_hook = self.model.register_forward_pre_hook(_reset_forward_state)
         layers = get_hidden_layers(self.model)
@@ -220,6 +233,16 @@ class ONBRuntime:
         if self._logit_hook is not None:
             self._logit_hook.remove()
             self._logit_hook = None
+        # Persistent workspace + outer loop (opt-in; distinct from the per-forward register).
+        # ``workspace`` survives the forward reset; writers stage candidates into
+        # ``_workspace_out`` and the outer loop applies the update rule.
+        self.workspace: Optional[torch.Tensor] = None
+        self.workspace_mode: bool = False
+        self._workspace_in: Optional[torch.Tensor] = None
+        self._workspace_out: Optional[torch.Tensor] = None
+        self.workspace_writers: List[Tuple[int, str]] = []
+        self.workspace_read_slots: Optional[set] = None
+        self.workspace_query_only: bool = True
         if self._pre_hook is not None:
             self._pre_hook.remove()
             self._pre_hook = None
@@ -441,6 +464,32 @@ class ONBRuntime:
 
         self._logit_hook = out_emb.register_forward_hook(_port_hook)
 
+    def _mlp_delta_ws(self, mlp, h_bus: torch.Tensor, reg: torch.Tensor) -> torch.Tensor:
+        """Slot-MLP delta with the workspace as the read signal.
+
+        Query-only (default) leaves the prefix unchanged (KV-cache safe) and injects the register
+        only at the final position; ``workspace_query_only=False`` broadcasts it to every token.
+        """
+        if not self.workspace_query_only:
+            r = reg.unsqueeze(1).expand(-1, h_bus.shape[1], -1) if reg.dim() == 2 else reg
+            return mlp(h_bus, register=r)
+        out = mlp(h_bus)
+        reg_last = reg[:, None, :] if reg.dim() == 2 else reg[:, -1:, :]
+        out_last = mlp(h_bus[:, -1:, :], register=reg_last)
+        return torch.cat([out[:, :-1, :], out_last], dim=1)
+
+    def _write_workspace_at(self, slot_idx: int, h_bus: torch.Tensor) -> None:
+        for ws_slot, mid in self.workspace_writers:
+            if int(ws_slot) != int(slot_idx):
+                continue
+            cart = self.cartridges.get(mid)
+            gate = self._active_gates.get(mid)
+            if (cart is not None and cart.register_head is not None and gate is not None
+                    and float(gate.detach().max()) > 0):
+                cand = F.normalize(cart.register_head(h_bus[:, -1, :]).float(), dim=-1)
+                self._workspace_out = (cand if self._workspace_out is None
+                                       else F.normalize(self._workspace_out + cand, dim=-1))
+
     def _apply_read_overwrite(self, delta: torch.Tensor, h: torch.Tensor,
                               cart_reg: Optional[torch.Tensor]) -> torch.Tensor:
         """Blend an additive register delta toward a norm-matched *replacement* of ``h``.
@@ -569,6 +618,10 @@ class ONBRuntime:
             if not self.register_write_after_delta:
                 self._write_register_at(slot_idx, h_bus)
             read_register = self._register_for_slot(slot_idx)
+            ws_read = None
+            if self.workspace_mode and self._workspace_in is not None:
+                if self.workspace_read_slots is None or slot_idx in self.workspace_read_slots:
+                    ws_read = self._workspace_in
             deltas = []
             gates_list = []
             for mid, cart in self.cartridges.items():
@@ -582,36 +635,54 @@ class ONBRuntime:
                     # Lazy execution: closed gates never touch slot MLP weights.
                     continue
                 self._activate(mid)
-                cart_reg = read_register if getattr(cart, "expects_register", False) else None
-                if cart_reg is not None and h_bus.dim() == 3 and cart_reg.dim() == 2:
+                expects = getattr(cart, "expects_register", False)
+                use_ws = ws_read is not None and expects
+                cart_reg = read_register if expects else None
+                if use_ws:
+                    cart_reg = ws_read
+                elif cart_reg is not None and h_bus.dim() == 3 and cart_reg.dim() == 2:
                     # Register is per-sample; broadcast over the token axis so both the full and
                     # partial (active-token) paths see matching leading dims.
                     cart_reg = cart_reg.unsqueeze(1).expand(-1, h_bus.shape[1], -1)
                 if mode == "full" or not self.lazy:
                     mlp = cart.slot_mlps[str(slot_idx)]
-                    delta_bus = mlp(h_bus, register=cart_reg) if cart_reg is not None else mlp(h_bus)
+                    if use_ws:
+                        delta_bus = self._mlp_delta_ws(mlp, h_bus, cart_reg)
+                    else:
+                        delta_bus = mlp(h_bus, register=cart_reg) if cart_reg is not None else mlp(h_bus)
                     delta = self.decode_bus(delta_bus, h, slot_idx).float()
                     deltas.append(self._apply_read_overwrite(delta, h, cart_reg))
                 else:
                     # Partial routing: run the MLP only on triggered query positions.
                     active = gate > 0
                     mlp = cart.slot_mlps[str(slot_idx)]
-                    reg_active = cart_reg
-                    if reg_active is not None and reg_active.dim() == 3:
-                        reg_active = reg_active[active]
-                    delta_bus = (mlp(h_bus[active], register=reg_active)
-                                 if reg_active is not None else mlp(h_bus[active]))
-                    delta = torch.zeros_like(h, dtype=torch.float32)
-                    d_active = self.decode_bus(delta_bus, h[active], slot_idx).float()
-                    delta[active] = self._apply_read_overwrite(d_active, h[active], reg_active).float()
-                    deltas.append(delta)
+                    if use_ws:
+                        delta_bus = self._mlp_delta_ws(mlp, h_bus, cart_reg)
+                        delta = torch.zeros_like(h, dtype=torch.float32)
+                        d_full = self.decode_bus(delta_bus, h, slot_idx).float()
+                        delta[active] = d_full[active]
+                        deltas.append(delta)
+                    else:
+                        reg_active = cart_reg
+                        if reg_active is not None and reg_active.dim() == 3:
+                            reg_active = reg_active[active]
+                        delta_bus = (mlp(h_bus[active], register=reg_active)
+                                     if reg_active is not None else mlp(h_bus[active]))
+                        delta = torch.zeros_like(h, dtype=torch.float32)
+                        d_active = self.decode_bus(delta_bus, h[active], slot_idx).float()
+                        delta[active] = self._apply_read_overwrite(d_active, h[active], reg_active).float()
+                        deltas.append(delta)
                 gates_list.append(gate.unsqueeze(-1))
 
             if not deltas:
+                if self.workspace_mode and self.workspace_writers:
+                    self._write_workspace_at(slot_idx, h_bus)
                 if self.register_write_after_delta:
                     self._write_register_at(slot_idx, h_bus)
                 return h
             h_out = (h.float() + decorrelate_deltas(deltas, gates_list, lam=self.lam)).to(h.dtype)
+            if self.workspace_mode and self.workspace_writers:
+                self._write_workspace_at(slot_idx, self.encode_bus(h_out, slot_idx))
             if self.register_write_after_delta:
                 self._write_register_at(slot_idx, self.encode_bus(h_out, slot_idx))
             return h_out
