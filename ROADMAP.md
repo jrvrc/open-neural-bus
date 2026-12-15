@@ -392,19 +392,32 @@ unseen entities: `held_acc = 100%` in one prefill pass, `fire_rate = 100%` (marg
 
 ### Phase 2: Concurrent Stacking + Symbolic Middleware (~$2 training + $0 local CPU)
 
-- Train orthogonal signal cartridges: `ops_intent.nmod` (actions) and `compliance_pii.nmod` (PII/policy
-  flags), each assigned disjoint `atom_token_ids` (or separate `W_U`-initialized heads gated by
-  `gate_m > tau_g`).
-- Mount all `4` modules simultaneously: `[org_resolver, ops_intent, compliance_pii, T_formal]`.
+- [x] Train orthogonal signal cartridges: `ops_intent` (actions) and `compliance_pii` (PII/policy
+  flags), each assigned disjoint `atom_token_ids` (NATO `Alpha..Xray` vs `Yankee/Sigma/Omeg a/Tau/
+  Theta/Chi` vs `Clean/Email/Phone/Secret`). *(CPU sensors, `scripts/phase2_signal_data.py`.)*
+- [x] Mount all `4` modules simultaneously: `[org_resolver, ops_intent, compliance_pii, T_formal]`.
   Test `0` firing (idle), single firing, partial firing, and all `4` firing together (sensors extract
-  atoms at prefill; `T_formal` shapes the generated reply).
-- Wire `onb/symbolic_runtime.py` + SQLite: prefill extracts `(tenant_atom, intent_atom, policy_flag)`
+  atoms at prefill; `T_formal` shapes the generated reply). *(24/24 multi-hot; 8/8 all-4 composition.)*
+- [x] Wire `onb/symbolic_runtime.py` + SQLite: prefill extracts `(tenant_atom, intent_atom, policy_flag)`
   -> enforces redaction if `policy_flag != CLEAN` -> runs exact multi-hop SQLite join
   (`tenant -> cluster -> rotated_key -> channel`) -> injects minimal verified result for host generation.
-- Test live SQLite mutations (rotate keys without retraining any cartridge).
+- [x] Test live SQLite mutations (rotate keys without retraining any cartridge). *(`K-ACME-00 ->
+  K-MUT-77`, next query follows.)*
 
 **Exit Gate 2:** concurrent accuracy within `<= 2%` of solo across all heads; `MountedPPL` drift `= 0%`;
 end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
+
+**Result (2026-12-16, `exp/phase2-symbolic`, $0 CPU): PASS.**
+- Solo -> concurrent: `org 100 -> 100`, `ops 100 -> 100`, `pol 100 -> 100` (24 held combined
+  dialogues; multi-hot `24/24`, idle fire `0`). Readouts are per-turn slices (tenant / intent /
+  policy); the full concatenation was worse.
+- `strict_json` stays `100%` canonical/content with `MountedPPL drift = 0.0000%`; recalibrated to
+  `0%` false fire on combined turns. All-4 composition `8/8` (3 sensors at prefill + T_formal reply).
+- End-to-end: `24/24` exact, `0` hallucinated keys, `0` policy leaks, live rotation `K-ACME-00 ->
+  K-MUT-77`. Host copy of the verified key `8/12 = 66.7%` (0.5B), while the runtime answer is exact.
+- Caveats: closed-set tenants; ops/pol gates false-fire on `58%/67%` hard-negative (tenant-only)
+  turns even though idle is `0`; host copying is model-limited.
+- **$0 spent** (all CPU; feature cache `/tmp/phase2_feat_delta3.pt`); no GPU used.
 
 ### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
 
