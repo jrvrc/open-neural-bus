@@ -12,6 +12,7 @@ Usage::
     logits, ws = reason(rt, ids, T=4, init=w0)
 """
 
+import os
 from typing import Callable, Optional
 
 import torch
@@ -75,8 +76,10 @@ def train_workspace_port(rt, ids: torch.Tensor, targets, T: int, steps: int = 20
     rt.enable_logit_port(rank=rank)
     with torch.no_grad():
         for p in rt.logit_port.parameters():
-            p.zero_()
-        rt.logit_port[0].weight.normal_(0.0, 0.02)
+            if p.dim() >= 2:
+                torch.nn.init.xavier_uniform_(p)
+            else:
+                p.zero_()
     params = list(rt.logit_port.parameters())
     for p in params:
         p.requires_grad_(True)
@@ -119,7 +122,7 @@ class HaltHead(torch.nn.Module):
 def reason_program(rt, ids: torch.Tensor, program, init: Optional[torch.Tensor] = None,
                    rule: str = "replace", alpha: float = 1.0,
                    halt: Optional[Callable[[torch.Tensor], bool]] = None,
-                   halt_head: Optional[HaltHead] = None):
+                   halt_head: Optional[HaltHead] = None, ids_blind=None):
     """Run a list of one-hop steps; each step reads the workspace, writes one candidate, replaces it.
 
     ``program`` entries: ``{"module": mid, "schedule": [(from_slot, [mids]), ...],
@@ -132,14 +135,8 @@ def reason_program(rt, ids: torch.Tensor, program, init: Optional[torch.Tensor] 
     w = init if init is not None else init_workspace(rt, ids)
     logits, wpath = None, []
     for step in program:
-        rt.workspace = w
-        rt.workspace_writers = [(step["write_slot"], step["module"])]
-        rt.workspace_read_slots = step.get("read_slots")
-        rt.stage_schedule = step["schedule"]
-        rt.register_writers = None
-        out = rt.model(input_ids=ids)
-        logits = out.logits
-        w = update_workspace(w, rt._workspace_out, rule, alpha)
+        cand, logits = _run_step(rt, ids, w, step, ids_blind=ids_blind)
+        w = update_workspace(w, cand, rule, alpha)
         wpath.append(w)
         stop = halt(w) if halt is not None else (bool(halt_head(w).mean() > 0.5) if halt_head is not None else False)
         if bool(stop):
@@ -149,12 +146,15 @@ def reason_program(rt, ids: torch.Tensor, program, init: Optional[torch.Tensor] 
 
 def train_program_port(rt, ids: torch.Tensor, targets, program, steps: int = 200,
                        lr: float = 3e-3, rule: str = "replace", alpha: float = 1.0,
-                       init: Optional[torch.Tensor] = None, rank: int = 64, verbose: bool = True):
+                       init: Optional[torch.Tensor] = None, rank: int = 64, verbose: bool = True,
+                       ids_blind=None):
     rt.enable_logit_port(rank=rank)
     with torch.no_grad():
         for p in rt.logit_port.parameters():
-            p.zero_()
-        rt.logit_port[0].weight.normal_(0.0, 0.02)
+            if p.dim() >= 2:
+                torch.nn.init.xavier_uniform_(p)
+            else:
+                p.zero_()
     params = list(rt.logit_port.parameters())
     for p in params:
         p.requires_grad_(True)
@@ -165,10 +165,17 @@ def train_program_port(rt, ids: torch.Tensor, targets, program, steps: int = 200
     for step in range(1, steps + 1):
         opt.zero_grad()
         with torch.no_grad():
-            _, w, _ = reason_program(rt, ids, program, init=init, rule=rule, alpha=alpha)
+            _, w, _ = reason_program(rt, ids, program, init=init, rule=rule, alpha=alpha,
+                                     ids_blind=ids_blind)
         loss = F.cross_entropy(rt.logit_port(w.float()), tgt)
         loss.backward()
         opt.step()
+        if os.environ.get("ONB_WS_DEBUG") and step in (1, 50, 150, 250, 300):
+            with torch.no_grad():
+                pr = rt.logit_port(w.float()).argmax(dim=-1)
+                print(f"    [dbg port] step={step} w_std={w.std(0).mean():.4f} "
+                      f"w_norm={w.norm(dim=-1).mean():.3f} "
+                      f"acc={(pr == tgt).float().mean().item()*100:.1f}%", flush=True)
         if verbose and (step % 50 == 0 or step == steps):
             print(f"    [prog-port T={len(program)}] step {step:3d} loss={loss.item():.4f}", flush=True)
     for p in params:
@@ -179,8 +186,9 @@ def train_program_port(rt, ids: torch.Tensor, targets, program, steps: int = 200
 
 @torch.no_grad()
 def program_predict(rt, ids: torch.Tensor, program, rule: str = "replace", alpha: float = 1.0,
-                    init: Optional[torch.Tensor] = None):
-    _, w, _ = reason_program(rt, ids, program, init=init, rule=rule, alpha=alpha)
+                    init: Optional[torch.Tensor] = None, ids_blind=None):
+    _, w, _ = reason_program(rt, ids, program, init=init, rule=rule, alpha=alpha,
+                             ids_blind=ids_blind)
     return rt.logit_port(w.float()).argmax(dim=-1)
 
 
@@ -212,7 +220,7 @@ def train_halt(rt, ids: torch.Tensor, program, steps: int = 200, lr: float = 3e-
     return rt.halt_head
 
 
-def _run_step(rt, ids, w, step):
+def _run_step(rt, ids, w, step, ids_blind=None):
     rt.mode = "eval"                      # ensure the eval/composition branch (not ce-train)
     rt.workspace_mode = True
     rt.workspace = w
@@ -220,13 +228,14 @@ def _run_step(rt, ids, w, step):
     rt.workspace_read_slots = step.get("read_slots")
     rt.stage_schedule = step["schedule"]
     rt.register_writers = None
-    out = rt.model(input_ids=ids)
+    step_ids = ids_blind if (ids_blind is not None and step.get("blind")) else ids
+    out = rt.model(input_ids=step_ids)
     return rt._workspace_out, out.logits
 
 
 def train_step_spec(rt, ids: torch.Tensor, program, i: int, spec: torch.Tensor,
                     params, steps: int = 200, lr: float = 3e-3, verbose: bool = True,
-                    tag: str = ""):
+                    tag: str = "", ids_blind=None):
     """Train step ``i``'s reader/writer so the workspace ``w_i`` matches a canonical spec.
 
     Earlier steps run under ``no_grad`` and their workspace is detached (rollout distribution,
@@ -236,22 +245,35 @@ def train_step_spec(rt, ids: torch.Tensor, program, i: int, spec: torch.Tensor,
         ids = ids.unsqueeze(0)
     rt.workspace_mode = True
     rt.workspace_write_mode = "last"
-    spec_n = F.normalize(spec.float(), dim=-1)
+    spec_n = F.normalize(spec.float(), dim=-1, eps=1e-6)
     with torch.no_grad():
         w = init_workspace(rt, ids)
         for j in range(i):
-            cand, _ = _run_step(rt, ids, w, program[j])
+            cand, _ = _run_step(rt, ids, w, program[j], ids_blind=ids_blind)
             w = update_workspace(w, cand, "replace")
+        _run_step(rt, ids, w, program[i], ids_blind=ids_blind)
+        if getattr(rt, "_workspace_write_in", None) is not None:
+            if getattr(rt, "workspace_in_mu", None) is None:
+                rt.workspace_in_mu = {}
+            rt.workspace_in_mu[int(program[i]["write_slot"])] = \
+                rt._workspace_write_in.mean(0, keepdim=True)
     for p in params:
         p.requires_grad_(True)
     opt = torch.optim.AdamW(params, lr=lr)
     for step in range(1, steps + 1):
         opt.zero_grad()
-        cand, _ = _run_step(rt, ids, w, program[i])
+        cand, _ = _run_step(rt, ids, w, program[i], ids_blind=ids_blind)
         assert cand is not None, f"step {i} writer did not fire"
-        w_i = F.normalize(cand.float(), dim=-1)
+        w_i = F.normalize(cand.float(), dim=-1, eps=1e-6)
         loss = 1.0 - F.cosine_similarity(w_i, spec_n, dim=-1).mean()
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(params, 1.0)
+        if os.environ.get("ONB_WS_DEBUG") and step in (1, 2, 20, 50):
+            g = params[0].grad
+            gn = g.norm().item() if g is not None else -1.0
+            print(f"    [dbg spec] i={i} step={step} cand_rg={cand.requires_grad} "
+                  f"loss_rg={loss.requires_grad} grad_norm={gn:.2e} "
+                  f"cos={F.cosine_similarity(w_i.detach(), spec_n, dim=-1).mean():.4f}", flush=True)
         opt.step()
         if verbose and (step % 50 == 0 or step == steps):
             cos = F.cosine_similarity(w_i.detach(), spec_n, dim=-1).mean().item()
@@ -262,7 +284,7 @@ def train_step_spec(rt, ids: torch.Tensor, program, i: int, spec: torch.Tensor,
 
 
 @torch.no_grad()
-def program_diagnostics(rt, ids: torch.Tensor, program, specs=None):
+def program_diagnostics(rt, ids: torch.Tensor, program, specs=None, ids_blind=None):
     if ids.dim() == 1:
         ids = ids.unsqueeze(0)
     rt.workspace_mode = True
@@ -270,7 +292,7 @@ def program_diagnostics(rt, ids: torch.Tensor, program, specs=None):
     w = init_workspace(rt, ids)
     rows = []
     for i, step in enumerate(program):
-        cand, _ = _run_step(rt, ids, w, step)
+        cand, _ = _run_step(rt, ids, w, step, ids_blind=ids_blind)
         gates = getattr(rt, "last_gates", None) or {}
         gate = float(gates.get(step["module"], 0.0))
         cos = float("nan")
@@ -283,7 +305,8 @@ def program_diagnostics(rt, ids: torch.Tensor, program, specs=None):
 
 
 @torch.no_grad()
-def program_with_swap(rt, ids: torch.Tensor, program, swap_after: int = -1, alt_w=None):
+def program_with_swap(rt, ids: torch.Tensor, program, swap_after: int = -1, alt_w=None,
+                      ids_blind=None):
     """Run the program; after step ``swap_after`` replace the workspace with ``alt_w`` (or zeros)."""
     if ids.dim() == 1:
         ids = ids.unsqueeze(0)
@@ -291,8 +314,30 @@ def program_with_swap(rt, ids: torch.Tensor, program, swap_after: int = -1, alt_
     rt.workspace_write_mode = "last"
     w = init_workspace(rt, ids)
     for i, step in enumerate(program):
-        cand, _ = _run_step(rt, ids, w, step)
+        cand, _ = _run_step(rt, ids, w, step, ids_blind=ids_blind)
         w = update_workspace(w, cand, "replace")
         if i == swap_after:
             w = torch.zeros_like(w) if alt_w is None else F.normalize(alt_w.float(), dim=-1)
     return rt.logit_port(w.float()).argmax(dim=-1)
+
+
+@torch.no_grad()
+def calibrate_workspace_in_mu(rt, ids: torch.Tensor, program) -> dict:
+    """Fixed per-write-slot mean of the pre-head h_bus, so register_head sees centred input.
+
+    h_bus carries the same huge mu anisotropy as the specs; centring turns the ~1e-4 class
+    variation into O(1) input directions and avoids F.normalize blow-ups.
+    """
+    if ids.dim() == 1:
+        ids = ids.unsqueeze(0)
+    rt.workspace_mode = True
+    rt.workspace_write_mode = "last"
+    rt.workspace_in_mu = {}
+    w = init_workspace(rt, ids)
+    for step in program:
+        _run_step(rt, ids, w, step)
+        mu = rt._workspace_write_in.mean(0, keepdim=True)
+        rt.workspace_in_mu[int(step["write_slot"])] = mu
+        if rt._workspace_out is not None:
+            w = F.normalize(rt._workspace_out, dim=-1, eps=1e-6)
+    return rt.workspace_in_mu
