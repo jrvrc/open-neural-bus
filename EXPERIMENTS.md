@@ -43,6 +43,31 @@ throughput (bf16, fully-batched Host A) to afford the full-N reader (~1500 steps
 
 **Cost:** one A10G run `~22.6 min` (`~$0.41`); budget after this line `$3.59 / $30`.
 
+## 2026-12-15 — `exp/moe-expert-ablation` (`1382361`) — LOGIT PORT: REGISTER CANNOT EMIT UNSEEN COMBINATIONS
+
+Final emission test: a low-rank register->vocab logit port at the answer position, in *replace* mode
+(the answer logits are produced from `reg2` alone, bypassing the residual stream).
+
+| readout | TRAIN | HELD-OUT |
+| --- | ---: | ---: |
+| learned logit port (add) | `16.7%` | `0.0%` |
+| learned logit port (**replace**) | `100.0%` | `7.1%` (chance) |
+
+`reg2` held cos(spec code)`=0.999` (100% >0.9); `kNN(register)=0%`, `kNN(entity)=0%`.
+
+**Finding:** even a pure classifier reading the invariant register fits train perfectly and still
+emits the wrong key for an unseen entity. The registers hit cos ~`1.0` to the atom spec, but a
+readout trained on 3 variants does not transfer to a 4th — the decision margin between atoms is
+smaller than the within-atom variant spread. Decoupling emission from the residual stream does not
+rescue it; the bottleneck is the separability/margin of the bus geometry itself.
+
+This completes the arc: representation is correct (`reg1`/`reg2` invariant), emission fails, and a
+direct logit port does not fix it. The bus is a transport/portability layer, not a compositional
+reasoner at this scale. (One run segfaulted transiently in `register_cartridge_keys`; a retry
+completed.)
+
+**Cost:** ~`$1.33` (3 A10G runs incl. the retry); budget after this line `$9.70 / $30`.
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`fe6f5c3`) — READ-SIDE FIXES FAIL: OVERWRITE BREAKS DECODING, MASKING IS NEUTRAL
 
 Follow-up to `dd3da5a` (whose baseline was the best held-out at `21.4%`). Two read-side attempts with
