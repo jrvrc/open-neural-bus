@@ -2735,3 +2735,33 @@ python scripts/kaggle_lazy_bench.py
 - Run 1 (conformance): `8.53 min`
 - Run 2 (conformance + benchmark): `9.50 min`
 - Weekly used after this milestone: `18.03 / 1800 min`
+## 2026-12-15 — `exp/workspace-loop` — CAUSAL COMPOSITION ON TRAIN, NO HELD-OUT GENERALIZATION (N=14)
+
+Fixes on top of `d6cf09f`/`ab7b63a`: `mu`-centering of specs and `h_bus`; **identity-blind**
+steps 1/2 (`ids_blind`); `host_profile.pt` save/load; `mode="eval"` in the `SKIP_TRAIN` path;
+swap with the **actual** other-chain workspace (`w2[perm]`, not a canonical spec). Replayed the
+fully-trained N=14 GPU carts on CPU after the version pin (`torch 2.4.1`, `transformers 4.46.3`).
+
+| Metric | Value |
+| --- | ---: |
+| h1 solo held-out (replay) | `100%` |
+| Program T=3 TRAIN / **HELD** | `100.0% / 14.3%` (chance 7.1%) |
+| Zero `w2`, train | `7.1%` |
+| Swap `w2 = w2[perm]` (other chain), train | **`follows 100%`** |
+| Swap `w2 = canonical spec`, train | `7%` |
+| diag held cos (steps 0/1/2) | `-0.027 / -0.031 / 0.028` |
+| inv: Δ_h1 (slot 2) / slot4 / slot5 / final hidden | `-0.033 / -0.057 / -0.053 / -0.059` |
+| inv: h1 solo **logits** | `0.347` |
+
+**Conclusion:** the workspace loop is a **genuine causal composition on train** — h3's output
+follows another chain's actual `w2` 100% of the time and collapses to chance when `w2` is zeroed.
+It does **not** generalize because the hidden/bus intermediate is not invariant across entity
+variants at *any* tested slot (Δ_h1 `-0.033`, slot4/5/final `~-0.05`); only the vocab **logits**
+retain partial invariance (`0.347`). Moving `S1W` later is therefore not supported. This is a
+watertight refutation of hidden-state register-bus composition (single-pass **and** workspace
+loop); the remaining lever is a **logit-space bottleneck + variant-consistency loss**.
+
+Correction to earlier entries: the "reg cos `1.000` on held-out" diagnostics were measured
+against `spec_register` targets that had collapsed to a shared `mu_bus` direction (1e-4 margins).
+Those cos values were vacuous; the token-level held-out failures remain real, but the
+"representation is correct" claim was not established.

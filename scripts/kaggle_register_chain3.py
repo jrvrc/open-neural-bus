@@ -198,6 +198,7 @@ def _acc(rt, cases):
 
 
 def _reset_routing(rt):
+    rt.mode = "eval"
     rt.stage_schedule = None
     rt.register_writers = None
     rt.register_write_after_delta = False
@@ -440,7 +441,7 @@ def main():
     _skip0 = _env("ONB_SKIP_TRAIN", "0") not in ("0", "", "false", "False")
     _prof_path = os.path.join(_cart_dir0, "host_profile.pt")
     if _skip0 and os.path.exists(_prof_path):
-        prof = torch.load(_prof_path, map_location=device)
+        prof = torch.load(_prof_path, map_location=device, weights_only=False)
         print(f"[phase] loaded host profile <- {_prof_path}", flush=True)
     else:
         prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel,
@@ -530,6 +531,11 @@ def main():
             rt.mount(cart)
         rt.sim_threshold, rt.sim_thresholds = -1.0, {}
         print(f"[solo {name}] {_acc(rt, facts)*100:5.1f}%")
+        if os.environ.get("ONB_SOLO_DEBUG") and name == "A":
+            for _p, _t in facts[:3]:
+                _pred, _ = rt.predict_next_token(_p)
+                print(f"  [dbg solo] {_p!r} -> {_pred!r} tgt={_t!r} "
+                      f"gates={rt.last_gates} mode={rt.mode}", flush=True)
     # the held-out entity fact IS stored; only the composition heads never saw it
     for mid in (H2, H3):
         rt.unmount(mid)
@@ -682,6 +688,36 @@ def main():
                     ss.append((aho[i] @ atr[idx].T).mean())
             return torch.stack(ss).mean().item()
 
+        def _capture_late(ids):
+            prev = (rt.stage_schedule, rt.register_writers, rt.mode, rt.workspace_mode,
+                    rt._capture_slots, rt.captured_slot_buses)
+            try:
+                rt.mode = "eval"; rt.workspace_mode = False; rt.register_writers = None
+                rt.stage_schedule = [(0, [H1]), (H2_START, [])]
+                rt._capture_slots = {S1W, 4, 5}; rt.captured_slot_buses = {}
+                with torch.no_grad():
+                    out = rt.model(input_ids=ids, output_hidden_states=True)
+                buses = {s: rt.captured_slot_buses[s][-1].float()
+                         for s in (S1W, 4, 5) if s in rt.captured_slot_buses}
+                return buses, out.hidden_states[-1][:, -1, :].float()
+            finally:
+                (rt.stage_schedule, rt.register_writers, rt.mode, rt.workspace_mode,
+                 rt._capture_slots, rt.captured_slot_buses) = prev
+
+        late_tr, fin_tr = _capture_late(ids_tr)
+        late_ho, fin_ho = _capture_late(ids_ho)
+        for _s in (4, 5):
+            if _s in late_tr and _s in late_ho:
+                print(f"[inv] slot{_s} held-vs-train cos={_inv(late_tr[_s], late_ho[_s]):.3f}",
+                      flush=True)
+        print(f"[inv] final_hidden cos={_inv(fin_tr, fin_ho):.3f}", flush=True)
+        _sol_tr = [f"The homeland of {e} is" for e, _, _, _ in train["triples"]]
+        _sol_ho = [f"The homeland of {e} is" for e, _, _, _ in held["triples"]]
+        with torch.no_grad():
+            lg_tr = rt.model(input_ids=_batched(rt.tokenizer, _sol_tr, rt.device)["input_ids"]).logits[:, -1, :].float()
+            lg_ho = rt.model(input_ids=_batched(rt.tokenizer, _sol_ho, rt.device)["input_ids"]).logits[:, -1, :].float()
+        print(f"[inv] h1 solo logits cos={_inv(lg_tr, lg_ho):.3f}", flush=True)
+
         full_tr, full_ho = _post(ids_tr, True), _post(ids_ho, True)
         off_tr, off_ho = _post(ids_tr, False), _post(ids_ho, False)
         print(f"[delta] full_h1 held-vs-train cos={_inv(full_tr, full_ho):.3f} | "
@@ -734,22 +770,37 @@ def main():
             print(f"[{tag} diag {name}] " + " | ".join(
                 f"step{r['step']}: gate={r['gate']:.2f} cos={r['cos']:.3f}" for r in rows), flush=True)
 
-        for name, ids, split, ibl in (("train", ids_tr, train, ids_tr_blind),
-                                      ("held", ids_ho, held, ids_ho_blind)):
+        def _perm(chains):
+            B = len(chains); nvar = B // len(set(chains))
+            p = [(i + nvar) % B for i in range(B)]
+            assert all(chains[i] != chains[p[i]] for i in range(B))
+            return torch.tensor(p, device=rt.device)
+
+        perm_tr = _perm([t[1] for t in train["triples"]])
+        perm_ho = _perm([t[1] for t in held["triples"]])
+        _, _, wpath_tr = reason_program(rt, ids_tr, prog, ids_blind=ids_tr_blind)
+        _, _, wpath_ho = reason_program(rt, ids_ho, prog, ids_blind=ids_ho_blind)
+
+        for name, ids, split, ibl, wpath, perm in (
+                ("train", ids_tr, train, ids_tr_blind, wpath_tr, perm_tr),
+                ("held", ids_ho, held, ids_ho_blind, wpath_ho, perm_ho)):
             tgt = torch.tensor(_tgt(split), device=rt.device)
             base = program_with_swap(rt, ids, prog, -1, ids_blind=ibl)
             a1, f1 = _alt(split, 0, mus[0])
             a2, f2 = _alt(split, 1, mus[1])
             sw1 = program_with_swap(rt, ids, prog, 0, a1, ids_blind=ibl)
             sw2 = program_with_swap(rt, ids, prog, 1, a2, ids_blind=ibl)
+            sw2p = program_with_swap(rt, ids, prog, 1, wpath[1][perm], ids_blind=ibl)
             z2 = program_with_swap(rt, ids, prog, 1, None, ids_blind=ibl)
+            tp = tgt[perm]
             f1 = torch.tensor(f1, device=rt.device)
             f2 = torch.tensor(f2, device=rt.device)
             acc = lambda p, t=tgt: (p == t).float().mean().item() * 100
             fol = lambda p, f: (p == f).float().mean().item() * 100
             print(f"[{tag} swap {name}] base={acc(base):.1f}% | "
                   f"swap w1: follows={fol(sw1, f1):.0f}% | "
-                  f"swap w2: follows={fol(sw2, f2):.0f}% | "
+                  f"swap w2(spec): follows={fol(sw2, f2):.0f}% | "
+                  f"swap w2(=w2[perm]): follows={fol(sw2p, tp):.0f}% | "
                   f"zero w2: acc={acc(z2):.1f}%", flush=True)
         rt.workspace_mode = False
 
