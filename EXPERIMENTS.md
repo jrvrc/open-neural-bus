@@ -1,5 +1,73 @@
 # Experiments
 
+## NEGATIVE RESULT — SINGLE-PASS SEMANTIC COMPOSITION VIA THE REGISTER BUS (2026-12-15)
+
+**Thesis tested:** mounting independently-trained cartridges on the canonical register bus lets a host
+compose them over *depth > 2* and **generalize to unseen combinations** in one forward pass — i.e. that
+the bus is a mechanism for semantic composition, not just a lookup.
+
+**Status: refuted at this scale** for every readout we tried (additive adapter, register-only overwrite,
+entity masking, direct register->vocab logit port). The bus reliably *represents* the composed answer;
+it does not *emit* it for an unseen surface form.
+
+### Design (controls that make the result sharp)
+- Three hop cartridges: `h1` entity->country, `h2` country->code, `h3` code->key; orchestrated single-pass
+  chain (n_slots=6; write reg1@2, read@3-4 + write reg2@4, read@5).
+- **Shared-atom split:** held-out = a surface entity never used by the composition heads, over the
+  **same** country/code/key atoms. Training on `k` surface variants per atom, testing on the `(k+1)`th.
+  The solo cartridge stores *all* entities, so `Solo A held-out = 100%` — the fact is present; only
+  composition is unseen.
+- Controls: `kNN(entity)` (surface shortcut) and `kNN(register)` (content addressing); stage diagnostics
+  (`reg1` cos to country spec, `h2` code token acc, `reg2` cos to code spec, `h3` key token acc).
+
+### Results (host A, Qwen2.5-0.5B, A10G)
+
+| run | composition trained on | readout | TRAIN | HELD-OUT |
+| --- | --- | --- | ---: | ---: |
+| 2 variants | 1 per atom | additive linear / codebook | 100% | 12.5% / 0.0% |
+| 3 variants | 2 per atom | additive linear / codebook | 100% | 0.0% / 0.0% |
+| 4 variants | 3 per atom | additive linear / codebook | 100% | **21.4% / 21.4%** |
+| 4 variants | 3 per atom | register-only overwrite (`b=1`) | 83.3% / 26.2% | 0.0% / 14.3% |
+| 4 variants | 3 per atom | entity-masked reader | 100% / 100% | 0.0% / 7.1% |
+| 4 variants | 3 per atom | logit port (add) | 16.7% | 0.0% |
+| 4 variants | 3 per atom | **logit port (replace)** | **100.0%** | **7.1% (chance)** |
+
+`kNN(entity) = 0%` throughout (no surface shortcut). Best held-out = `21.4%` (below the `60%` gate).
+
+### Diagnosis
+1. **Representation is correct.** With >=2 training variants per atom the writers become fully
+   entity-invariant: at 4 variants/3 train, `reg1` and `reg2` both sit at **cos `1.000`** on unseen
+   entities (`100% > 0.9`), and `h2`'s hidden state carries the right code (`reg2` cos `0.999`).
+2. **Emission is the wall.** Every readout fails to turn that correct register into the right token.
+   Overwriting the base hidden state breaks decoding (train `100 -> 83%/26%`) because the residual stream
+   carries the syntax needed to emit. Entity masking is neutral.
+3. **A pure port still fails.** A low-rank `register -> vocab` logit port in *replace* mode (answer logits
+   produced from `reg2` alone) fits train to `100%` yet scores **chance on held-out**. `kNN(register)=0%`.
+   So decoupling from the residual stream does not help.
+4. **Likely cause: bus geometry/margin.** Registers land at cos ~`1.0` to the atom spec, but the margin
+   between different atoms is not larger than the within-atom spread across surface variants, so a
+   readout trained on `k` variants fits variant-specific directions and does not transfer to the `(k+1)`th.
+
+### What this rules out vs. leaves open
+- **Ruled out:** single-pass semantic composition / held-out combinatorial generalization via the
+  register bus with additive or register-only readouts, at `N=14` chains on a `0.5B` host.
+- **Not ruled out (different theses):** making atom registers geometrically separated (contrastive
+  push-apart / collapse variants) before reading; a prototype/margin readout; host co-adaptation;
+  iterative/workspace use of the bus rather than a fixed single-pass pipeline.
+- **Unaffected:** the bus as a **transport/portability/memory** layer — cross-host 2-hop composition
+  (100% at `N=8`, `87.5%` at `N=24` after re-seat), 100% solo recall, ~0 PPL drift.
+
+### Reproduction & artifacts
+- Script: `scripts/kaggle_register_chain3.py` (env: `ONB_SPLIT_MODE=shared`, `ONB_CHAINS`, `ONB_VARIANTS`,
+  `ONB_TRAIN_VARIANTS`, `ONB_READER_MODE={linear,codebook,logit,all}`, `ONB_READ_OVERWRITE`,
+  `ONB_MASK_ENTITY`, `ONB_LOGIT_REPLACE`, `ONB_LOGIT_RANK`). Modal A10G, `transformers==4.46.3`.
+- Code: `onb/host.py` (`register_writers`, `stage_schedule`, `register_overwrite`, `enable_logit_port`),
+  `onb/codebook.py`, `onb/portable_skill.py`; tests `tests/test_register_chain.py`,
+  `tests/test_read_overwrite.py`, `tests/test_logit_port.py` (`191 passed`).
+- Commits: `debe21d`, `8aae3b0`, `dd3da5a` (diag), `fe6f5c3` (overwrite/mask), `1382361` (logit port),
+  docs `74ffdc4`, `799540d`, `df3af45`.
+- Cost: ~`$9.70 / $30` Modal budget across the investigation; one transient A10G segfault (retried).
+
 ## 2026-12-14 — `exp/moe-expert-ablation` (`5b2c94d`) — CLOSED-FORM TEACHER-FIT READER: FAST BUT INACCURATE (NEGATIVE)
 
 **Goal:** replace the slow CE-through-model reader loop with a closed-form fit. Capture, once, at each
