@@ -436,7 +436,15 @@ def main():
         print(f"    split: train={len(tr_idx)} heldout={len(ho_idx)} (held-out atoms)")
 
     k_kernel = int(_env("ONB_K", 64))
-    prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel, k_bus=256, n_slots=6)
+    _cart_dir0 = _env("ONB_CART_DIR", "/out/carts")
+    _skip0 = _env("ONB_SKIP_TRAIN", "0") not in ("0", "", "false", "False")
+    _prof_path = os.path.join(_cart_dir0, "host_profile.pt")
+    if _skip0 and os.path.exists(_prof_path):
+        prof = torch.load(_prof_path, map_location=device)
+        print(f"[phase] loaded host profile <- {_prof_path}", flush=True)
+    else:
+        prof = calibrate_host(model, tok, device, "qwen2.5-0.5b", k_kernel=k_kernel,
+                              k_bus=256, n_slots=6)
     rt = ONBRuntime(model, tok, prof, device=device, eps=0.25)
 
     steps_a = int(_env("ONB_STEPS_A", 200))
@@ -470,6 +478,17 @@ def main():
         if skip_train and os.path.exists(os.path.join(d, "manifest.json")):
             cart = load_nmod(d, device)
             print(f"[phase] cache hit {name} <- {d}", flush=True)
+            marker = os.path.join(d, "adapted")
+            if (_env("ONB_ADAPT_LOADED", "0") not in ("0", "", "false", "False")
+                    and not os.path.exists(marker)):
+                st = int(_env("ONB_ADAPT_STEPS", "20"))
+                rt.mount(cart)
+                adapt_cartridge(rt, cart, facts, steps=st, lr=5e-3, verbose=False)
+                rt.unmount(cart.module_id)
+                save_nmod(cart, d)
+                with open(marker, "w") as fh:
+                    fh.write("1")
+                print(f"[phase] adapted+saved {name} ({st} steps)", flush=True)
             return cart
         print(f"[phase] training {name} (base + ce-solo)", flush=True)
         cart = train_cartridge(rt, mid, facts, rank=128, steps=steps, lr=3e-3, verbose=False)
@@ -488,6 +507,13 @@ def main():
     h1 = _ensure_cart(H1, facts1, steps_a, "h1")
     h2 = _ensure_cart(H2, facts2, steps_b, "h2")
     h3 = _ensure_cart(H3, facts3, steps_c, "h3")
+    if not skip_train:
+        os.makedirs(cart_dir, exist_ok=True)
+        try:
+            torch.save(prof, os.path.join(cart_dir, "host_profile.pt"))
+            print(f"[phase] saved host profile -> {cart_dir}/host_profile.pt", flush=True)
+        except Exception as e:
+            print(f"[phase] profile save skipped: {e}", flush=True)
 
     print("[phase] registering keys", flush=True)
     for cart, facts in ((h1, facts1), (h2, facts2), (h3, facts3)):
@@ -563,14 +589,15 @@ def main():
             torch.cat([abi.spec_register(rt, k, H3_START) for _, _, _, k in split["triples"]], 0),
         ]
 
-    def _alt(split, col):
+    def _alt(split, col, mu):
         triples = split["triples"]
         vals = [t[col] for t in triples]
         uniq = sorted(set(vals))
         nxt = {v: uniq[(uniq.index(v) + 1) % len(uniq)] for v in uniq}
         slot = (S1W, S2W, H3_START)[col]
-        spec = torch.cat([abi.spec_register(
+        raw = torch.cat([abi.spec_register(
             rt, (f" {nxt[t[col]]}" if col == 0 else nxt[t[col]]), slot) for t in triples], 0)
+        spec = F.normalize(raw - mu, dim=-1)
         key_of = {t[col]: t[3] for t in triples}
         follows = [rt.tokenizer.encode(key_of[nxt[t[col]]], add_special_tokens=False)[0]
                    for t in triples]
@@ -578,6 +605,13 @@ def main():
 
     def run_workspace(rt, tag):
         ids_tr, ids_ho = _ids(train), _ids(held)
+
+        def _blind_ids(split):
+            prompts = [p.replace(e, "it") for (e, _, _, _), (p, _) in
+                       zip(split["triples"], split["composed3"])]
+            return _batched(rt.tokenizer, prompts, rt.device)["input_ids"]
+
+        ids_tr_blind, ids_ho_blind = _blind_ids(train), _blind_ids(held)
         tgt_tr, tgt_ho = _tgt(train), _tgt(held)
         specs_tr, specs_ho = _specs(train), _specs(held)
         prog = [
@@ -588,53 +622,126 @@ def main():
             {"module": H3, "schedule": [(0, []), (H3_START, [H3])],
              "write_slot": H3_START, "read_slots": {H3_START}},
         ]
+        prog[1]["blind"] = True
+        prog[2]["blind"] = True
+        mus = [sp.mean(0, keepdim=True) for sp in specs_tr]
+        specs_tr = [F.normalize(sp - mu, dim=-1, eps=1e-6) for sp, mu in zip(specs_tr, mus)]
+        specs_ho = [F.normalize(sp - mu, dim=-1, eps=1e-6) for sp, mu in zip(specs_ho, mus)]
+        for si, sp in enumerate(specs_tr):
+            G = sp @ sp.T
+            off = G[~torch.eye(len(G), dtype=torch.bool, device=G.device)]
+            print(f"[specs {si}] n={len(sp)} centered offdiag mean={off.mean():.3f} "
+                  f"max={off.max():.3f}", flush=True)
+
         rt.workspace_query_only = True
         rt.logit_port_replace = True
         rt.workspace_write_mode = "last"
         rt.register_writers = None
+        rt.workspace_in_mu = {}
         unfreeze = os.environ.get("ONB_WS_UNFREEZE", "0") == "1"
+
+        h1.enable_register_writer()
+        h2.enable_register_reader(); h2.enable_register_writer()
+        h3.enable_register_reader(); h3.enable_register_writer()
+
+        def _post(ids, on):
+            prev = (rt.stage_schedule, rt.register_writers, rt.mode, rt.workspace_mode,
+                    rt.workspace_writers, rt.workspace_in_mu, rt._capture_slots,
+                    rt.captured_slot_buses)
+            try:
+                rt.register_writers = None; rt.mode = "eval"; rt.workspace_in_mu = {}
+                if on:
+                    rt.workspace_mode = True; rt.workspace_writers = [(S1W, H1)]
+                    rt.stage_schedule = [(0, [H1]), (H2_START, [])]
+                    with torch.no_grad():
+                        rt.model(input_ids=ids)
+                    return rt._workspace_write_in.float()
+                rt.workspace_mode = False; rt.workspace_writers = []
+                rt.stage_schedule = [(0, []), (H2_START, [])]
+                rt._capture_slots = {S1W}; rt.captured_slot_buses = {}
+                with torch.no_grad():
+                    rt.model(input_ids=ids)
+                return rt.captured_slot_buses[S1W][-1].float()
+            finally:
+                (rt.stage_schedule, rt.register_writers, rt.mode, rt.workspace_mode,
+                 rt.workspace_writers, rt.workspace_in_mu, rt._capture_slots,
+                 rt.captured_slot_buses) = prev
+
+        c_tr = [t[1] for t in train["triples"]]
+        c_ho = [t[1] for t in held["triples"]]
+
+        def _inv(a_tr, a_ho):
+            A = torch.cat([a_tr, a_ho])
+            A = F.normalize(A - A.mean(0, keepdim=True), dim=-1, eps=1e-6)
+            atr, aho = A[:len(a_tr)], A[len(a_tr):]
+            ss = []
+            for i, c in enumerate(c_ho):
+                idx = [j for j, cc in enumerate(c_tr) if cc == c]
+                if idx:
+                    ss.append((aho[i] @ atr[idx].T).mean())
+            return torch.stack(ss).mean().item()
+
+        full_tr, full_ho = _post(ids_tr, True), _post(ids_ho, True)
+        off_tr, off_ho = _post(ids_tr, False), _post(ids_ho, False)
+        print(f"[delta] full_h1 held-vs-train cos={_inv(full_tr, full_ho):.3f} | "
+              f"delta_h1={_inv(full_tr - off_tr, full_ho - off_ho):.3f}", flush=True)
 
         print(f"[phase] {tag}: spec step0 (h1 country)", flush=True)
         train_step_spec(rt, ids_tr, prog, 0, specs_tr[0],
                         list(h1.register_head.parameters()), ws_steps, 1e-2, tag="h1")
 
-        h2.enable_register_reader(); h2.enable_register_writer()
         p1 = ([h2.slot_mlps[str(s)].reg_down.weight for s in range(H2_START, H3_START)]
               + list(h2.register_head.parameters()))
         if unfreeze:
             for s in range(H2_START, H3_START):
                 p1 += list(h2.slot_mlps[str(s)].parameters())
         print(f"[phase] {tag}: spec step1 (h2 code via w1, unfreeze={unfreeze})", flush=True)
-        train_step_spec(rt, ids_tr, prog, 1, specs_tr[1], p1, ws_steps, 5e-3, tag="h2")
+        train_step_spec(rt, ids_tr, prog, 1, specs_tr[1], p1, ws_steps, 5e-3,
+                        tag="h2", ids_blind=ids_tr_blind)
 
-        h3.enable_register_reader(); h3.enable_register_writer()
         p2 = ([h3.slot_mlps[str(s)].reg_down.weight for s in range(H3_START, 6)]
               + list(h3.register_head.parameters()))
         if unfreeze:
             for s in range(H3_START, 6):
                 p2 += list(h3.slot_mlps[str(s)].parameters())
         print(f"[phase] {tag}: spec step2 (h3 key via w2, unfreeze={unfreeze})", flush=True)
-        train_step_spec(rt, ids_tr, prog, 2, specs_tr[2], p2, ws_steps, 5e-3, tag="h3")
+        train_step_spec(rt, ids_tr, prog, 2, specs_tr[2], p2, ws_steps, 5e-3,
+                        tag="h3", ids_blind=ids_tr_blind)
 
-        train_program_port(rt, ids_tr, tgt_tr, prog, steps=ws_steps, lr=3e-3, rank=ws_rank)
+        rt.enable_logit_port(rank=ws_rank)
+        for p in rt.logit_port.parameters():
+            p.requires_grad_(True)
+        o = torch.optim.AdamW(rt.logit_port.parameters(), lr=3e-3)
+        tg = torch.tensor(tgt_tr, device=rt.device)
+        S2 = specs_tr[2].detach()
+        for _ in range(200):
+            o.zero_grad(); l = F.cross_entropy(rt.logit_port(S2), tg); l.backward(); o.step()
+        print(f"[recipe specs2-centered] loss={l.item():.4f} "
+              f"acc={(rt.logit_port(S2).argmax(-1) == tg).float().mean().item()*100:.1f}%", flush=True)
+
+        train_program_port(rt, ids_tr, tgt_tr, prog, steps=ws_steps, lr=3e-3, rank=ws_rank,
+                           ids_blind=ids_tr_blind)
         tr = torch.tensor(tgt_tr, device=rt.device); ho = torch.tensor(tgt_ho, device=rt.device)
-        ptr = program_predict(rt, ids_tr, prog); pho = program_predict(rt, ids_ho, prog)
+        ptr = program_predict(rt, ids_tr, prog, ids_blind=ids_tr_blind)
+        pho = program_predict(rt, ids_ho, prog, ids_blind=ids_ho_blind)
         print(f"[{tag} program T=3] TRAIN={(ptr == tr).float().mean().item()*100:5.1f}% "
               f"| HELD-OUT={(pho == ho).float().mean().item()*100:5.1f}%")
 
-        for name, ids, sp in (("train", ids_tr, specs_tr), ("held", ids_ho, specs_ho)):
-            rows = program_diagnostics(rt, ids, prog, sp)
+        for name, ids, sp, ibl in (("train", ids_tr, specs_tr, ids_tr_blind),
+                                   ("held", ids_ho, specs_ho, ids_ho_blind)):
+            rows = program_diagnostics(rt, ids, prog, sp, ids_blind=ibl)
             print(f"[{tag} diag {name}] " + " | ".join(
                 f"step{r['step']}: gate={r['gate']:.2f} cos={r['cos']:.3f}" for r in rows), flush=True)
 
-        for name, ids, split in (("train", ids_tr, train), ("held", ids_ho, held)):
+        for name, ids, split, ibl in (("train", ids_tr, train, ids_tr_blind),
+                                      ("held", ids_ho, held, ids_ho_blind)):
             tgt = torch.tensor(_tgt(split), device=rt.device)
-            base = program_with_swap(rt, ids, prog, -1)
-            a1, f1 = _alt(split, 0)
-            a2, f2 = _alt(split, 1)
-            sw1 = program_with_swap(rt, ids, prog, 0, a1)
-            sw2 = program_with_swap(rt, ids, prog, 1, a2)
-            z2 = program_with_swap(rt, ids, prog, 1, None)
+            base = program_with_swap(rt, ids, prog, -1, ids_blind=ibl)
+            a1, f1 = _alt(split, 0, mus[0])
+            a2, f2 = _alt(split, 1, mus[1])
+            sw1 = program_with_swap(rt, ids, prog, 0, a1, ids_blind=ibl)
+            sw2 = program_with_swap(rt, ids, prog, 1, a2, ids_blind=ibl)
+            z2 = program_with_swap(rt, ids, prog, 1, None, ids_blind=ibl)
             f1 = torch.tensor(f1, device=rt.device)
             f2 = torch.tensor(f2, device=rt.device)
             acc = lambda p, t=tgt: (p == t).float().mean().item() * 100

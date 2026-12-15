@@ -165,6 +165,9 @@ class ONBRuntime:
         self.workspace_query_only: bool = True
         # "sum": combine all writers in a pass; "last": each writer overwrites (program steps).
         self.workspace_write_mode: str = "sum"
+        # Fixed per-write-slot input mean; register_head sees centred h_bus.
+        self.workspace_in_mu: Optional[dict] = None
+        self._workspace_write_in: Optional[torch.Tensor] = None
         # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
         # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
         self.compose_intent_keys: Optional[torch.Tensor] = None
@@ -217,6 +220,7 @@ class ONBRuntime:
             # The register resets every forward; the workspace does not.
             self._workspace_in = self.workspace
             self._workspace_out = None
+            self._workspace_write_in = None
 
         self._pre_hook = self.model.register_forward_pre_hook(_reset_forward_state)
         layers = get_hidden_layers(self.model)
@@ -247,6 +251,9 @@ class ONBRuntime:
         self.workspace_query_only: bool = True
         # "sum": combine all writers in a pass; "last": each writer overwrites (program steps).
         self.workspace_write_mode: str = "sum"
+        # Fixed per-write-slot input mean; register_head sees centred h_bus.
+        self.workspace_in_mu: Optional[dict] = None
+        self._workspace_write_in: Optional[torch.Tensor] = None
         if self._pre_hook is not None:
             self._pre_hook.remove()
             self._pre_hook = None
@@ -490,7 +497,12 @@ class ONBRuntime:
             gate = self._active_gates.get(mid)
             if (cart is not None and cart.register_head is not None and gate is not None
                     and float(gate.detach().max()) > 0):
-                cand = F.normalize(cart.register_head(h_bus[:, -1, :]).float(), dim=-1)
+                h_in = h_bus[:, -1, :]
+                self._workspace_write_in = h_in.detach()
+                mu = self.workspace_in_mu.get(int(slot_idx)) if self.workspace_in_mu else None
+                if mu is not None:
+                    h_in = F.normalize(h_in.float() - mu, dim=-1, eps=1e-6)
+                cand = F.normalize(cart.register_head(h_in).float(), dim=-1, eps=1e-6)
                 if self.workspace_write_mode == "last":
                     self._workspace_out = cand
                 else:
