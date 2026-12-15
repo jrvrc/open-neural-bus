@@ -28,6 +28,7 @@ ONB_READER_LR, ONB_READER_MODE, ONB_READER_SCOPE, ONB_CODEBOOK_SIZE, ONB_SECOND_
 """
 
 import faulthandler
+import gc
 import importlib.util
 import os
 import random
@@ -40,6 +41,7 @@ from onb.workspace import (
     train_program_port, program_predict, train_halt, reason_program,
     train_step_spec, program_diagnostics, program_with_swap,
 )
+from onb.cartridge import load_nmod, save_nmod
 from onb.eval import composed_two_hop_accuracy
 from onb.trainer import (
     adapt_cartridge,
@@ -459,20 +461,33 @@ def main():
     consistency = float(_env("ONB_CONSISTENCY", 0.0))
     overwrite = float(_env("ONB_READ_OVERWRITE", 0.0))
     mask_entity = _env("ONB_MASK_ENTITY", "0") not in ("0", "", "false", "False")
+    skip_train = _env("ONB_SKIP_TRAIN", "0") not in ("0", "", "false", "False")
+    cart_dir = _env("ONB_CART_DIR", "/out/carts")
     rt.register_overwrite = overwrite
 
-    h1 = train_cartridge(rt, H1, facts1, rank=128, steps=steps_a, lr=3e-3, verbose=False)
-    rt.unmount(H1)
-    h2 = train_cartridge(rt, H2, facts2, rank=128, steps=steps_b, lr=3e-3, verbose=False)
-    rt.unmount(H2)
-    h3 = train_cartridge(rt, H3, facts3, rank=128, steps=steps_c, lr=3e-3, verbose=False)
-    rt.unmount(H3)
-
-    print("[phase] solo CE fine-tune", flush=True)
-    for cart, facts in ((h1, facts1), (h2, facts2), (h3, facts3)):
+    def _ensure_cart(mid, facts, steps, name):
+        d = os.path.join(cart_dir, name)
+        if skip_train and os.path.exists(os.path.join(d, "manifest.json")):
+            cart = load_nmod(d, device)
+            print(f"[phase] cache hit {name} <- {d}", flush=True)
+            return cart
+        print(f"[phase] training {name} (base + ce-solo)", flush=True)
+        cart = train_cartridge(rt, mid, facts, rank=128, steps=steps, lr=3e-3, verbose=False)
+        rt.unmount(mid)
         rt.mount(cart)
         _ce_solo(rt, cart, facts, ce_steps, ce_lr, device)
         rt.unmount(cart.module_id)
+        os.makedirs(d, exist_ok=True)
+        save_nmod(cart, d)
+        print(f"[phase] saved {name} -> {d}", flush=True)
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        return cart
+
+    h1 = _ensure_cart(H1, facts1, steps_a, "h1")
+    h2 = _ensure_cart(H2, facts2, steps_b, "h2")
+    h3 = _ensure_cart(H3, facts3, steps_c, "h3")
 
     print("[phase] registering keys", flush=True)
     for cart, facts in ((h1, facts1), (h2, facts2), (h3, facts3)):
@@ -548,14 +563,18 @@ def main():
             torch.cat([abi.spec_register(rt, k, H3_START) for _, _, _, k in split["triples"]], 0),
         ]
 
-    def _alt_specs(split, col):
-        vals = [t[col] for t in split["triples"]]
+    def _alt(split, col):
+        triples = split["triples"]
+        vals = [t[col] for t in triples]
         uniq = sorted(set(vals))
         nxt = {v: uniq[(uniq.index(v) + 1) % len(uniq)] for v in uniq}
         slot = (S1W, S2W, H3_START)[col]
-        key = lambda t: f" {t[col]}" if col == 0 else t[col]
-        return torch.cat([abi.spec_register(rt, (f" {nxt[t[col]]}" if col == 0 else nxt[t[col]]), slot)
-                          for t in split["triples"]], 0)
+        spec = torch.cat([abi.spec_register(
+            rt, (f" {nxt[t[col]]}" if col == 0 else nxt[t[col]]), slot) for t in triples], 0)
+        key_of = {t[col]: t[3] for t in triples}
+        follows = [rt.tokenizer.encode(key_of[nxt[t[col]]], add_special_tokens=False)[0]
+                   for t in triples]
+        return spec, follows
 
     def run_workspace(rt, tag):
         ids_tr, ids_ho = _ids(train), _ids(held)
@@ -608,20 +627,25 @@ def main():
             print(f"[{tag} diag {name}] " + " | ".join(
                 f"step{r['step']}: gate={r['gate']:.2f} cos={r['cos']:.3f}" for r in rows), flush=True)
 
-        alt1, alt2 = _alt_specs(train, 0), _alt_specs(train, 1)
-        base = program_with_swap(rt, ids_tr, prog, -1)
-        sw1 = program_with_swap(rt, ids_tr, prog, 0, alt1)
-        sw2 = program_with_swap(rt, ids_tr, prog, 1, alt2)
-        z2 = program_with_swap(rt, ids_tr, prog, 1, None)
-        acc = lambda p: (p == tr).float().mean().item() * 100
-        flp = lambda p: (p != base).float().mean().item() * 100
-        print(f"[{tag} swap] base={acc(base):.1f}% | "
-              f"swap w1(country): flip={flp(sw1):.0f}% acc={acc(sw1):.1f}% | "
-              f"swap w2(code): flip={flp(sw2):.0f}% acc={acc(sw2):.1f}% | "
-              f"zero w2: acc={acc(z2):.1f}%", flush=True)
+        for name, ids, split in (("train", ids_tr, train), ("held", ids_ho, held)):
+            tgt = torch.tensor(_tgt(split), device=rt.device)
+            base = program_with_swap(rt, ids, prog, -1)
+            a1, f1 = _alt(split, 0)
+            a2, f2 = _alt(split, 1)
+            sw1 = program_with_swap(rt, ids, prog, 0, a1)
+            sw2 = program_with_swap(rt, ids, prog, 1, a2)
+            z2 = program_with_swap(rt, ids, prog, 1, None)
+            f1 = torch.tensor(f1, device=rt.device)
+            f2 = torch.tensor(f2, device=rt.device)
+            acc = lambda p, t=tgt: (p == t).float().mean().item() * 100
+            fol = lambda p, f: (p == f).float().mean().item() * 100
+            print(f"[{tag} swap {name}] base={acc(base):.1f}% | "
+                  f"swap w1: follows={fol(sw1, f1):.0f}% | "
+                  f"swap w2: follows={fol(sw2, f2):.0f}% | "
+                  f"zero w2: acc={acc(z2):.1f}%", flush=True)
         rt.workspace_mode = False
 
-    res_a = run_readers(rt, "hostA")
+    res_a = {} if skip_train else run_readers(rt, "hostA")
     if ws_on:
         run_workspace(rt, "hostA")
 
