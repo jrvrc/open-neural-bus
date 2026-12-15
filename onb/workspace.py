@@ -103,3 +103,109 @@ def workspace_predict(rt, ids: torch.Tensor, T: int, rule: str = "addnorm", alph
                       init: Optional[torch.Tensor] = None):
     _, ws = reason(rt, ids, T, rule, alpha, init=init)
     return rt.logit_port(ws.float()).argmax(dim=-1)
+
+
+class HaltHead(torch.nn.Module):
+    """ACT-style halting probability from the workspace."""
+
+    def __init__(self, k: int):
+        super().__init__()
+        self.w = torch.nn.Linear(k, 1)
+
+    def forward(self, w: torch.Tensor) -> torch.Tensor:
+        return torch.sigmoid(self.w(w.float())).squeeze(-1)
+
+
+def reason_program(rt, ids: torch.Tensor, program, init: Optional[torch.Tensor] = None,
+                   rule: str = "replace", alpha: float = 1.0,
+                   halt: Optional[Callable[[torch.Tensor], bool]] = None,
+                   halt_head: Optional[HaltHead] = None):
+    """Run a list of one-hop steps; each step reads the workspace, writes one candidate, replaces it.
+
+    ``program`` entries: ``{"module": mid, "schedule": [(from_slot, [mids]), ...],
+    "write_slot": int, "read_slots": set|None}``.
+    """
+    if ids.dim() == 1:
+        ids = ids.unsqueeze(0)
+    rt.workspace_mode = True
+    rt.workspace_write_mode = "last"
+    w = init if init is not None else init_workspace(rt, ids)
+    logits, wpath = None, []
+    for step in program:
+        rt.workspace = w
+        rt.workspace_writers = [(step["write_slot"], step["module"])]
+        rt.workspace_read_slots = step.get("read_slots")
+        rt.stage_schedule = step["schedule"]
+        rt.register_writers = None
+        out = rt.model(input_ids=ids)
+        logits = out.logits
+        w = update_workspace(w, rt._workspace_out, rule, alpha)
+        wpath.append(w)
+        stop = halt(w) if halt is not None else (bool(halt_head(w).mean() > 0.5) if halt_head is not None else False)
+        if bool(stop):
+            break
+    return logits, w, wpath
+
+
+def train_program_port(rt, ids: torch.Tensor, targets, program, steps: int = 200,
+                       lr: float = 3e-3, rule: str = "replace", alpha: float = 1.0,
+                       init: Optional[torch.Tensor] = None, rank: int = 64, verbose: bool = True):
+    rt.enable_logit_port(rank=rank)
+    with torch.no_grad():
+        for p in rt.logit_port.parameters():
+            p.zero_()
+        rt.logit_port[0].weight.normal_(0.0, 0.02)
+    params = list(rt.logit_port.parameters())
+    for p in params:
+        p.requires_grad_(True)
+    opt = torch.optim.AdamW(params, lr=lr)
+    tgt = torch.as_tensor(targets, device=rt.device)
+    was_enabled = rt.logit_port_enabled
+    rt.logit_port_enabled = False
+    for step in range(1, steps + 1):
+        opt.zero_grad()
+        _, w, _ = reason_program(rt, ids, program, init=init, rule=rule, alpha=alpha)
+        loss = F.cross_entropy(rt.logit_port(w.float()), tgt)
+        loss.backward()
+        opt.step()
+        if verbose and (step % 50 == 0 or step == steps):
+            print(f"    [prog-port T={len(program)}] step {step:3d} loss={loss.item():.4f}", flush=True)
+    for p in params:
+        p.requires_grad_(False)
+    rt.logit_port_enabled = was_enabled
+    return rt.logit_port
+
+
+@torch.no_grad()
+def program_predict(rt, ids: torch.Tensor, program, rule: str = "replace", alpha: float = 1.0,
+                    init: Optional[torch.Tensor] = None):
+    _, w, _ = reason_program(rt, ids, program, init=init, rule=rule, alpha=alpha)
+    return rt.logit_port(w.float()).argmax(dim=-1)
+
+
+def train_halt(rt, ids: torch.Tensor, program, steps: int = 200, lr: float = 3e-3,
+               rank: Optional[int] = None, verbose: bool = False):
+    """Fit a halt head: 0 at intermediate steps, 1 at the final step (teacher-forced path)."""
+    k = int(rt.profile.k_bus)
+    if getattr(rt, "halt_head", None) is None:
+        rt.halt_head = HaltHead(k).to(rt.device)
+    params = list(rt.halt_head.parameters())
+    for p in params:
+        p.requires_grad_(True)
+    opt = torch.optim.AdamW(params, lr=lr)
+    n = len(program)
+    for step in range(1, steps + 1):
+        opt.zero_grad()
+        _, _, path = reason_program(rt, ids, program)
+        loss = 0.0
+        for i, w in enumerate(path):
+            tgt = torch.ones(w.shape[0], device=rt.device) if i == n - 1 else torch.zeros(w.shape[0], device=rt.device)
+            loss = loss + F.binary_cross_entropy(rt.halt_head(w).clamp(1e-4, 1 - 1e-4), tgt)
+        loss = loss / max(1, len(path))
+        loss.backward()
+        opt.step()
+        if verbose and (step % 50 == 0 or step == steps):
+            print(f"    [halt] step {step:3d} loss={loss.item():.4f}", flush=True)
+    for p in params:
+        p.requires_grad_(False)
+    return rt.halt_head
