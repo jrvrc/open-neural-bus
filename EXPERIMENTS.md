@@ -1,5 +1,30 @@
 # Experiments
 
+## 2026-12-15 — `exp/workspace-loop` (`d6cf09f`) — FULL PROGRAM LOOP: STILL FLAT (TRAIN NOT FITTED)
+
+Full version on top of `ee89e95`: trained an h3 reader (code->key) and an h3 **key writer**
+(spec key, teacher-forced cos `1.000`), executed a one-hop-per-step workspace program
+(h1 country -> h2 code -> h3 key; `replace` update; `workspace_write_mode="last"`), trained a
+register->vocab port on the final workspace for each `T`, and fit an ACT-style halt head.
+
+| T | TRAIN | HELD-OUT |
+| --- | ---: | ---: |
+| 1 | `16.7%` | `0.0%` |
+| 2 | `19.0%` | `0.0%` |
+| 3 | `7.1%` | `0.0%` |
+| 4 | `7.1%` | `7.1%` |
+
+Port CE stays at ~`ln(14)=2.64`: the workspace is not linearly decodable to the key even on train.
+Halt head stops at step 3 (target 3) on both splits.
+
+**Diagnosis:** the key writer was teacher-forced with h1+h2 active earlier in the pass; the
+program's per-hop execution activates only the current hop, so h3's slot-5 hidden state is
+out-of-distribution and the writer does not emit `spec(key)` in program conditions. The halt head
+works; the loop needs the hop functions **co-trained in program conditions** (or full BPTT through
+the model) — we trained only the port + halt, not the hop writers through the unrolled loop.
+
+**Cost:** ~`$0.58` (1 A10G run); budget `~$11.13 / $30`.
+
 ## 2026-12-15 — `exp/workspace-loop` (`ee89e95`) — PERSISTENT WORKSPACE + OUTER LOOP: FLAT AT CHANCE
 
 Implemented a persistent unit-norm workspace distinct from the per-forward register: `host.py`
