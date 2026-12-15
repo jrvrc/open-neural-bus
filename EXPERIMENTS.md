@@ -2791,3 +2791,28 @@ Evaluated on the cached N=14 `h1` + `host_profile.pt` (`scripts/symbol_prefill_e
 
 Exit Gate 0: **PASS**. The sensor can hand exact atom IDs to Python/SQLite at prefill with no
 generation and no host drift.
+
+## Phase 1 — contextual `org_resolver` sensor + `strict_json` T_formal ($0 CPU, 2026-12-15)
+
+**`org_resolver` (24 tenants, 72 train / 72 held / 6 null).** Held-out = contextual templates
+(coreference, coref-alias, negation) where the last turn alone is ambiguous.
+
+| metric | value |
+|---|---|
+| last-turn embedder (held) | 4.2% |
+| slot-0 probe (held) | 36.1% |
+| slot-4 probe (held) | 61.1% |
+| **final-hidden probe (held)** | **98.6%** (71/72) |
+| slot-0 gate fire / null fire | 100% / 0 of 6 |
+| JSON tool-calling baseline | 9/12 = 75%, 446 prompt tokens, 5.6 s/req (CPU) |
+
+Finding: **slot-0 gating is sufficient, but the atom readout needs the deep/final hidden**; the shipped
+sensor combines slot-0 gate keys with a final-hidden linear head (`onb/sensors.py`).
+
+**`T_formal` (`strict_json`).** Canonical JSON (no spaces, integer age) on 40 held-out unseen
+single-token values; base host canonical exact `0/40`. Cartridge (multi-token sequence loss):
+canonical **100%**, content **100%**, idle fires **0/6**, `MountedPPL` drift **0.0000%**. The operator
+is forced only after the prefill gate fires (sticky trigger).
+
+Caveats: closed-set tenants; held-out is template hold-out (not unseen tenants); null set is 6
+dialogues; T_formal held values are single-token (format-only task). No GPU spent.

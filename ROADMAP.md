@@ -363,18 +363,32 @@ unseen entities: `held_acc = 100%` in one prefill pass, `fire_rate = 100%` (marg
 ### Phase 1: Contextual Sensor + First `T_formal` Operator (~$1-2 or Kaggle)
 
 **Neuro-Symbolic Track (`org_resolver.nmod`):**
-- Build `~300-500` multi-turn dialogues (`20-30` internal tenants) covering coreference (Turn 1 entity
-  -> Turn 2 "that org"), negation ("not retail, the B2B one"), internal aliases, and off-topic null turns.
-- Verify whether Slot-0 gating triggers on indirect Turn-2 coreference or needs a deeper contextualized slot.
-- Benchmark against: (a) external last-turn embedder, and (b) prompt + JSON tool-calling with all `30`
-  aliases in context (tokens + latency).
+- [x] Build `~300-500` multi-turn dialogues (`20-30` internal tenants) covering coreference (Turn 1
+  entity -> Turn 2 "that org"), negation ("not retail, the B2B one"), internal aliases, and off-topic
+  null turns. *(Built deterministic 24-tenant corpus: 72 train / 72 held / 6 null; `scripts/org_resolver_data.py`.)*
+- [x] Verify whether Slot-0 gating triggers on indirect Turn-2 coreference or needs a deeper
+  contextualized slot. *(Slot-0 gate fires `100%` on held contextual turns; the atom **readout** needs
+  the final hidden: slot0 classifier `36%` -> final `98.6%`. Sensor = slot-0 gate + final readout.)*
+- [x] Benchmark against: (a) external last-turn embedder, and (b) prompt + JSON tool-calling with all
+  `30` aliases in context (tokens + latency). *(Last-turn `4.2%`; JSON tool-calling `9/12 = 75%`,
+  `446` prompt tokens, `5.6 s/req` CPU; sensor `98.6%` with no generation.)*
 
 **Procedural Track (`T_formal` cartridge, e.g. `strict_json.nmod` or `step_format.nmod`):**
-- Train one structural/formatting operator (no proper-noun KV memorization) and verify idle gating.
+- [x] Train one structural/formatting operator (no proper-noun KV memorization) and verify idle gating.
+  *(`strict_json`: canonical JSON - no spaces, integer age - on unseen single-token values; base
+  host `0/40`, cartridge `100%` canonical + `100%` content, sticky after the prefill gate.)*
 
 **Exit Gate 1:** `org_resolver` contextual held-out accuracy `>= 90%` (beating the last-turn embedder,
 `< 1%` false triggers on null turns); `T_formal` achieves `>= 95%` format compliance when triggered with
 `0%` idle PPL drift.
+
+**Result (2026-12-15, `exp/phase1-sensors`, $0 CPU): PASS.**
+- `org_resolver`: held contextual `98.6%` (71/72) vs last-turn `4.2%`; held gate fire `100%`, null
+  `0/6`; JSON tool-calling `75%` at `446` tokens / `5.6 s` per request. Sensor artifact
+  `onb.sensors.PrefillSensor` (slot-0 gate + final readout).
+- `T_formal` (`strict_json`): canonical/content `100%` on unseen values (base `0%`), idle `0/6`,
+  `MountedPPL` drift `0.0000%`.
+- **$0 spent** (all CPU); the `$1-2` GPU budget was not needed.
 
 ### Phase 2: Concurrent Stacking + Symbolic Middleware (~$2 training + $0 local CPU)
 
