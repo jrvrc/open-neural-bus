@@ -330,6 +330,96 @@ cross-family certification.
 
 ---
 
+## Core Integrated Architecture
+
+**Neuro-Symbolic Sensors (.nmod -> `W_U` prefill readout -> Python/SQLite):** handle messy multi-turn
+entity/intent/policy normalization using `W_U[atom_tokens]` at prefill (0 decode steps) and hand exact
+IDs to deterministic Python/SQL.
+
+**Procedural / Behavioral `T_formal` Cartridges (.nmod -> generation steering):** handle structural
+output constraints (strict JSON, step formatting, guardrail refusals) that cannot live in SQLite and
+where LoRA merging causes drift.
+
+**Dual-Sided Calibration (`S_bus` -> `W_U_shared` pullback):** aligns `up.weight` / output readouts
+across hosts using shared vocabulary anchors so both sensor and `T_formal` cartridges migrate across
+models without task prompts.
+
+### Phase 0: Lock Baseline & Verify `W_U` Prefill Readout ($0, local CPU)
+
+- [x] Close `exp/workspace-loop` cleanly: causal loop proof (swap `w2[perm] = 100%` on train) and the
+      representation bound (`delta_h1..final_hidden = -0.059` vs. solo logits `0.347` / `100%` held-out).
+- [x] Implement `read_symbol_logits` on cached `h1` + `host_profile.pt`: single prefill pass
+      (`0` decoded tokens), reading `W_U[atom_token_ids] @ RMSNorm(final_hidden)` gated by
+      `gate > tau_g` and margin `(top1 - top2) >= delta`.
+
+**Exit Gate 0:** h1 held-out unseen-entity accuracy `>= 95-100%` in `1` prefill pass; `0%` false fires
+on idle text; `MountedPPL` drift `= 0%`.
+
+**Result (2026-12-15, `exp/symbol-prefill`): PASS.** Cached `h1` + `host_profile.pt`, N=14, 14 held-out
+unseen entities: `held_acc = 100%` in one prefill pass, `fire_rate = 100%` (margin min `7.38`),
+`idle_false_fire = 0%` (18/18 idle prompts, idle gate max `0.0`), `MountedPPL drift = 0.0000%`
+(readout is read-only). `scripts/symbol_prefill_eval.py`, `onb/symbols.py::read_symbol_logits`.
+
+### Phase 1: Contextual Sensor + First `T_formal` Operator (~$1-2 or Kaggle)
+
+**Neuro-Symbolic Track (`org_resolver.nmod`):**
+- Build `~300-500` multi-turn dialogues (`20-30` internal tenants) covering coreference (Turn 1 entity
+  -> Turn 2 "that org"), negation ("not retail, the B2B one"), internal aliases, and off-topic null turns.
+- Verify whether Slot-0 gating triggers on indirect Turn-2 coreference or needs a deeper contextualized slot.
+- Benchmark against: (a) external last-turn embedder, and (b) prompt + JSON tool-calling with all `30`
+  aliases in context (tokens + latency).
+
+**Procedural Track (`T_formal` cartridge, e.g. `strict_json.nmod` or `step_format.nmod`):**
+- Train one structural/formatting operator (no proper-noun KV memorization) and verify idle gating.
+
+**Exit Gate 1:** `org_resolver` contextual held-out accuracy `>= 90%` (beating the last-turn embedder,
+`< 1%` false triggers on null turns); `T_formal` achieves `>= 95%` format compliance when triggered with
+`0%` idle PPL drift.
+
+### Phase 2: Concurrent Stacking + Symbolic Middleware (~$2 training + $0 local CPU)
+
+- Train orthogonal signal cartridges: `ops_intent.nmod` (actions) and `compliance_pii.nmod` (PII/policy
+  flags), each assigned disjoint `atom_token_ids` (or separate `W_U`-initialized heads gated by
+  `gate_m > tau_g`).
+- Mount all `4` modules simultaneously: `[org_resolver, ops_intent, compliance_pii, T_formal]`.
+  Test `0` firing (idle), single firing, partial firing, and all `4` firing together (sensors extract
+  atoms at prefill; `T_formal` shapes the generated reply).
+- Wire `onb/symbolic_runtime.py` + SQLite: prefill extracts `(tenant_atom, intent_atom, policy_flag)`
+  -> enforces redaction if `policy_flag != CLEAN` -> runs exact multi-hop SQLite join
+  (`tenant -> cluster -> rotated_key -> channel`) -> injects minimal verified result for host generation.
+- Test live SQLite mutations (rotate keys without retraining any cartridge).
+
+**Exit Gate 2:** concurrent accuracy within `<= 2%` of solo across all heads; `MountedPPL` drift `= 0%`;
+end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
+
+### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
+
+Directly attacks prompt-free `up.weight` re-seating using the `W_U` invariance finding:
+- Extend `onb calibrate` with shared single-token vocabulary pullback: select common single-token
+  anchors (English words, digits, JSON syntax tokens) shared across Host A and Host B.
+- Compute how `S_bus` directions (at late/write slots, using `in_mu`-centered states) pull back onto
+  `W_U_shared` logits on Host A vs. Host B, and solve the linear map `T_pullback: up_A -> up_B` using
+  only calibration anchors (zero task prompts).
+- Compare zero-shot pullback on both cartridge types (`Qwen2.5-0.5B -> 1.5B`, then cross-family e.g.
+  SmolLM2): measure `T_pullback` on factual/sensor cartridges (`h1`, `org_resolver`) vs. procedural
+  `T_formal` cartridges (`strict_json`) -- directly testing whether `T_formal` transfers cleaner
+  zero-shot than proper-noun KV.
+
+**Exit Gate 3:** prompt-free `T_pullback` lifts zero-shot cross-host accuracy cleanly off `0%`
+(target `>= 60-80%+` zero-shot on `T_formal` / shared-vocab heads, or reduces follow-up adapt from
+`30` steps to `<= 5-10`).
+
+### Phase 4: End-to-End Cross-Host Migration (~$2-3, Modal)
+
+- Migrate the full concurrent stack `[org_resolver, ops_intent, compliance_pii, T_formal]` from Host A
+  onto Host B (`0.5B -> 1.5B` and/or cross-family) using Phase 3's Dual-Sided Calibration (+ minimal
+  polish only if needed).
+- Re-run the Phase 2 end-to-end SQLite Copilot suite on Host B with untouched Python/SQLite middleware.
+
+**Exit Gate 4:** Host B retains `>= 85-90%` of Host A's end-to-end accuracy with `0%` PPL drift.
+
+---
+
 ## Ecosystem, Packaging & Community Adoption
 
 - [x] Publish 100% Apache 2.0 `ONB-Canon-v1` to GitHub Releases (`canon-v1`) and Hugging Face Datasets.

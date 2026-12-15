@@ -2775,3 +2775,19 @@ state register-bus composition is therefore closed as refuted (single-pass + wor
 The only open lever is a logit-space bottleneck with a variant-consistency loss. An in-harness
 `ONB_WS_HANDOFF` check was attempted but did not reproduce solo-100% (all cartridges mounted);
 it is open, not confirmed. Merged to `main`.
+
+## Phase 0 — `W_U` prefill symbol readout (2026-12-15, `exp/symbol-prefill`, $0 CPU)
+
+Implemented `onb/symbols.py::read_symbol_logits` (one prefill pass, 0 decode steps:
+`W_U[atom_ids] @ RMSNorm(final_hidden)`, gated by `gate > tau_g` and top1-top2 margin `>= delta`).
+Evaluated on the cached N=14 `h1` + `host_profile.pt` (`scripts/symbol_prefill_eval.py`):
+
+| check | result |
+|---|---|
+| held-out unseen-entity acc (1 prefill) | **100%** (14/14) |
+| fire rate / min margin | 100% / 7.38 |
+| idle false fires | **0/18** (idle gate max 0.0) |
+| MountedPPL drift | **0.0000%** (readout is read-only) |
+
+Exit Gate 0: **PASS**. The sensor can hand exact atom IDs to Python/SQLite at prefill with no
+generation and no host drift.
