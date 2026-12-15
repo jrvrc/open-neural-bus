@@ -284,7 +284,10 @@ def _train_h3(rt, mode, train, steps_r, reader_lr, scope="port", mask_entity=Fal
             if mask_entity else None)
     if mode == "codebook":
         _init_codebook_from_registers(rt, h3, train)
-    h3_params = _reader_params(h3, mode, scope)
+    if mode == "logit":
+        h3_params = list(rt.logit_port.parameters())
+    else:
+        h3_params = _reader_params(h3, mode, scope)
     h3_tgt = [rt.tokenizer.encode(k, add_special_tokens=False)[0] for _, _, _, k in train["triples"]]
     print(f"    [h3 {mode} scope={scope}] trainable tensors={len(h3_params)}", flush=True)
     _train_reader(rt, h3, h3_params, prompts3, h3_tgt, steps_r, reader_lr, prompts_alt=alt3)
@@ -441,6 +444,7 @@ def main():
     steps_r = int(_env("ONB_READER_STEPS", 200))
     reader_lr = float(_env("ONB_READER_LR", 2e-3))
     reader_scope = _env("ONB_READER_SCOPE", "port")
+    logit_rank = int(_env("ONB_LOGIT_RANK", 64))
     consistency = float(_env("ONB_CONSISTENCY", 0.0))
     overwrite = float(_env("ONB_READ_OVERWRITE", 0.0))
     mask_entity = _env("ONB_MASK_ENTITY", "0") not in ("0", "", "false", "False")
@@ -510,6 +514,13 @@ def main():
             h3.enable_register_reader(codebook_size=cb_size, register_only=overwrite > 0)
             _train_h3(rt, "codebook", train, steps_r, reader_lr, reader_scope, mask_entity)
             out["codebook"] = evaluate(rt, train, held, f"{tag} codebook")
+        if mode in ("logit", "all"):
+            print(f"[phase] {tag}: fitting register->vocab logit port", flush=True)
+            rt.enable_logit_port(rank=logit_rank)
+            rt.logit_port_enabled = True
+            _train_h3(rt, "logit", train, steps_r, reader_lr, reader_scope, mask_entity)
+            out["logit"] = evaluate(rt, train, held, f"{tag} logit")
+            rt.logit_port_enabled = False
         return out
 
     res_a = run_readers(rt, "hostA")
