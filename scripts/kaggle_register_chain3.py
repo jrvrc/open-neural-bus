@@ -594,6 +594,7 @@ def main():
         vals = [t[col] for t in triples]
         uniq = sorted(set(vals))
         nxt = {v: uniq[(uniq.index(v) + 1) % len(uniq)] for v in uniq}
+        assert all(nxt[v] != v for v in uniq), "swap must map to a different chain"
         slot = (S1W, S2W, H3_START)[col]
         raw = torch.cat([abi.spec_register(
             rt, (f" {nxt[t[col]]}" if col == 0 else nxt[t[col]]), slot) for t in triples], 0)
