@@ -149,6 +149,9 @@ class ONBRuntime:
         # canonical register alone, bypassing residual-stream contamination on unseen inputs.
         self.logit_port: Optional[torch.nn.Module] = None
         self.logit_port_enabled: bool = False
+        # True: the port *replaces* the answer-position logits (pure register emission).
+        # False: the port only adds a bias on top of the host logits.
+        self.logit_port_replace: bool = False
         self._logit_hook = None
         # Explicit single-pass compose-intent routing (B2): an early key bank that, when matched,
         # forces the writer cartridge active from position 0 so it computes hop-1 and writes R.
@@ -430,7 +433,10 @@ class ONBRuntime:
                 return out
             bias = self.logit_port(reg.float()).to(out.dtype)
             out = out.clone()
-            out[:, -1, :] = out[:, -1, :] + bias
+            if self.logit_port_replace:
+                out[:, -1, :] = bias
+            else:
+                out[:, -1, :] = out[:, -1, :] + bias
             return out
 
         self._logit_hook = out_emb.register_forward_hook(_port_hook)

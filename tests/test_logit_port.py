@@ -31,6 +31,7 @@ def _make(k=8, vocab=11, rank=4):
         device="cpu",
         logit_port=None,
         logit_port_enabled=False,
+        logit_port_replace=False,
         register=None,
         _logit_hook=None,
     )
@@ -57,6 +58,19 @@ def test_logit_port_adds_bias_only_at_last_position():
     out = ns.model.emb(x)
     assert torch.allclose(out[:, :-1, :], torch.zeros_like(out[:, :-1, :]))
     assert torch.allclose(out[:, -1, :], ns.logit_port(reg.float()), atol=1e-6)
+
+
+def test_logit_port_replace_uses_only_register():
+    ns = _make()
+    ns.logit_port_replace = True
+    x = torch.randn(3, 5, 8)
+    reg = torch.randn(3, 8)
+    ns.register = reg
+    ns.logit_port_enabled = True
+    out = ns.model.emb(x)
+    expected = ns.logit_port(reg.float())
+    assert torch.allclose(out[:, -1, :], expected, atol=1e-6)
+    assert torch.allclose(out[:, :-1, :], torch.zeros_like(out[:, :-1, :]))
 
 
 def test_logit_port_no_register_is_identity():
