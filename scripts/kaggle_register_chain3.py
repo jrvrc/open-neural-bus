@@ -445,6 +445,7 @@ def main():
     reader_lr = float(_env("ONB_READER_LR", 2e-3))
     reader_scope = _env("ONB_READER_SCOPE", "port")
     logit_rank = int(_env("ONB_LOGIT_RANK", 64))
+    logit_replace = _env("ONB_LOGIT_REPLACE", "0") not in ("0", "", "false", "False")
     consistency = float(_env("ONB_CONSISTENCY", 0.0))
     overwrite = float(_env("ONB_READ_OVERWRITE", 0.0))
     mask_entity = _env("ONB_MASK_ENTITY", "0") not in ("0", "", "false", "False")
@@ -517,6 +518,7 @@ def main():
         if mode in ("logit", "all"):
             print(f"[phase] {tag}: fitting register->vocab logit port", flush=True)
             rt.enable_logit_port(rank=logit_rank)
+            rt.logit_port_replace = logit_replace
             rt.logit_port_enabled = True
             _train_h3(rt, "logit", train, steps_r, reader_lr, reader_scope, mask_entity)
             out["logit"] = evaluate(rt, train, held, f"{tag} logit")
