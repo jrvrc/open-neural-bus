@@ -164,7 +164,8 @@ def train_program_port(rt, ids: torch.Tensor, targets, program, steps: int = 200
     rt.logit_port_enabled = False
     for step in range(1, steps + 1):
         opt.zero_grad()
-        _, w, _ = reason_program(rt, ids, program, init=init, rule=rule, alpha=alpha)
+        with torch.no_grad():
+            _, w, _ = reason_program(rt, ids, program, init=init, rule=rule, alpha=alpha)
         loss = F.cross_entropy(rt.logit_port(w.float()), tgt)
         loss.backward()
         opt.step()
@@ -212,6 +213,8 @@ def train_halt(rt, ids: torch.Tensor, program, steps: int = 200, lr: float = 3e-
 
 
 def _run_step(rt, ids, w, step):
+    rt.mode = "eval"                      # ensure the eval/composition branch (not ce-train)
+    rt.workspace_mode = True
     rt.workspace = w
     rt.workspace_writers = [(step["write_slot"], step["module"])]
     rt.workspace_read_slots = step.get("read_slots")
