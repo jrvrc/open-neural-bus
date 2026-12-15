@@ -1,5 +1,26 @@
 # Experiments
 
+## 2026-12-15 — `exp/workspace-loop` (`ee89e95`) — PERSISTENT WORKSPACE + OUTER LOOP: FLAT AT CHANCE
+
+Implemented a persistent unit-norm workspace distinct from the per-forward register: `host.py`
+`workspace_mode` / `workspace_writers` / `workspace_read_slots` / query-only injection / post-delta
+writes, plus `onb/workspace.py` (`init_workspace`, `update_workspace` addnorm|replace, `reason` T-loop,
+`train_workspace_port`); 195 tests pass. Decisive T sweep on the 14-chain / 4-variant held-out split
+(W0 = reg1 country; h2 writes code; addnorm alpha=0.5; port trained 300 steps per T):
+
+| T | TRAIN | HELD-OUT |
+| 1 | `7.1%` | `7.1%` |
+| 2 | `7.1%` | `7.1%` |
+| 4 | `7.1%` | `7.1%` |
+| 8 | `7.1%` | `7.1%` |
+
+Port CE plateaus at `ln(14)=2.64`, so the workspace is not linearly decodable to the key even on
+train: the loop adds no key information (there is no key writer), and iterating a code-only workspace
+cannot emit the answer. This is consistent with the emission/geometry diagnosis; it is **not** a test
+of the full plan (key writer + BPTT through the unrolled loop + ACT halt).
+
+**Cost:** ~`$0.85` (2 A10G runs incl. one transient segfault); budget `~$10.55 / $30`.
+
 ## NEGATIVE RESULT — SINGLE-PASS SEMANTIC COMPOSITION VIA THE REGISTER BUS (2026-12-15)
 
 **Thesis tested:** mounting independently-trained cartridges on the canonical register bus lets a host
