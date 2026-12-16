@@ -11,7 +11,9 @@ import torch.nn.functional as F
 
 from .arch import get_hidden_layers
 from .cartridge import Cartridge
-from .protocol import center_key_bank, competitive_route, decorrelate_deltas, spherical_cap
+from .protocol import (
+    center_key_bank, competitive_route, decorrelate_deltas, prompt_max_scores, spherical_cap,
+)
 from .portable_bundle import (
     PortableFFN,
     PortableMoEBundle,
@@ -19,6 +21,7 @@ from .portable_bundle import (
     mount_ffn,
 )
 from .register_abi import is_supported_register_abi
+from .slot0 import LowRankProjection
 from .subspaces import HostProfile
 
 
@@ -75,6 +78,11 @@ class ONBRuntime:
         register_writer_id: Optional[str] = None,
         cascade_require_entry: bool = False,
         cascade_union: bool = False,
+        slot0_center_input: bool = False,
+        slot0_input_mu: Optional[torch.Tensor] = None,
+        slot0_projections: Optional[Dict[str, LowRankProjection]] = None,
+        slot0_soft: bool = False,
+        slot0_temperature: float = 0.05,
     ):
         self.model = model
         self.tokenizer = tokenizer
@@ -104,9 +112,16 @@ class ONBRuntime:
         self.debias_keys = debias_keys
         # "per_token": route each position independently (legacy). "final_query": only keep
         # cartridges active at the final position, isolating the hop that owns the prediction.
-        if route_mode not in ("per_token", "final_query"):
+        if route_mode not in ("per_token", "final_query", "prompt_max", "prompt_proj"):
             raise ValueError(f"Unknown route_mode {route_mode!r}.")
         self.route_mode = route_mode
+        # Slot-0 prompt gate: subtract the per-prompt token mean (or a fixed input mean) before
+        # max-pooling token similarities. This is the dilution fix; inert for other route modes.
+        self.slot0_center_input = slot0_center_input
+        self.slot0_input_mu = slot0_input_mu
+        self.slot0_projections: Dict[str, LowRankProjection] = dict(slot0_projections or {})
+        self.slot0_soft = slot0_soft
+        self.slot0_temperature = slot0_temperature
         # Mutual-exclusion routing: only the top-similarity cartridge may fire per token.
         self.winner_take_all = winner_take_all
         # Contrastive neutral margin: penalize generic neutral similarity when gating. ``None``
@@ -205,6 +220,7 @@ class ONBRuntime:
         self._batch_force_from_pos: Optional[int] = None
         self.last_gates: Dict[str, float] = {}
         self.last_sims: Dict[str, float] = {}
+        self.last_prompt_scores: Dict[str, float] = {}
         # Whether the last generation used the KV-cache path (diagnostics / tests).
         self.last_generate_cached: bool = False
         self._attach_hooks()
@@ -582,16 +598,62 @@ class ONBRuntime:
                     }
                     key_centers = {m: c for m, c in key_centers.items() if m in key_banks}
                 stage_thr = self.cascade_threshold if (stage2 and self.cascade_threshold is not None) else None
-                gates, sims = competitive_route(
-                    h_bus,
-                    key_banks,
-                    sim_threshold=self.sim_threshold if stage_thr is None else stage_thr,
-                    sim_thresholds=(self.sim_thresholds or None) if stage_thr is None else None,
-                    key_centers=key_centers or None,
-                    winner_take_all=self.winner_take_all,
-                    neutral_banks=self._neutral_banks() if self.contrastive_margins else None,
-                    contrastive_margins=self.contrastive_margins or None,
-                )
+                if self.route_mode == "prompt_proj":
+                    gates, sims, prompt_scores = {}, {}, {}
+                    for mid, bank in key_banks.items():
+                        proj = self.slot0_projections.get(mid)
+                        if proj is not None:
+                            g, sc = proj.gates(h_bus, soft=self.slot0_soft,
+                                               temperature=self.slot0_temperature)
+                            gates[mid] = g
+                            sims[mid] = proj.token_scores(h_bus)
+                            prompt_scores[mid] = sc
+                        else:
+                            scores, token_scores = prompt_max_scores(
+                                h_bus, {mid: bank}, key_centers=key_centers or None,
+                                center_input=self.slot0_center_input,
+                                input_mu=self.slot0_input_mu)
+                            thr = (self.sim_thresholds.get(mid, self.sim_threshold)
+                                   if self.sim_thresholds else
+                                   (stage_thr if stage_thr is not None else self.sim_threshold))
+                            open_ = scores[mid] > thr
+                            gates[mid] = open_.to(h_bus.dtype).unsqueeze(1).expand(
+                                -1, h_bus.shape[1])
+                            sims[mid] = token_scores[mid]
+                            prompt_scores[mid] = scores[mid]
+                    self.last_prompt_scores = {m: float(v[0]) for m, v in prompt_scores.items()}
+                elif self.route_mode == "prompt_max":
+                    scores, token_scores = prompt_max_scores(
+                        h_bus, key_banks, key_centers=key_centers or None,
+                        center_input=self.slot0_center_input, input_mu=self.slot0_input_mu)
+                    gates, sims = {}, {}
+                    winner = (max(scores, key=lambda m: float(scores[m].max()))
+                              if self.winner_take_all and len(scores) > 1 else None)
+                    for mid, score in scores.items():
+                        if stage_thr is not None:
+                            thr = stage_thr
+                        elif self.sim_thresholds:
+                            thr = self.sim_thresholds.get(mid, self.sim_threshold)
+                        else:
+                            thr = self.sim_threshold
+                        open_ = score > thr
+                        if winner is not None:
+                            open_ = open_ & (mid == winner)
+                        gates[mid] = open_.to(h_bus.dtype).unsqueeze(1).expand(-1, h_bus.shape[1])
+                        sims[mid] = token_scores[mid]
+                    self.last_prompt_scores = {m: float(v[0]) for m, v in scores.items()}
+                else:
+                    gates, sims = competitive_route(
+                        h_bus,
+                        key_banks,
+                        sim_threshold=self.sim_threshold if stage_thr is None else stage_thr,
+                        sim_thresholds=(self.sim_thresholds or None) if stage_thr is None else None,
+                        key_centers=key_centers or None,
+                        winner_take_all=self.winner_take_all,
+                        neutral_banks=self._neutral_banks() if self.contrastive_margins else None,
+                        contrastive_margins=self.contrastive_margins or None,
+                    )
+                    self.last_prompt_scores = {}
                 if self._forced_modules and self._force_from_pos is not None:
                     gates = dict(gates)
                     for mid in self._forced_modules:
