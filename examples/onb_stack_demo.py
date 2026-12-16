@@ -90,6 +90,23 @@ def _section_tokens(rt, prompt, idx, cache):
     return cache[prompt][keep] if keep else cache[prompt]
 
 
+def _turns_from_prompt(p):
+    return " ".join(ln[6:] for ln in p.splitlines() if ln.startswith("User: "))
+
+
+def _augment(rows, br_train):
+    bodies = []
+    for bp, _ in br_train:
+        body = bp[len("User: "):] if bp.startswith("User: ") else bp
+        bodies.append(body.rsplit("Bracket:", 1)[0].rstrip() + "\nAssistant:")
+    out = list(rows)
+    for i, r in enumerate(rows):
+        c = dict(r)
+        c["prompt"] = f"User: {_turns_from_prompt(r['prompt'])} {bodies[i % len(bodies)]}"
+        out.append(c)
+    return out
+
+
 def _span_key(rt, pos_rows, neg_rows, idx, cache):
     """Trigger-only local key: the module turn minus tokens shared with the tenant turn."""
     def collect(rows):
@@ -120,17 +137,19 @@ def _pool(rows, key, cache, mode="top5"):
     return torch.stack([contrast_span_pool(cache[r["prompt"]], key, mode) for r in rows])
 
 
-def fit_sensors(rt, data):
+def fit_sensors(rt, data, br_train):
     """Fit 256-d, trigger-anchored top-5 span heads for ops and pol on the target host."""
     mix = data["mixed_train"]
     cache = {}
     all_rows = []
     for rows in data.values():
         all_rows += [r for r in rows if "prompt" in r]
+    for split in ("ops3", "pol3"):
+        all_rows += _augment(list(data[f"{split}_train"]) + list(mix), br_train)
     _cache_bus(rt, [r["prompt"] for r in all_rows], cache)
 
     def fit(split, labels, key, idx):
-        train_rows = list(data[f"{split}_train"]) + list(mix)
+        train_rows = _augment(list(data[f"{split}_train"]) + list(mix), br_train)
         held_rows = list(data[f"{split}_held"])
         null_rows = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
         keyvec = _span_key(rt, data[f"{split}_train"], null_rows, idx, cache)
@@ -179,7 +198,8 @@ def main():
     rt.mode = "off"
 
     data = build()
-    sensors, sensor_keys, sensor_metrics, cache = fit_sensors(rt, data)
+    br_train, br_held = _bracket_data(tok)
+    sensors, sensor_keys, sensor_metrics, cache = fit_sensors(rt, data, br_train)
     comb = data["combined"]
     print(f"[sensors] ops={sensor_metrics['ops_held']*100:.1f}% "
           f"pol={sensor_metrics['pol_held']*100:.1f}%", flush=True)
@@ -217,7 +237,6 @@ def main():
     live = {"old": old, "new": new, "changed": old == "K-ACME-00" and new == "K-MUT-77"}
 
     # Bracket: 5-step up.weight re-seat, then exactness and idle drift.
-    br_train, br_held = _bracket_data(tok)
     br = load_nmod(args.bracket, args.device)
     adapt_grad(rt, br, br_train, steps=args.bracket_steps, lr=5e-3)
     bracket = eval_bracket(rt, br, br_held, 32)
