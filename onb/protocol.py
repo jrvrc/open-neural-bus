@@ -161,6 +161,57 @@ def competitive_route(
     return gates, raw_sims
 
 
+def prompt_max_scores(
+    h_bus: torch.Tensor,
+    key_banks: Dict[str, torch.Tensor],
+    key_centers: Optional[Dict[str, torch.Tensor]] = None,
+    center_input: bool = False,
+    input_mu: Optional[torch.Tensor] = None,
+) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
+    """Slot-0 prompt gate: ``max_t max_k cos(h_t - in_mu, key_k)``.
+
+    ``h_bus`` is ``[B, L, D]`` (or ``[L, D]``).  ``center_input`` subtracts the per-prompt
+    token mean (the shared template direction) before scoring, so a local PII/intent token keeps
+    its own direction even when other triggers appear elsewhere in the prompt.  A fixed
+    ``input_mu`` may be supplied instead.
+
+    Returns ``(scores, token_scores)``: one prompt-level score per key bank and the per-token
+    maxima used to compute it.  The prompt-level score is what a Slot-0 module gate should use;
+    the per-token map is diagnostic (and can select the local token for a sensor readout).
+    """
+    if not key_banks:
+        return {}, {}
+    q = h_bus.float()
+    if q.dim() == 2:
+        q = q.unsqueeze(0)
+    if input_mu is not None:
+        mu = input_mu.to(q.device, q.dtype)
+        if mu.dim() == 1:
+            q = q - mu.view(1, 1, -1)
+        elif mu.dim() == 2:
+            q = q - mu.view(q.shape[0], 1, -1)
+        else:
+            raise ValueError("input_mu must have shape [D] or [B, D].")
+    elif center_input:
+        q = q - q.mean(dim=1, keepdim=True)
+
+    scores: Dict[str, torch.Tensor] = {}
+    token_scores: Dict[str, torch.Tensor] = {}
+    for name, bank in key_banks.items():
+        bank = F.normalize(bank.float(), dim=-1)
+        query = q
+        center = None
+        if key_centers is not None and name in key_centers:
+            center = key_centers[name].to(q.device, q.dtype)
+            bank = F.normalize(bank - center, dim=-1)
+            query = query - center
+        query = F.normalize(query, dim=-1)
+        per_token = torch.matmul(query, bank.T).max(dim=-1).values  # [B, L]
+        token_scores[name] = per_token
+        scores[name] = per_token.max(dim=-1).values                  # [B]
+    return scores, token_scores
+
+
 def center_key_bank(keys: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
     """Removes a bank's shared mean direction (prompt template) and returns (centered, center)."""
     keys = F.normalize(keys, dim=-1)
