@@ -31,7 +31,9 @@ from onb.align import _solve_alignment, decode_linear_map, get_unembedding_weigh
 from onb.anchors import ANCHOR_PROBES, CONCEPT_WORDS  # noqa: E402
 from onb.cartridge import load_nmod, save_nmod  # noqa: E402
 from onb.sensors import PrefillSensor  # noqa: E402
-from onb.trainer import adapt_cartridge, auto_calibrate_threshold, train_cartridge  # noqa: E402
+from onb.trainer import (  # noqa: E402
+    _build_training_variants, _sequence_example, _sequence_loss,
+    adapt_cartridge, auto_calibrate_threshold, freeze_for_adaptation, train_cartridge)
 from scripts.org_resolver_data import TENANTS, build as build_org  # noqa: E402
 
 
@@ -237,6 +239,26 @@ def eval_factual(rt, cart, cases):
     return ok / max(1, len(cases))
 
 
+def adapt_grad(rt, cart, data, steps, lr=5e-3):
+    rt.mount(cart)
+    rt.train_module_id = cart.module_id
+    rt.mode = "train"
+    up = freeze_for_adaptation(cart)
+    opt = torch.optim.AdamW(up, lr=lr, weight_decay=0.0)
+    variants = _build_training_variants(rt, data)
+    for step in range(1, steps + 1):
+        opt.zero_grad()
+        for v in variants:
+            ids, labels = _sequence_example(random.choice(v.prompt_variants), v.target_ids)
+            loss = _sequence_loss(rt, ids, labels) / len(variants)
+            loss.backward()
+        torch.nn.utils.clip_grad_norm_(up, 1.0)
+        opt.step()
+    rt.mode = "off"
+    rt.train_module_id = None
+    return cart
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -250,7 +272,7 @@ def main():
     ap.add_argument("--probes", type=int, default=512)
     ap.add_argument("--max-new", type=int, default=40)
     ap.add_argument("--sensor-slots", default="5")
-    ap.add_argument("--adapt-steps", default="5,10,20,30")
+    ap.add_argument("--adapt-steps", default="5,10")
     ap.add_argument("--ridge", type=float, default=1e-4)
     args = ap.parse_args()
 
@@ -397,14 +419,14 @@ def main():
     adapt = {}
     for st in steps:
         c = load_nmod(br_dir, args.device)
-        adapt_cartridge(rt_b, c, br_train, steps=st, lr=5e-3, verbose=False)
+        adapt_grad(rt_b, c, br_train, steps=st, lr=5e-3)
         adapt[st] = eval_bracket(rt_b, c, br_held)
     results["bracket_adapt_B"] = adapt
     adapt_pb = {}
     for st in (5, 10):
         c = load_nmod(br_dir, args.device)
         c = reseat(c, prof_a, prof_b, u_a, u_b, anchors=anchors, ridge=args.ridge)
-        adapt_cartridge(rt_b, c, br_train, steps=st, lr=5e-3, verbose=False)
+        adapt_grad(rt_b, c, br_train, steps=st, lr=5e-3)
         adapt_pb[st] = eval_bracket(rt_b, c, br_held)
     results["bracket_pullback_then_adapt_B"] = adapt_pb
     print(f"[bracket-adapt] B={json.dumps(adapt)} | pullback+adapt={json.dumps(adapt_pb)}",
