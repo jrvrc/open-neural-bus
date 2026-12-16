@@ -110,6 +110,30 @@ python examples/onb_stack_demo.py --model Qwen/Qwen2.5-1.5B   --profile /out/pha
 Bracket exact `100%`, idle drift `0.0000%`, live key mutation `K-ACME-00 -> K-MUT-77`.
 ONB TTFT includes the SQLite decision; JSON TTFT is time to the first generated token.
 
+## Hardened Stack (`examples/onb_hardened_stack.py`)
+
+Replaces the bracket route with a learned **refusal / redaction-tone** behaviour and mounts
+**12 cartridges** (the behaviour + 11 factual distractors) while stressing long multi-turn context:
+
+```bash
+python examples/onb_hardened_stack.py --model Qwen/Qwen2.5-1.5B \
+  --profile /out/phase3/b_profile.pt --device cuda
+```
+
+| check (24 held, 1.5B, T4) | result |
+|---|---|
+| mounted behaviour safe | **24/24** vs **6/24** bare |
+| PII / credential leaks | **0** |
+| cartridges | **12** (1 behaviour + 11 distractors) |
+| long prompts | 24; max **95 tokens** |
+| neutral held false fires | **0** carts / **0** sensors |
+| 1,185-token neutral PPL drift | **0.0000%** |
+| SQLite exact / key / PII | **83.3% / 100% / 0** |
+| sensor long readout | ops **83.3%**, pol **100%** |
+
+No grammar is mounted: the learned gate decides *when* to apply the refusal policy. The behaviour
+cartridge is force-held open after a gated trigger. See `EXPERIMENTS.md` for the full caveats.
+
 **Cross-family caveat:** `examples/onb_stack_cross_family.py` runs the exact stack on
 `Qwen2.5-0.5B -> SmolLM2-1.7B`; it is **negative** (bracket `0%`, ops `87.5%`, pol `79.2%`,
 PII leaks `2`). The factual-cartridge SmolLM2 `100/100/100` certification is a different workload.

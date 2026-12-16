@@ -436,6 +436,11 @@ end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
   `0.0145`, still `1.9x` the INT8 step); gate cofire stays `24/24`, PPL drift `0`. Readout at
   `h_-1` / `h_t*` / trained `[h_t*;h_-1]` remains weak (`33-75%`), so the gate is complete but the
   sensor readout was initially not.
+- **Hardened stack (`exp/hardened-stack`, ~$1.79, 2026-12-16): PASS for the Option-1 scope.**
+  12 carts (1 learned refusal/redaction behaviour + 11 distractors), 24 unseen multi-turn prompts,
+  1,185-token neutral doc: behaviour **24/24 safe vs 6/24 bare**, **0** PII/credential leaks,
+  **0** cart/sensor false fires, **0.0000%** PPL drift, SQLite exact **83.3%**. No grammar is
+  mounted; the behaviour gate decides *when* to apply the policy. Not merged to `main` yet.
 - **Concurrent stack example (`examples/onb_stack_demo.py`, 1.5B, 2026-12-16):** `ops + pol +
   bracket + SQLite`; `pii_leaks=0`, live key `K-ACME-00 -> K-MUT-77`, bracket `100%`, drift
   `0.0000%`; ONB `36.7` prompt tokens / `77.4 ms` vs JSON `109.7` / `125.7 ms`.
@@ -449,7 +454,7 @@ end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
   bracket = 5-step `up.weight`, gates = B-local keys (A-key transfer fails ops: `87.5/3.59%`),
   readout = 5-step scratch on B's 256d bus (`norm5` only `55.6/79.2%`). A 10-step check gave
   ops `81.9%` solo (worse than 5-step `83.3%`) and pol `100%`; scratch5 remains selected.
-  Budget `$16.79/$30`.
+  Budget `$18.58/$30`.
 
 ### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
 
