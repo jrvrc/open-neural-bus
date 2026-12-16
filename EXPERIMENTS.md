@@ -2901,3 +2901,37 @@ ceiling; Phase 2's `100%` used hidden+bus and is not width-transferable).
 **factual h1** KV nor the `org_resolver` bus sensor; host-specific gate keys stay closed. Phase 4
 Exit Gate 4 is **not met**. Next hypotheses: 30-step factual adapt, B-side gate/key calibration, or
 hidden+bus B sensors (a retrain, not prompt-free migration).
+
+## Phase 4 hybrid — B gates + host-seated org (Modal T4, ~$0.49, 2026-12-16)
+
+**Preflight (implemented before launch).**
+- 50 neutral B prompts: bracket `neutral_max=0.7466`; sensors `org=0.8838`, `ops=0.3505`,
+  `pol=0.8332`. Thresholds set above each max, so neutral gate count is `0` and `MountedPPL drift=0`.
+- Task margins at calibration: bracket `0.0200` (task_min `0.9908`, thr `0.9708`); sensors
+  `org/ops/pol = 0.0200` each.
+- B probe dimension asserted `1792 = 1536 hidden + 256 bus`; org full head is `scratch`-instantiated,
+  never a weight copy from A's 1152d head.
+
+**Per-module adaptation on B (1.5B):**
+
+| module | A | B base | B adapted |
+|---|---|---|---|
+| `h1` factual | 100% | 0% | **30 steps = 100%** (5=14.3, 10=50) |
+| `bracket` | 100% | 0% | **5/10 steps = 100%** |
+| `org_resolver` | 51.4% (bus) | 4.2% | **full20 = 41.7%** (full10=33.3; bus best=30.6) |
+| `ops_intent` | 91.7% | 52.8% | **norm5 = 90.3%** |
+| `compliance_pii` | 100% | 39.6% | **scratch5 = 100%** |
+
+**Concurrent 4-turn pass (24 items).**
+- Bracket gate `24/24`; bracket exact **`24/24`**; forced by gate (deterministic fallback not needed).
+- Sensor gates: `org 0/24`, `ops 13/24`, `pol 0/24`; all-fire `0/24`.
+- Raw concurrent sims: `org 0.836-0.897` vs threshold `0.913`; `pol 0.693-0.798` vs `0.940`.
+  The atomic-turn calibration does **not** transfer to the 4-turn prompt.
+- Org predictions are a single class (`granite`) for all 24, i.e. a 20-step B full probe collapses to
+  majority; it is not a gate-only problem.
+- SQLite completion `100%`, exact `4.2%`, key contract `16.7%`, hallucinated `0`, leaks `0`.
+- `MountedPPL drift=0.0000%`; live rotation `K-ACME-00 -> K-MUT-77` passes.
+
+**Conclusion:** (a) 30-step factual adaptation succeeds for `h1`; (b) 10-20-step host-native
+`org_resolver` does not. Multi-tenant entity resolution still needs a full host-native retrain, and
+gate calibration must use the concurrent prompt distribution. Phase 4 Exit Gate remains unmet.
