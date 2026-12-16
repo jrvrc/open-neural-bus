@@ -335,7 +335,7 @@ def main():
 
     neutral = ("The quiet river runs through the old town. The market opens at dawn and closes at "
                "dusk. A cool wind moves across the fields while the birds return. ") * 8
-    nids = tok_b(neutral, return_tensors="pt").input_ids
+    nids = tok_b(neutral, return_tensors="pt").input_ids.to(rt_b.device)
     with torch.no_grad():
         base_ppl = float(torch.exp(model_b(input_ids=nids, labels=nids).loss))
     for mid in list(rt_b.cartridges):
