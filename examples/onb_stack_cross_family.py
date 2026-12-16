@@ -29,7 +29,7 @@ from scripts.phase2_signal_data import _p, build
 from scripts.phase3_dual_sided import _bracket_data, adapt_grad, eval_bracket
 from scripts.phase4_cross_host import adapt_head
 from scripts.phase4_slot0_pool import (cache_bus, local_contrast_key, local_span_key,
-                                      pooled, _augment)
+                                      pooled, augment_with_bracket as _augment)
 
 PPL_NEUTRAL = ("The quiet river runs through the old town. The market opens at dawn and closes "
                "at dusk. A cool wind moves across the fields while the birds return. ") * 8
