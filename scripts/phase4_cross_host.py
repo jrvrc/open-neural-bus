@@ -88,10 +88,11 @@ def factual_base(rt, cases):
 
 
 def fit_a(rt, rows, held, null, idle, labels, key, pos):
-    Xtr, Gtr = extract(rt, [r["prompt"] for r in rows], rt._p4_cache)
-    Xho, Gho = extract(rt, [r["prompt"] for r in held], rt._p4_cache)
-    Xnu, Gnu = extract(rt, [r["prompt"] for r in null], rt._p4_cache)
-    Xid, Gid = extract(rt, [r["prompt"] for r in idle], rt._p4_cache)
+    _, Gtr = extract(rt, [r["prompt"] for r in rows], rt._p4_cache)
+    _, Gho = extract(rt, [r["prompt"] for r in held], rt._p4_cache)
+    _, Gnu = extract(rt, [r["prompt"] for r in null], rt._p4_cache)
+    _, Gid = extract(rt, [r["prompt"] for r in idle], rt._p4_cache)
+    Xtr, Xho, Xnu, Xid = Gtr, Gho, Gnu, Gid
     lmap = {v: i for i, v in enumerate(labels)}
     ytr = torch.tensor([lmap[r[key]] for r in rows])
     yho = torch.tensor([lmap[r[key]] for r in held])
@@ -136,9 +137,10 @@ def adapt_head(base, Xtr, ytr, Xnull, Gtr, Gnull, steps, mode):
 
 
 def sensor_b(rt, sensor, rows, held, null, key, pos):
-    Xtr, Gtr = extract(rt, [r["prompt"] for r in rows], rt._p4_cache)
-    Xho, Gho = extract(rt, [r["prompt"] for r in held], rt._p4_cache)
-    Xnu, Gnu = extract(rt, [r["prompt"] for r in null], rt._p4_cache)
+    _, Gtr = extract(rt, [r["prompt"] for r in rows], rt._p4_cache)
+    _, Gho = extract(rt, [r["prompt"] for r in held], rt._p4_cache)
+    _, Gnu = extract(rt, [r["prompt"] for r in null], rt._p4_cache)
+    Xtr, Xho, Xnu = Gtr, Gho, Gnu
     lmap = {v: i for i, v in enumerate(sensor.labels)}
     ytr = torch.tensor([lmap[r[key]] for r in rows])
     yho = torch.tensor([lmap[r[key]] for r in held])
@@ -250,11 +252,11 @@ def main():
         bp, bt = br_held[i % len(br_held)]
         p4.append((f"{r['prompt']}\nUser: {bp}", bt, r))
     ps = [p for p, _, _ in p4]
-    X, G = extract(rt_b, ps, rt_b._p4_cache)
-    DX, DG = X.shape[1] // 3, G.shape[1] // 3
-    reads = {"org": chosen["org"].read(X[:, 0:DX], G[:, 0:DG]),
-             "ops": chosen["ops"].read(X[:, DX:2 * DX], G[:, DG:2 * DG]),
-             "pol": chosen["pol"].read(X[:, 2 * DX:3 * DX], G[:, 2 * DG:3 * DG])}
+    _, G = extract(rt_b, ps, rt_b._p4_cache)
+    DG = G.shape[1] // 3
+    reads = {"org": chosen["org"].read(G[:, 0:DG], G[:, 0:DG]),
+             "ops": chosen["ops"].read(G[:, DG:2 * DG], G[:, DG:2 * DG]),
+             "pol": chosen["pol"].read(G[:, 2 * DG:3 * DG], G[:, 2 * DG:3 * DG])}
     preds = {"org": [ORG_LABELS[i] for i in reads["org"]["index"].tolist()],
              "ops": [OPS_LABELS[i] for i in reads["ops"]["index"].tolist()],
              "pol": [POL_LABELS[i] for i in reads["pol"]["index"].tolist()]}
