@@ -120,6 +120,8 @@ def main():
     all_ps = list(pos["bracket"]) + list(pos["ops"]) + list(pos["pol"])
     for k in ("bracket", "ops", "pol"):
         all_ps += neg[k]
+    for rows in data.values():
+        all_ps += [r["prompt"] for r in rows if "prompt" in r]
     all_ps += gate_ps + neutral_ps
     cache = {}
     cache_bus(rt_a, all_ps, cache)
