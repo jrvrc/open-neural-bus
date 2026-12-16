@@ -166,7 +166,10 @@ def align_bracket(cart, u_a, u_b, prof_a, prof_b, a_ids, b_ids, slots):
         cart.slot_mlps[str(s)].up.weight.data = M.to(up.device, up.dtype) @ up
         J_t = u_a.float() @ decode_linear_map(sa).float()
         J_s = u_b.float() @ decode_linear_map(sb).float()
-        diag[str(s)] = float((J_s @ M - J_t).norm() / (J_t.norm() + 1e-8))
+        t_ids = torch.as_tensor(a_ids, dtype=torch.long)
+        s_ids = torch.as_tensor(b_ids, dtype=torch.long)
+        diag[str(s)] = float((J_s[s_ids] @ M - J_t[t_ids]).norm()
+                             / (J_t[t_ids].norm() + 1e-8))
     return diag
 
 
