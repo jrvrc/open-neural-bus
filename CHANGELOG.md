@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0] - 2026-12-16
+
+### Added
+- **Concurrent stack example** (`examples/onb_stack_demo.py`): trigger-anchored 256-d span readout
+  for `compliance_pii + ops_intent`, bracket cartridge, and live SQLite execution. Qwen2.5-1.5B:
+  `pii_leaks=0`, key contract `100%`, bracket `100%`, idle drift `0.0000%`, live
+  `K-ACME-00 -> K-MUT-77`; ONB `36.7` prompt tokens / `77.4 ms` vs JSON tool-calling `109.7` /
+  `125.7 ms` on the same T4 host.
+- **Span-pooled Slot-0 readout**: top-5 trigger-anchored pooling on the 256-d `S_bus`; Host A
+  ops/pol `91.7/100%` solo and `95.8/100%` concurrent; Host B `95.8/95.8%` concurrent.
+- Cross-family stack probe (`examples/onb_stack_cross_family.py`).
+
+### Findings
+- **Cross-family exact stack (Qwen2.5-0.5B -> SmolLM2-1.7B): NEGATIVE.** Bracket `0%`, ops
+  `87.5%`, pol `79.2%`, cofire `0/24`, PII leaks `2`. The factual-cartridge SmolLM2
+  `100/100/100` certification does not generalize to this concurrent sensor+bracket stack.
+
+### Changed
+- Version bumped to `0.5.0`.
+
 All notable changes to open-neural-bus are documented here.
 
 ## [0.4.1] - 2026-12-12
