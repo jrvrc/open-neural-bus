@@ -381,29 +381,35 @@ def main():
                 val = eval_fn(rt, cart, cases, args.max_new)
             table[vname] = val
         results[name] = table
-        if name == "bracket":
-            steps = [int(x) for x in args.adapt_steps.split(",") if x]
-            adapt = {}
-            for st in steps:
-                c = load_nmod(path, args.device)
-                adapt_cartridge(rt_b, c, br_train, steps=st, lr=5e-3, verbose=False)
-                adapt[st] = eval_bracket(rt_b, c, br_held)
-            results["bracket_adapt_B"] = adapt
-            adapt_pb = {}
-            for st in (5, 10):
-                c = load_nmod(path, args.device)
-                c = reseat(c, prof_a, prof_b, u_a, u_b, anchors=anchors, ridge=args.ridge)
-                adapt_cartridge(rt_b, c, br_train, steps=st, lr=5e-3, verbose=False)
-                adapt_pb[st] = eval_bracket(rt_b, c, br_held)
-            results["bracket_pullback_then_adapt_B"] = adapt_pb
-            print(f"[bracket-adapt] B={json.dumps(adapt)} | pullback+adapt={json.dumps(adapt_pb)}",
-                  flush=True)
         resid = held_residual(prof_a, prof_b, u_a, u_b, anchors, n=128)
         fres = full_residual(prof_a, prof_b, u_a, u_b, n=128)
         results[f"{name}_held_vocab_residual"] = resid
         results[f"{name}_full_vocab_residual"] = fres
         print(f"[{name}] {json.dumps(table)} | anchor_res={resid:.4f} full_res={fres:.4f}",
               flush=True)
+    import gc
+    del rt_a, model_a
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    steps = [int(x) for x in args.adapt_steps.split(",") if x]
+    adapt = {}
+    for st in steps:
+        c = load_nmod(br_dir, args.device)
+        adapt_cartridge(rt_b, c, br_train, steps=st, lr=5e-3, verbose=False)
+        adapt[st] = eval_bracket(rt_b, c, br_held)
+    results["bracket_adapt_B"] = adapt
+    adapt_pb = {}
+    for st in (5, 10):
+        c = load_nmod(br_dir, args.device)
+        c = reseat(c, prof_a, prof_b, u_a, u_b, anchors=anchors, ridge=args.ridge)
+        adapt_cartridge(rt_b, c, br_train, steps=st, lr=5e-3, verbose=False)
+        adapt_pb[st] = eval_bracket(rt_b, c, br_held)
+    results["bracket_pullback_then_adapt_B"] = adapt_pb
+    print(f"[bracket-adapt] B={json.dumps(adapt)} | pullback+adapt={json.dumps(adapt_pb)}",
+          flush=True)
+
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as fh:
         json.dump(results, fh, indent=2)
