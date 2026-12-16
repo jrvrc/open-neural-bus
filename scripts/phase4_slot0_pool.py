@@ -42,6 +42,25 @@ from scripts.phase4_slot0_decouple import neutral_corpus, _threshold  # noqa: E4
 VARIANTS = ("top1", "top3", "top5", "top8", "window3", "top3soft")
 
 
+def _turns_from_prompt(p: str) -> str:
+    lines = [ln[6:] for ln in p.splitlines() if ln.startswith("User: ")]
+    return " ".join(lines)
+
+
+def augment_with_bracket(rows, br_train):
+    """Add the same bracket-suffix background used by the mixed gate prompt."""
+    bodies = []
+    for bp, _ in br_train:
+        body = bp[len("User: "):] if bp.startswith("User: ") else bp
+        bodies.append(body.rsplit("Bracket:", 1)[0].rstrip() + "\nAssistant:")
+    out = list(rows)
+    for i, r in enumerate(rows):
+        c = dict(r)
+        c["prompt"] = f"User: {_turns_from_prompt(r['prompt'])} {bodies[i % len(bodies)]}"
+        out.append(c)
+    return out
+
+
 @torch.no_grad()
 def bus_tokens(rt, prompts):
     layer = rt.profile.slots[0].layer_idx
@@ -143,6 +162,7 @@ def main():
     for name, labels, keyname, split in (("ops", OPS_LABELS, "intent", "ops3"),
                                          ("pol", POL_LABELS, "policy", "pol3")):
         rows = list(data[f"{split}_train"]) + list(mix_train)
+        rows = augment_with_bracket(rows, br_train)
         held = list(data[f"{split}_held"])
         null = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
         best = None
@@ -210,6 +230,7 @@ def main():
         s_a, v = sensors_a[name]
         print(f"[B solo:{name}/{v}] zero-shot", flush=True)
         rows = list(data[f"{split}_train"]) + list(mix_train)
+        rows = augment_with_bracket(rows, br_train)
         held = list(data[f"{split}_held"])
         null = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
         Xtr = pooled(rows, keys_b[name], v, cache_b)
