@@ -17,6 +17,7 @@ If ``--profile`` is omitted, the host is calibrated onto ``ONB-Canon-v1`` on the
 """
 
 import argparse
+import bisect
 import json
 import os
 import sys
@@ -30,10 +31,11 @@ sys.path.insert(0, ROOT)
 
 from onb import ONBRuntime, auto_calibrate_threshold, calibrate_host, load_canon, load_nmod
 from onb.sensors import PrefillSensor
+from onb.slot0 import contrast_span_pool
 from onb.symbolic_runtime import SymbolicRuntime
 from scripts.org_resolver_data import TENANTS
-from scripts.phase2_concurrent_eval import OPS_LABELS, POL_LABELS, _features2
-from scripts.phase2_signal_data import INTENTS, POLICIES, build
+from scripts.phase2_concurrent_eval import OPS_LABELS, POL_LABELS
+from scripts.phase2_signal_data import build
 from scripts.phase3_dual_sided import _bracket_data, adapt_grad, eval_bracket
 
 PPL_NEUTRAL = ("The quiet river runs through the old town. The market opens at dawn and closes "
@@ -59,30 +61,92 @@ def load_host(path, device, dtype):
     return tok, model
 
 
-def fit_sensors(rt, data):
-    """Fit 256-d turn-end bus heads for ops and pol, using the same target-host bus."""
-    mix = data["mixed_train"]
+def _bus_tokens(rt, prompts):
+    layer = rt.profile.slots[0].layer_idx
+    out = []
+    for p in prompts:
+        ids = rt.tokenizer(p, return_tensors="pt").input_ids.to(rt.device)
+        hs = rt.model(input_ids=ids, output_hidden_states=True).hidden_states
+        out.append(rt.encode_bus(hs[layer + 1][0], 0).float().cpu())
+    return out
 
-    def fit(split, labels, key, pos):
+
+def _cache_bus(rt, prompts, cache):
+    todo = [p for p in dict.fromkeys(prompts) if p not in cache]
+    for p, h in zip(todo, _bus_tokens(rt, todo)):
+        cache[p] = h
+
+
+def _section_tokens(rt, prompt, idx, cache):
+    if prompt not in cache:
+        _cache_bus(rt, [prompt], cache)
+    enc = rt.tokenizer(prompt, return_tensors="pt", return_offsets_mapping=True)
+    starts = [i for i in range(len(prompt)) if prompt.startswith("User:", i)]
+    if not starts:
+        return cache[prompt]
+    offs = enc.offset_mapping[0].tolist()
+    keep = [j for j, (a, b) in enumerate(offs)
+            if b > a and bisect.bisect_right(starts, a) - 1 == idx]
+    return cache[prompt][keep] if keep else cache[prompt]
+
+
+def _span_key(rt, pos_rows, neg_rows, idx, cache):
+    """Trigger-only local key: the module turn minus tokens shared with the tenant turn."""
+    def collect(rows):
+        out = []
+        for r in rows:
+            p = r["prompt"]
+            if p not in cache:
+                _cache_bus(rt, [p], cache)
+            enc = rt.tokenizer(p, return_tensors="pt", return_offsets_mapping=True)
+            ids = enc.input_ids[0].tolist()
+            offs = enc.offset_mapping[0].tolist()
+            starts = [i for i in range(len(p)) if p.startswith("User:", i)]
+            if not starts:
+                out.append(cache[p])
+                continue
+            sec = [bisect.bisect_right(starts, a) - 1 for a, _ in offs]
+            tenant = {ids[j] for j, z in enumerate(sec) if z == 0}
+            keep = [j for j, z in enumerate(sec) if z == idx and ids[j] not in tenant]
+            if not keep:
+                keep = [j for j, z in enumerate(sec) if z == idx]
+            out.append(cache[p][keep])
+        return torch.cat(out, dim=0).mean(0)
+
+    return torch.nn.functional.normalize(collect(pos_rows) - collect(neg_rows), dim=-1).unsqueeze(0)
+
+
+def _pool(rows, key, cache, mode="top5"):
+    return torch.stack([contrast_span_pool(cache[r["prompt"]], key, mode) for r in rows])
+
+
+def fit_sensors(rt, data):
+    """Fit 256-d, trigger-anchored top-5 span heads for ops and pol on the target host."""
+    mix = data["mixed_train"]
+    cache = {}
+    all_rows = []
+    for rows in data.values():
+        all_rows += [r for r in rows if "prompt" in r]
+    _cache_bus(rt, [r["prompt"] for r in all_rows], cache)
+
+    def fit(split, labels, key, idx):
         train_rows = list(data[f"{split}_train"]) + list(mix)
         held_rows = list(data[f"{split}_held"])
         null_rows = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
-        Gtr = _features2(rt, [r["prompt"] for r in train_rows])[1]
-        Gho = _features2(rt, [r["prompt"] for r in held_rows])[1]
-        Gnu = _features2(rt, [r["prompt"] for r in null_rows])[1]
-        sl = slice(pos * 256, (pos + 1) * 256)
+        keyvec = _span_key(rt, data[f"{split}_train"], null_rows, idx, cache)
         lmap = {v: i for i, v in enumerate(labels)}
+        Xtr = _pool(train_rows, keyvec, cache)
+        Xho = _pool(held_rows, keyvec, cache)
+        Xnu = _pool(null_rows, keyvec, cache)
         ytr = torch.tensor([lmap[r[key]] for r in train_rows])
         yho = torch.tensor([lmap[r[key]] for r in held_rows])
-        sensor = PrefillSensor.fit(Gtr[:, sl], ytr, Gnu[:, sl], labels,
-                                   slot=pos, gate_X=Gtr[:, sl], gate_null=Gnu[:, sl])
-        acc, _ = sensor.accuracy(Gho[:, sl], yho)
-        return sensor, acc
+        sensor = PrefillSensor.fit(Xtr, ytr, Xnu, labels, slot=f"span{idx}")
+        acc, _ = sensor.accuracy(Xho, yho)
+        return sensor, keyvec, acc
 
-    ops, ops_acc = fit("ops3", OPS_LABELS, "intent", 1)
-    pol, pol_acc = fit("pol3", POL_LABELS, "policy", 2)
-    return ops, pol, {"ops_held": ops_acc, "pol_held": pol_acc}
-
+    ops, ops_key, ops_acc = fit("ops3", OPS_LABELS, "intent", 1)
+    pol, pol_key, pol_acc = fit("pol3", POL_LABELS, "policy", 2)
+    return (ops, pol), (ops_key, pol_key), {"ops_held": ops_acc, "pol_held": pol_acc}, cache
 
 def measure_ppl(model, tok, device, prompt=PPL_NEUTRAL):
     ids = tok(prompt, return_tensors="pt").input_ids.to(device)
@@ -115,16 +179,15 @@ def main():
     rt.mode = "off"
 
     data = build()
-    ops, pol, sensor_metrics = fit_sensors(rt, data)
-    sensors = (ops, pol)
+    sensors, sensor_keys, sensor_metrics, cache = fit_sensors(rt, data)
     comb = data["combined"]
     print(f"[sensors] ops={sensor_metrics['ops_held']*100:.1f}% "
           f"pol={sensor_metrics['pol_held']*100:.1f}%", flush=True)
 
-    # One prefill for both sensor heads on all held combined dialogues.
-    Xc, Gc = _features2(rt, [r["prompt"] for r in comb])
-    reads = {"ops": sensors[0].read(Gc[:, 256:512], Gc[:, 256:512]),
-             "pol": sensors[1].read(Gc[:, 512:768], Gc[:, 512:768])}
+    # A single prompt, two trigger-anchored top-5 readouts.
+    Xc_ops = _pool(comb, sensor_keys[0], cache)
+    Xc_pol = _pool(comb, sensor_keys[1], cache)
+    reads = {"ops": sensors[0].read(Xc_ops), "pol": sensors[1].read(Xc_pol)}
     preds = {"ops": [OPS_LABELS[i] for i in reads["ops"]["index"].tolist()],
              "pol": [POL_LABELS[i] for i in reads["pol"]["index"].tolist()]}
 
@@ -187,9 +250,11 @@ def main():
         onb_tokens.append(int(ids.shape[1]))
 
         def onb_step():
-            x, g = _features2(rt, [r["prompt"]])
-            ops = sensors[0].read(g[:, 256:512], g[:, 256:512])
-            pol = sensors[1].read(g[:, 512:768], g[:, 512:768])
+            bus = _bus_tokens(rt, [r["prompt"]])[0]
+            xo = contrast_span_pool(bus, sensor_keys[0], "top5")
+            xp = contrast_span_pool(bus, sensor_keys[1], "top5")
+            ops = sensors[0].read(xo.unsqueeze(0))
+            pol = sensors[1].read(xp.unsqueeze(0))
             db = SymbolicRuntime.build_demo(":memory:", TENANTS)
             return db.handle(r["tenant"], OPS_LABELS[int(ops["index"][0])],
                              POL_LABELS[int(pol["index"][0])], r["payload"])
