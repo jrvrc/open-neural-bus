@@ -39,6 +39,14 @@ from scripts.phase4_cross_host import (  # noqa: E402
 NEUTRAL = [_p(IDLE[i % len(IDLE)], "Thanks.", "No action needed.") for i in range(50)]
 
 
+def pick_threshold(neutral, task, margin=0.02):
+    n, t = max(neutral), min(task)
+    lo, hi = n + 1e-3, t - margin
+    feasible = hi > lo
+    return {"thr": hi if feasible else lo, "neutral_max": n, "task_min": t,
+            "margin": t - (hi if feasible else lo), "feasible": feasible}
+
+
 def centroid_gate(s, Gtr, ytr, Gnull):
     c = clone_sensor(s)
     cent = torch.stack([Gtr[ytr == k].mean(0) for k in range(int(ytr.max()) + 1)])
@@ -65,7 +73,11 @@ def sensor_b2(rt, sensor, rows, held, null, key, pos, bus_steps, full_steps):
     Ftr, Fho, Fnu = (torch.cat([Htr, Gtr], 1), torch.cat([Hho, Gho], 1),
                      torch.cat([Hnu, Gnu], 1))
     base_acc, _ = sensor.accuracy(Gho[:, sxb], yho)
-    out = {"B_zero": base_acc, "variants": {}}
+    full_dim = Ftr.shape[1] // 3
+    hidden_dim, bus_dim = Htr.shape[1] // 3, Gtr.shape[1] // 3
+    assert full_dim == hidden_dim + bus_dim, (full_dim, hidden_dim, bus_dim)
+    out = {"B_zero": base_acc, "variants": {}, "full_dim": full_dim,
+           "hidden_dim": hidden_dim, "bus_dim": bus_dim}
     best = None
     candidates = []
     for mode in ("w", "norm", "scratch"):
@@ -94,15 +106,13 @@ def sensor_b2(rt, sensor, rows, held, null, key, pos, bus_steps, full_steps):
     tr_sims = gate_sims(chosen, Gtr, sg)
     ho_sims = gate_sims(chosen, Gho, sg)
     ne_sims = gate_sims(chosen, Gne, sg)
-    chosen.gate_threshold = float(ne_sims.max()) + 1e-3
+    info = pick_threshold(ne_sims.tolist(), ho_sims.tolist())
+    chosen.gate_threshold = info["thr"]
     fire_held = float((ho_sims > chosen.gate_threshold).float().mean())
-    if fire_held == 0:
-        chosen.gate_threshold = float(tr_sims.min()) - 1e-3
-        fire_held = float((ho_sims > chosen.gate_threshold).float().mean())
     out.update({"chosen": tag, "chosen_held": acc, "chosen_feature": feat,
                 "chosen_fire": fire_held, "chosen_neutral_fire":
                 float((ne_sims > chosen.gate_threshold).float().mean()),
-                "gate_threshold": chosen.gate_threshold})
+                "gate_threshold": chosen.gate_threshold, "gate": info})
     return chosen, out
 
 
@@ -218,10 +228,15 @@ def main():
             model_b(input_ids=ids)
         return float(rt_b.last_sims.get(br.module_id, 0.0))
 
-    thr = max(sim(p) for p in NEUTRAL) + 1e-3
+    nsims = [sim(p) for p in NEUTRAL]
+    tsims = [sim(p) for p in ps]
+    ginfo = pick_threshold(nsims, tsims)
+    thr = ginfo["thr"]
     rt_b.sim_thresholds[br.module_id] = thr
-    print(f"[gate] bracket thr={thr:.4f} task_fire="
-          f"{sum(int(sim(p) > thr) for p in ps)/len(ps)*100:.0f}%", flush=True)
+    print(f"[gate] bracket thr={thr:.4f} neutral_max={ginfo['neutral_max']:.4f} "
+          f"task_min={ginfo['task_min']:.4f} margin={ginfo['margin']:.4f} "
+          f"feasible={ginfo['feasible']} task_fire="
+          f"{sum(int(s > thr) for s in tsims)/len(tsims)*100:.0f}%", flush=True)
 
     H, G = extract(rt_b, ps, rt_b._p4_cache)
     Ffull = torch.cat([H, G], dim=1)
@@ -250,7 +265,7 @@ def main():
         return tok_b.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
 
     all4 = {"n": 0, "sensor_all": 0, "bracket_fire": 0, "bracket_forced": 0,
-            "bracket_exact": 0}
+            "bracket_exact": 0, "gate_info": ginfo}
     exact_e2e = key_ok = ok = leaks = hallucinated = 0
     for i, (p, target, r) in enumerate(p4):
         all4["n"] += 1
@@ -261,7 +276,15 @@ def main():
         all4["bracket_fire"] += int(fire)
         all4["bracket_forced"] += int(forced)
         text = gen(p, forced)
-        all4["bracket_exact"] += int(text.strip() == target.strip())
+        bex = int(text.strip() == target.strip())
+        all4["bracket_exact"] += bex
+        print(f"[item {i:02d}] gates org={int(reads['org']['fired'][i])} "
+              f"ops={int(reads['ops']['fired'][i])} pol={int(reads['pol']['fired'][i])} "
+              f"brk={int(fire)} | sims org={float(reads['org']['gate'][i]):.3f} "
+              f"ops={float(reads['ops']['gate'][i]):.3f} "
+              f"pol={float(reads['pol']['gate'][i]):.3f} brk={sim(p):.3f}/{thr:.3f} | "
+              f"preds tenant={preds['org'][i]} intent={preds['ops'][i]} "
+              f"pii={preds['pol'][i]} brk_exact={bex}", flush=True)
 
         db = SymbolicRuntime.build_demo(":memory:", TENANTS)
         expected = db.resolve(r["tenant"])
@@ -316,6 +339,8 @@ def main():
               "h1": {"A": h1_a, "B": h1_b}, "bracket": {"A": br_a, "B": br_b},
               "sensors": sensor_report, "all4": all4, "end_to_end": e2e,
               "mounted_ppl": {"base": base_ppl, "mounted": mount_ppl, "drift": drift},
+              "gate_checks": {"bracket": ginfo, "sensors": {
+                  k: v.get("gate") for k, v in sensor_report.items() if "gate" in v}},
               "live_mutation": live, "gate_threshold": thr,
               "architecture": {"bracket": "5-step up", "policy": "5-step head",
                                "ops": "5-step norm", "org": "B hidden+bus 10/20",
