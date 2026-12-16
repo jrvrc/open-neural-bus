@@ -92,7 +92,7 @@ def reseat(cart, prof_a, prof_b, u_a, u_b, anchors=None, perm=None, ridge=1e-4):
         M = _solve_alignment(u_a, u_b, sa, sb, ridge=ridge, teacher_row_ids=t_ids,
                              student_row_ids=s_ids)
         up = cart.slot_mlps[str(s)].up.weight.data
-        cart.slot_mlps[str(s)].up.weight.data = (M.cpu().to(up.dtype) @ up)
+        cart.slot_mlps[str(s)].up.weight.data = (M.to(up.device, up.dtype) @ up)
     return cart
 
 
