@@ -2935,3 +2935,9 @@ hidden+bus B sensors (a retrain, not prompt-free migration).
 **Conclusion:** (a) 30-step factual adaptation succeeds for `h1`; (b) 10-20-step host-native
 `org_resolver` does not. Multi-tenant entity resolution still needs a full host-native retrain, and
 gate calibration must use the concurrent prompt distribution. Phase 4 Exit Gate remains unmet.
+
+**Decision (2026-12-16): accepted the Phase 4 negative boundary.** No full host-native `org_resolver`
+retrain. Closed facts: procedural `bracket` transfers (100%); factual `h1` transfers only at 30 steps
+(100%, vs 14/50% at 5/10); low-step `org_resolver` collapses (best full20 41.7%); gates are
+host/task-distribution specific; Phase 3 shared-anchor pullback remains negative. No Phase 4 pass is
+claimed. Budget frozen at `$14.50/$30`; no further GPU runs for this milestone.
