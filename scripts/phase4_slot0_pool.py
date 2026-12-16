@@ -146,9 +146,15 @@ def main():
         held = list(data[f"{split}_held"])
         null = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
         best = None
+        variant_metrics = {}
+        truth_rows = [{"prompt": p, keyname: r["row"][keyname]}
+                      for p, r in zip(gate_ps, mixed)]
         for v in VARIANTS:
             s, acc, *_ = fit_head(rows, held, null, keys[name], labels, keyname, v, cache)
-            print(f"[A solo:{name}/{v}] held={acc*100:.1f}%", flush=True)
+            Xm_v = pooled(truth_rows, keys[name], v, cache)
+            conc_v, _, _ = read_metrics(s, truth_rows, Xm_v, labels, keys[name], keyname)
+            variant_metrics[v] = {"solo": acc, "concurrent": conc_v}
+            print(f"[A solo:{name}/{v}] held={acc*100:.1f}% conc={conc_v*100:.1f}%", flush=True)
             if best is None or acc > best[0]:
                 best = (acc, v, s)
         acc, v, s = best
@@ -160,6 +166,7 @@ def main():
         fired = [float(contrast_scores(cache[p], keys[name]).max()) > gates[name]["thr"]
                  for p in gate_ps]
         report["host_a"][name] = {"variant": v, "solo_held": acc, "concurrent_acc": conc,
+                                  "variant_metrics": variant_metrics,
                                   "n_fire": int(sum(fired)), "n_mixed": len(gate_ps)}
         print(f"[A read:{name}] variant={v} solo={acc*100:.1f}% concurrent={conc*100:.1f}%",
               flush=True)
