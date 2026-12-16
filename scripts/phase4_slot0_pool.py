@@ -97,9 +97,13 @@ def section_bus(rt, prompt, idx, cache):
 
 
 def local_contrast_key(rt, pos_rows, neg_rows, idx, cache):
-    pos = torch.cat([section_bus(rt, r["prompt"], idx, cache) for r in pos_rows], dim=0)
-    neg = torch.cat([section_bus(rt, r["prompt"], idx, cache) for r in neg_rows], dim=0)
-    return torch.nn.functional.normalize(pos.mean(0) - neg.mean(0), dim=-1).unsqueeze(0)
+    """Local turn direction after subtracting the shared tenant turn (turn 0)."""
+    def mean_turn(rows, turn):
+        return torch.cat([section_bus(rt, r["prompt"], turn, cache) for r in rows], dim=0).mean(0)
+
+    pos = mean_turn(pos_rows, idx) - mean_turn(pos_rows, 0)
+    neg = mean_turn(neg_rows, idx) - mean_turn(neg_rows, 0)
+    return torch.nn.functional.normalize(pos - neg, dim=-1).unsqueeze(0)
 
 
 def contrast_key(rt, pos, neg, cache):
