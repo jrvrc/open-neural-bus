@@ -3056,9 +3056,24 @@ All-3 cofire `24/24`; thresholds and neutral margins unchanged from the hardened
   probe is still tiny/fast, and the distinction is explicit here.
 - B zero-shot A readout heads are weak (`18.1 / 25.0%`); scratch5 is the passing path.
 - All-3 B cofire `24/24`, bracket 5-step exact `24/24`.
-- B ops solo `83.3%` at 5 steps is under-converged, not a blocker; concurrent is `95.8%`. A
-  10-step check is optional for solo parity and was not run.
+- B ops solo `83.3%` at 5 steps is under-converged, not a blocker; concurrent is `95.8%`.
+  A 10-step check was run and did **not** help: see below.
 - This is the first readout where ops and pol hold on the **same** single-turn concurrent prompt;
   prior `h_-1` / `h_t*` / concat readouts were `33-75%`.
 
-**Budget:** `$15.81/$30`.
+### Host-B 10-step readout check (same branch, ~$0.11)
+
+| module | fit | solo held | concurrent |
+|---|---|---:|---:|
+| ops | w5 / w10 | 18.1% / 38.9% | — |
+| ops | norm5 / norm10 | 55.6% / 70.8% | — |
+| ops | **scratch5 / scratch10** | **83.3% / 81.9%** | **95.8%** |
+| pol | w5 / w10 | 60.4% / 75.0% | — |
+| pol | norm5 / norm10 | 79.2% / 81.2% | — |
+| pol | **scratch5 / scratch10** | **100% / 100%** | **95.8%** |
+
+Ten scratch steps are not a monotonic improvement: ops drops from `83.3%` to `81.9%` solo, while
+pol stays `100%`. The selected B readout remains **scratch5**; the 10-step result is recorded, not
+promoted. Bracket remains the 5-step `up.weight` adaptation (`100%` exact).
+
+**Budget:** `$15.92/$30`.
