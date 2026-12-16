@@ -252,13 +252,13 @@ def main():
     ytr = torch.tensor([lmap[r["tenant"]] for r in org["train"]])
     yho = torch.tensor([lmap[r["tenant"]] for r in org["held"]])
     slots = tuple(int(x) for x in args.sensor_slots.split(",") if x != "")
-    Xtr = bus_features(rt_a, tr_p, slots)
-    Xho = bus_features(rt_a, ho_p, slots)
-    Xnu = bus_features(rt_a, nu_p, slots)
+    Xtr = bus_features(rt_a, tr_p, slots).cpu()
+    Xho = bus_features(rt_a, ho_p, slots).cpu()
+    Xnu = bus_features(rt_a, nu_p, slots).cpu()
     sensor = PrefillSensor.fit(Xtr, ytr, Xnu, labels=[t[0] for t in TENANTS],
                                slot=str(slots), gate_X=Xtr, gate_null=Xnu)
     sensor_a, _ = sensor.accuracy(Xho, yho)
-    Xho_b = bus_features(rt_b, ho_p, slots)
+    Xho_b = bus_features(rt_b, ho_p, slots).cpu()
     sensor_b, _ = sensor.accuracy(Xho_b, yho)
     sb = sensor.read(Xho_b)
     print(f"[sensor] bus zero-shot A={sensor_a*100:.1f}% B={sensor_b*100:.1f}% "
