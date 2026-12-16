@@ -130,12 +130,49 @@ def _canonical_data(tok, n_train=160, n_held=40):
     return train, held
 
 
+def _bracket_data(tok, n_train=160, n_held=40):
+    spec = importlib.util.spec_from_file_location(
+        "tf", os.path.join(ROOT, "scripts", "t_formal_cpu.py"))
+    tf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tf)
+
+    def single(ws):
+        return [w for w in ws if len(tok.encode(" " + w, add_special_tokens=False)) == 1]
+
+    def example(rng, names, cities):
+        f = {"name": rng.choice(names), "age": rng.randint(18, 70), "city": rng.choice(cities)}
+        prompt = ("Convert to bracket form [key=value] with no spaces: "
+                  + ", ".join(f"{k}={v}" for k, v in f.items()) + "\nBracket:")
+        target = " " + "".join(f"[{k}={v}]" for k in ("name", "age", "city"))
+        return prompt, target
+
+    rng = random.Random(0)
+    tn, tc = single(tf.TRAIN_NAMES), single(tf.TRAIN_CITIES)
+    hn, hc = single(tf.HELD_NAMES), single(tf.HELD_CITIES)
+    return ([example(rng, tn, tc) for _ in range(n_train)],
+            [example(rng, hn, hc) for _ in range(n_held)])
+
+
+def full_residual(prof_a, prof_b, u_a, u_b, n=256, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    held = torch.randperm(u_a.shape[0], generator=g).tolist()[:n]
+    rels = []
+    for s in sorted(prof_a.slots):
+        sa, sb = prof_a.slots[s], prof_b.slots[s]
+        M = _solve_alignment(u_a, u_b, sa, sb, ridge=1e-4)
+        J_t = u_a.float() @ decode_linear_map(sa).to(u_a.device).float()
+        J_s = u_b.float() @ decode_linear_map(sb).to(u_b.device).float()
+        rels.append(float((J_s[held] @ M - J_t[held]).norm() / J_t[held].norm()))
+    return sum(rels) / len(rels)
+
+
 def eval_tformal(rt, cart, held, max_new=40):
     for mid in list(rt.cartridges):
         rt.unmount(mid)
-    rt.mount(cart)
+    if cart is not None:
+        rt.mount(cart)
     rt.mode = "eval"
-    rt.sim_threshold, rt.sim_thresholds = -1.0, {}
+    rt.sim_threshold, rt.sim_thresholds = (-1.0, {}) if cart is not None else (0.6, {})
     rt.stage_schedule = None
     rt.register_writers = None
     rt.cascade_slot = None
@@ -153,6 +190,25 @@ def eval_tformal(rt, cart, held, max_new=40):
         except ValueError:
             pass
     return {"canonical_exact": exact / len(held), "content_exact": content / len(held)}
+
+
+def eval_bracket(rt, cart, held, max_new=32):
+    for mid in list(rt.cartridges):
+        rt.unmount(mid)
+    if cart is not None:
+        rt.mount(cart)
+    rt.mode = "eval"
+    rt.sim_threshold, rt.sim_thresholds = (-1.0, {}) if cart is not None else (0.6, {})
+    rt.stage_schedule = None
+    exact = 0
+    for prompt, target in held:
+        ids = rt.tokenizer(prompt, return_tensors="pt").input_ids.to(rt.device)
+        with torch.no_grad():
+            out = rt.model.generate(ids, max_new_tokens=max_new, do_sample=False,
+                                    pad_token_id=rt.tokenizer.eos_token_id)
+        text = rt.tokenizer.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
+        exact += int(text.strip() == target.strip())
+    return {"bracket_exact": exact / len(held)}
 
 
 def _h1_facts(tok):
@@ -239,6 +295,18 @@ def main():
         save_nmod(tformal, args.tformal_dir)
         print(f"[tformal] trained+saved {args.tformal_dir}", flush=True)
 
+    br_train, br_held = _bracket_data(tok_a)
+    br_dir = os.path.join(os.path.dirname(args.tformal_dir) or ".", "bracket")
+    if os.path.exists(os.path.join(br_dir, "manifest.json")):
+        bracket = load_nmod(br_dir, args.device)
+        print(f"[bracket] loaded {br_dir}", flush=True)
+    else:
+        bracket = train_cartridge(rt_a, "org.onb.bracket", br_train, rank=64, steps=200,
+                                  lr=3e-3, batch_size=8, verbose=True)
+        os.makedirs(br_dir, exist_ok=True)
+        save_nmod(bracket, br_dir)
+        print(f"[bracket] trained+saved {br_dir}", flush=True)
+
     facts, h1_held = _h1_facts(tok_a)
     h1_path = os.path.join(args.carts, "h1")
     h1 = load_nmod(h1_path, args.device) if os.path.isdir(h1_path) else None
@@ -261,49 +329,63 @@ def main():
     Xho_b = bus_features(rt_b, ho_p, slots).cpu()
     sensor_b, _ = sensor.accuracy(Xho_b, yho)
     sb = sensor.read(Xho_b)
-    print(f"[sensor] bus zero-shot A={sensor_a*100:.1f}% B={sensor_b*100:.1f}% "
-          f"fireB={float(sb['fired'].float().mean())*100:.0f}%", flush=True)
+    anchor_prompts = ANCHOR_PROBES[:512]
+    XA = bus_features(rt_a, anchor_prompts, slots).cpu()
+    XB = bus_features(rt_b, anchor_prompts, slots).cpu()
+    R = torch.linalg.solve(XB.T @ XB + 1e-2 * torch.eye(XB.shape[1]), XB.T @ XA)
+    Xho_b_map = Xho_b @ R
+    sensor_map, _ = sensor.accuracy(Xho_b_map, yho)
+    sb_map = sensor.read(Xho_b_map)
+    print(f"[sensor] bus A={sensor_a*100:.1f}% B_zero={sensor_b*100:.1f}% "
+          f"B_anchor_map={sensor_map*100:.1f}% (fire {float(sb_map['fired'].float().mean())*100:.0f}%)",
+          flush=True)
 
     results = {"hosts": {"A": args.host_a, "B": args.host_b}, "n_anchors": n_anchor,
                "sensor": {"A_bus": sensor_a, "B_bus_zero_shot": sensor_b,
+                          "B_bus_anchor_map": sensor_map,
                           "B_bus_fire": float(sb["fired"].float().mean())}}
-    variants = {"A": None, "B_none": None, "B_full": None, "B_shuffle": "shuffle",
-                f"B_anchor{n_anchor}": "anchor"}
+    variants = {"A": None, "B_base": "base", "B_none": None, "B_full": None,
+                "B_shuffle": "shuffle", f"B_anchor{n_anchor}": "anchor"}
     for n in (64, 128, 256, 512, 1024):
         if n <= n_anchor:
             variants[f"B_anchor{n}"] = "anchor"
 
-    for name, base in (("tformal", tformal), ("h1", h1)):
+    specs = (("tformal", tformal, held, eval_tformal, args.tformal_dir),
+             ("bracket", bracket, br_held, eval_bracket, br_dir),
+             ("h1", h1, h1_held, eval_factual, h1_path))
+    for name, base, cases, eval_fn, path in specs:
         if base is None:
             continue
         table = {}
         for vname, kind in variants.items():
-            cart = load_nmod(args.tformal_dir if name == "tformal" else h1_path, args.device)
-            if vname.startswith("B_") and vname != "B_none":
-                if kind == "anchor":
-                    n = int(vname.split("anchor")[1])
-                    cart = reseat(cart, prof_a, prof_b, u_a, u_b, anchors=anchors[:n],
-                                  ridge=args.ridge)
-                elif kind == "shuffle":
-                    perm = torch.randperm(len(anchors)).tolist()
-                    cart = reseat(cart, prof_a, prof_b, u_a, u_b, anchors=anchors, perm=perm,
-                                  ridge=args.ridge)
-                elif kind == "full":
-                    cart = reseat(cart, prof_a, prof_b, u_a, u_b, ridge=args.ridge)
-            if vname == "A":
-                val = (eval_tformal(rt_a, cart, held, args.max_new) if name == "tformal"
-                       else eval_factual(rt_a, cart, h1_held))
+            if kind == "base":
+                cart = None
             else:
-                val = (eval_tformal(rt_b, cart, held, args.max_new) if name == "tformal"
-                       else eval_factual(rt_b, cart, h1_held))
+                cart = load_nmod(path, args.device)
+                if kind in ("anchor", "shuffle", "full"):
+                    if kind == "anchor":
+                        n = int(vname.split("anchor")[1])
+                        cart = reseat(cart, prof_a, prof_b, u_a, u_b, anchors=anchors[:n],
+                                      ridge=args.ridge)
+                    elif kind == "shuffle":
+                        perm = torch.randperm(len(anchors)).tolist()
+                        cart = reseat(cart, prof_a, prof_b, u_a, u_b, anchors=anchors,
+                                      perm=perm, ridge=args.ridge)
+                    else:
+                        cart = reseat(cart, prof_a, prof_b, u_a, u_b, ridge=args.ridge)
+            rt = rt_a if vname == "A" else rt_b
+            if name == "h1":
+                val = eval_fn(rt, cart, cases) if cart is not None else 0.0
+            else:
+                val = eval_fn(rt, cart, cases, args.max_new)
             table[vname] = val
         results[name] = table
         resid = held_residual(prof_a, prof_b, u_a, u_b, anchors, n=128)
+        fres = full_residual(prof_a, prof_b, u_a, u_b, n=128)
         results[f"{name}_held_vocab_residual"] = resid
-        print(f"[{name}] {json.dumps(table)} | held_vocab_residual={resid:.4f}", flush=True)
-
-    results["tformal"]["B_anchor_held_residual"] = held_residual(
-        prof_a, prof_b, u_a, u_b, anchors, n=128)
+        results[f"{name}_full_vocab_residual"] = fres
+        print(f"[{name}] {json.dumps(table)} | anchor_res={resid:.4f} full_res={fres:.4f}",
+              flush=True)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as fh:
         json.dump(results, fh, indent=2)
