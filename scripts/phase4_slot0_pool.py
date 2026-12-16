@@ -141,6 +141,9 @@ def main():
         all_ps += neg[k]
     for rows in data.values():
         all_ps += [r["prompt"] for r in rows if "prompt" in r]
+    for split in ("ops3", "pol3"):
+        aug = augment_with_bracket(list(data[f"{split}_train"]) + list(mix_train), br_train)
+        all_ps += [r["prompt"] for r in aug]
     all_ps += gate_ps + neutral_ps
     cache = {}
     cache_bus(rt_a, all_ps, cache)
