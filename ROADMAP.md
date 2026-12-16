@@ -419,6 +419,17 @@ end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
   turns even though idle is `0`; host copying is model-limited.
 - **$0 spent** (all CPU; feature cache `/tmp/phase2_feat_delta3.pt`); no GPU used.
 
+**Slot-0 prompt-dilution follow-up (2026-12-16, `exp/slot0-prompt-max`, Modal T4 ~$0.14): GATE PASS.**
+- Dropped `org_resolver`; tested `[bracket, compliance_pii, ops_intent]` on one single-turn mixed
+  prompt. Final-token/pooled gates co-fire `0/24`; **token max-pool + per-module contrast key**
+  co-fires **`24/24`** with bracket exact `23/24`, `MountedPPL drift=0.0000%`, and neutral gate
+  score `0.103 < 0.104`. This fixes the reported `pol 0.693 < 0.940` dilution.
+- A private 24d projection (`onb/slot0.py`) was implemented and tested: ops/pol `100%`, bracket
+  `70.8%` (task/neutral overlap); not selected. Local-token sensor **readout** remains weak
+  (`ops 50%`, `pol 29.2%`) because heads are turn-end trained; gate story is complete, readout
+  story is not.
+- Budget `$14.64/$30`; no further GPU needed for this milestone.
+
 ### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
 
 Directly attacks prompt-free `up.weight` re-seating using the `W_U` invariance finding:
