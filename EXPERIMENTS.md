@@ -2941,3 +2941,39 @@ retrain. Closed facts: procedural `bracket` transfers (100%); factual `h1` trans
 (100%, vs 14/50% at 5/10); low-step `org_resolver` collapses (best full20 41.7%); gates are
 host/task-distribution specific; Phase 3 shared-anchor pullback remains negative. No Phase 4 pass is
 claimed. Budget frozen at `$14.50/$30`; no further GPU runs for this milestone.
+
+## Slot-0 prompt dilution — private projections + token max-pool (Modal T4, ~$0.14, 2026-12-16)
+
+**Scope.** Dropped `org_resolver`; tested `[bracket, compliance_pii, ops_intent]` on Host A
+`Qwen2.5-0.5B` with one **single-turn mixed prompt** containing tenant + intent + PII + bracket
+request + a generic `Assistant:` suffix. This is the case where a final/pooled vector loses the
+local triggers. Gate prompt ends generic; generation prompt ends `Bracket:`.
+
+**Gate readouts (24 mixed, 51 neutral incl. the PPL text).**
+
+| mode | bracket fire | ops fire | pol fire | all-3 cofire | bracket exact |
+|---|---|---|---|---|---|
+| final token | 95.8% | 0% | 0% | 0% | 91.7% |
+| pooled mean | 58.3% | 0% | 0% | 0% | 54.2% |
+| token max (raw keys) | 100% | 0% | 0% | 0% | 95.8% |
+| token max + prompt-mean center | 100% | 20.8% | 0% | 0% | 95.8% |
+| token max + contrast key | **100%** | **100%** | **100%** | **100%** | **95.8%** |
+| private 24d projection (hard) | 70.8% | 100% | 100% | 70.8% | 66.7% |
+| private 24d projection (soft) | 70.8% | 100% | 100% | 70.8% | 66.7% |
+
+- **Winner: `token_max_contrast`.** Per-module token-level contrast key
+  `normalize(mean(positive tokens) - mean(neutral tokens))`; score
+  `max_t cos(h_t, key_m)`. Thresholds are neutral max + `1e-3`:
+  bracket `0.104` (nmax `0.103`), ops `0.137` (`0.136`), pol `0.140` (`0.139`).
+  Task minima: bracket `0.325`, ops `0.308`, pol `0.289`; all `24/24` fire.
+- **PPL:** `BarePPL=MountedPPL=1.65163254737854`, drift **`0.0000%`**; bracket gate on PPL text
+  `0.103 < 0.104`. No neutral false fire.
+- **Private projection:** implemented (`onb/slot0.py`, `P_rank=24`) with per-module contrast-first
+  PCA + private key and optional sigmoid soft gate. Ops/pol reach `100%`, but bracket remains
+  `70.8%` because task/neutral projections overlap (`task_min 0.633` vs `thr 0.662`). It was not
+  selected over the contrast key.
+- **Caveat:** local-token **head readout** is still weak (`ops 50%`, `pol 29.2%`) because the
+  Phase-2 sensor heads were trained on turn-end/final features, not local trigger tokens. Gating is
+  solved; token-level readout needs a token-trained head if the behavior (not just the gate) must be
+  concurrent. `T_pullback` remains negative; no cross-host claim changed.
+- **Cost:** `~$0.14` Modal T4; no further GPU needed for the gate story.
