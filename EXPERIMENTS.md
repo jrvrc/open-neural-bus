@@ -2845,3 +2845,30 @@ slice heads reached `100%`. Feature caching (`/tmp/phase2_feat_delta3.pt`) makes
 
 Caveats: closed-set 24 tenants; hard-negative (tenant-only) prompts still false-fire the action/
 policy gates, though idle prompts are clean; host copying is limited by the 0.5B model. No GPU spent.
+
+## Phase 3 — dual-sided pullback 0.5B → 1.5B (Modal T4, ~$1.15, 2026-12-16)
+
+**Setup.** Host A `Qwen2.5-0.5B` (profile + carts), Host B `Qwen2.5-1.5B` (calibrated against A's
+reference anchors; alignment cos `0.76-0.85`). 1200 shared single-token anchors; per-slot bus map
+`T_pullback` solved from `W_U_A @ L_A` vs `W_U_B @ L_B` (anchor-only, full-vocab reference, shuffled
+control); composed into `up.weight`. Also a base-failing **bracket** T_formal (`[name=..][age=..][city=..]`)
+and the `h1` factual cart.
+
+| target | A | 1.5B base | zero-shot (none) | full-vocab | anchor 256 | shuffled |
+|---|---|---|---|---|---|---|
+| bracket exact | 100% | 0% | 0% | 0% | 0% | 0% |
+| h1 held | 100% | 0% | 0% | 0% | 0% | 0% |
+| canonical exact | 77.5% | 0% | 100%* | 100%* | 65% | 0% |
+
+`*` canonical JSON is a ceiling: 1.5B base content is `100%`; the 0.5B cart is not needed.
+
+**Why zero-shot fails:** the 256-d canonical bus is not linearly host-invariant at this gap.
+Held-vocabulary residual `||J_B M - J_A||/||J_A|| = 0.87` (full vocab) and `1.06` (anchors), i.e. no
+`256x256` map reproduces the logit pullback. The shuffled control is worse. Sensor bus zero-shot
+`12.5%` (A `87.5%`); an anchor-ridge bus map made it `4.2%`.
+
+**Fallback (passes):** gradient-accumulation adaptation of B's `up` only, 5 steps = **100%** bracket
+(10 steps = 100%); pullback-then-adapt 5/10 = `80% / 82.5%`. So cross-host migration is cheap
+(5 steps) but still needs a few task examples; the prompt-free pullback premise is refuted for this
+host pair. `onb/align.py` now supports row-restricted (shared-anchor) solves; tests cover full,
+anchored, and shuffled maps.
