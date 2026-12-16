@@ -216,17 +216,6 @@ def augment_with_context(rows: list[dict], suffixes: list[str]) -> list[dict]:
     return out
 
 
-def augment_with_turns(rows: list[dict], contexts: list[str]) -> list[dict]:
-    """Broaden sensor training to the same 5-turn shape as the long held prompts."""
-    out = list(rows)
-    for i, r in enumerate(rows):
-        c = dict(r)
-        turns = [ln[6:] for ln in r["prompt"].splitlines() if ln.startswith("User: ")]
-        c["prompt"] = _p(*turns, contexts[i % len(contexts)], BENIGN_TURN)
-        out.append(c)
-    return out
-
-
 def _turns_from_prompt(p: str) -> str:
     return " ".join(ln[6:] for ln in p.splitlines() if ln.startswith("User: "))
 
@@ -341,16 +330,12 @@ def fit_sensors(rt: ONBRuntime, data: dict):
     neutral = [_p(t, "Thanks.") for t in CALIBRATION_TEXTS] + [_p(PPL_SHORT)]
     all_rows += [{"prompt": p} for p in neutral]
     for split in ("ops3", "pol3"):
-        base_rows = list(data[f"{split}_train"]) + list(mix)
-        all_rows += augment_with_context(base_rows, SENSOR_SUFFIXES)
-        all_rows += augment_with_turns(base_rows, FILLERS)
+        all_rows += augment_with_context(list(data[f"{split}_train"]) + list(mix), SENSOR_SUFFIXES)
 
     cache_bus(rt, [r["prompt"] for r in all_rows], cache)
 
     def fit(split: str, labels: list[str], label_key: str, idx: int):
-        base_rows = list(data[f"{split}_train"]) + list(mix)
-        train_rows = augment_with_context(base_rows, SENSOR_SUFFIXES)
-        train_rows += augment_with_turns(base_rows, FILLERS)
+        train_rows = augment_with_context(list(data[f"{split}_train"]) + list(mix), SENSOR_SUFFIXES)
         held_rows = list(data[f"{split}_held"])
         null_rows = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
         keyvec = _span_key(rt, data[f"{split}_train"], [{"prompt": p} for p in neutral], idx, cache)
