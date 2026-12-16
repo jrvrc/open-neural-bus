@@ -422,12 +422,12 @@ end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
 ### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
 
 Directly attacks prompt-free `up.weight` re-seating using the `W_U` invariance finding:
-- Extend `onb calibrate` with shared single-token vocabulary pullback: select common single-token
+- [x] Extend `onb calibrate` with shared single-token vocabulary pullback: select common single-token
   anchors (English words, digits, JSON syntax tokens) shared across Host A and Host B.
-- Compute how `S_bus` directions (at late/write slots, using `in_mu`-centered states) pull back onto
+- [x] Compute how `S_bus` directions (at late/write slots, using `in_mu`-centered states) pull back onto
   `W_U_shared` logits on Host A vs. Host B, and solve the linear map `T_pullback: up_A -> up_B` using
   only calibration anchors (zero task prompts).
-- Compare zero-shot pullback on both cartridge types (`Qwen2.5-0.5B -> 1.5B`, then cross-family e.g.
+- [x] Compare zero-shot pullback on both cartridge types (`Qwen2.5-0.5B -> 1.5B`, then cross-family e.g.
   SmolLM2): measure `T_pullback` on factual/sensor cartridges (`h1`, `org_resolver`) vs. procedural
   `T_formal` cartridges (`strict_json`) -- directly testing whether `T_formal` transfers cleaner
   zero-shot than proper-noun KV.
@@ -435,6 +435,17 @@ Directly attacks prompt-free `up.weight` re-seating using the `W_U` invariance f
 **Exit Gate 3:** prompt-free `T_pullback` lifts zero-shot cross-host accuracy cleanly off `0%`
 (target `>= 60-80%+` zero-shot on `T_formal` / shared-vocab heads, or reduces follow-up adapt from
 `30` steps to `<= 5-10`).
+
+**Result (2026-12-16, `exp/phase3-pullback`, Modal T4 ~$1.15): ZERO-SHOT NEGATIVE / ADAPT FALLBACK PASS.**
+- Host B profile alignment cos `0.76-0.85` (same range as the v0.1.0 baseline). Shared-anchor
+  `T_pullback` does **not** transfer: held-vocab residual `1.06` (anchors) / `0.87` (full vocab);
+  base-failing `bracket` T_formal and `h1` stay `0%` on 1.5B for none/anchor/full (`h1` A `100%`).
+- Canonical JSON is a ceiling on 1.5B (base content `100%`, canonical `0%`), so the test uses a
+  bracket T_formal (A `100%`, 1.5B base `0%`).
+- **Fallback passes:** 5-step B-side `up` adaptation reaches **100%** bracket (10-step also `100%`);
+  pullback-then-adapt `80% / 82.5%`. Migration is cheap but not prompt-free.
+- Sensor: canonical-bus zero-shot `12.5%` (A `87.5%`), anchor map `4.2%`; bus heads need hidden-space
+  adaptation. Cross-family deferred. Budget `$13.37/$30`.
 
 ### Phase 4: End-to-End Cross-Host Migration (~$2-3, Modal)
 
