@@ -3076,4 +3076,38 @@ Ten scratch steps are not a monotonic improvement: ops drops from `83.3%` to `81
 pol stays `100%`. The selected B readout remains **scratch5**; the 10-step result is recorded, not
 promoted. Bracket remains the 5-step `up.weight` adaptation (`100%` exact).
 
-**Budget:** `$15.92/$30`.
+**Budget:** `$16.79/$30`.
+
+## Concurrent stack example on Qwen2.5-1.5B + SQLite (Modal T4, ~$0.21, 2026-12-16)
+
+**Script:** `examples/onb_stack_demo.py` (`compliance_pii + ops_intent + bracket`).
+
+- Trigger-anchored top-5 span heads, target-host 1.5B bus; bracket 5-step `up.weight`.
+- SQLite held stack: `completion=100%`, `key_contract=100%`, **`pii_leaks=0`**,
+  `hallucinated_keys=0`, exact `83.3%`.
+- Live DB mutation: **`K-ACME-00 -> K-MUT-77`** (`changed=True`).
+- Bracket exact `100%`; `MountedPPL drift=0.0000%`.
+- **Latency / prompt tokens (24 held prompts, T4):**
+
+| path | prompt tokens | TTFT mean | p50 |
+|---|---:|---:|---:|
+| ONB prefill + sensors + SQLite | **36.7** | **77.4 ms** | 81.5 ms |
+| JSON tool-calling prompt | 109.7 | 125.7 ms | 118.9 ms |
+
+ONB TTFT is the prefill/decision path (including SQLite); JSON TTFT is time to the first generated
+token. The token counts are real tokenizer counts on the same host, not estimates.
+
+## Cross-family exact stack: Qwen2.5-0.5B -> SmolLM2-1.7B — NEGATIVE (2026-12-16)
+
+**Script:** `examples/onb_stack_cross_family.py`; SmolLM2 profile from `ONB-Canon-v1`
+(`alignment_cos` `0.9535/0.9544/0.9465/0.9369/0.9125/0.9098`).
+
+- Source A: ops `97.2%`, pol `100%`, bracket `100%`.
+- Target B sensor candidates: ops best `scratch30=87.5%`; pol best `scratch5=79.2%`;
+  zero-shot A heads `20.8/25.0%`.
+- Target B bracket: 30-step `up.weight` adaptation still **`0%` exact**.
+- Concurrent: cofire `0/24`, SQLite exact `58.3%`, **`pii_leaks=2`**; key contract `100%`;
+  idle drift `0.0000%`.
+- **Conclusion:** the exact `[ops, pol, bracket]` stack does **not** currently certify across
+  this tokenizer/architecture gap. The existing SmolLM2 `100/100/100` result is for the **factual
+  2-hop cartridges**, not this concurrent sensor+bracket stack. No cross-family pass is claimed.

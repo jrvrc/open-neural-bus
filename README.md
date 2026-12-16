@@ -1,6 +1,6 @@
 # Open Neural Bus (ONB)
 
-**Spec:** `ONB-0.1.0` | **Reference Runtime:** `v0.4.1` | **Source:** [`github.com/jrvrc/open-neural-bus`](https://github.com/jrvrc/open-neural-bus) | **Canonical Frame:** [`ONB-Canon-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | **Register ABI:** [`ONB-Register-ABI-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/register-abi-v1) ([HF mirror](https://huggingface.co/datasets/jrvr16f84/ONB-Register-ABI-v1)) | **Docs:** [`WHITEPAPER.md`](WHITEPAPER.md) | **License:** Apache 2.0
+**Spec:** `ONB-0.1.0` | **Reference Runtime:** `v0.5.0` | **Source:** [`github.com/jrvrc/open-neural-bus`](https://github.com/jrvrc/open-neural-bus) | **Canonical Frame:** [`ONB-Canon-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/canon-v1) | **Register ABI:** [`ONB-Register-ABI-v1`](https://github.com/jrvrc/open-neural-bus/releases/tag/register-abi-v1) ([HF mirror](https://huggingface.co/datasets/jrvr16f84/ONB-Register-ABI-v1)) | **Docs:** [`WHITEPAPER.md`](WHITEPAPER.md) | **License:** Apache 2.0
 
 [![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/code/jrvrc123/open-neural-bus-v0-4-0)
 
@@ -92,6 +92,27 @@ Reproducible end-to-end in the public **[Kaggle Demo Notebook](https://www.kaggl
 4. **Co-Firing Decorrelation & KV-Cache Checkpointing:** Active cartridges are sequentially decorrelated via confidence-ordered Gram–Schmidt (`λ = 0.85`), while multi-hop chains compose across steps via the Host's Attention KV-cache.
 
 ---
+
+## Concurrent Stack Example (`examples/onb_stack_demo.py`)
+
+Runs `compliance_pii + ops_intent + bracket` on one Qwen2.5-1.5B prefill, executes the sensor atoms
+against SQLite, and rotates a live key (`K-ACME-00 -> K-MUT-77`):
+
+```bash
+python examples/onb_stack_demo.py --model Qwen/Qwen2.5-1.5B   --profile /out/phase3/b_profile.pt --bracket /out/phase3/bracket --json-baseline
+```
+
+| path (24 held prompts, T4) | prompt tokens | TTFT mean | SQLite |
+|---|---:|---:|---|
+| ONB prefill + sensors + SQLite | **36.7** | **77.4 ms** | exact `83.3%`, key `100%`, **PII leaks `0`** |
+| JSON tool-calling prompt | 109.7 | 125.7 ms | baseline prompt only |
+
+Bracket exact `100%`, idle drift `0.0000%`, live key mutation `K-ACME-00 -> K-MUT-77`.
+ONB TTFT includes the SQLite decision; JSON TTFT is time to the first generated token.
+
+**Cross-family caveat:** `examples/onb_stack_cross_family.py` runs the exact stack on
+`Qwen2.5-0.5B -> SmolLM2-1.7B`; it is **negative** (bracket `0%`, ops `87.5%`, pol `79.2%`,
+PII leaks `2`). The factual-cartridge SmolLM2 `100/100/100` certification is a different workload.
 
 ## Installation
 
