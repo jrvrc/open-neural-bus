@@ -200,8 +200,8 @@ def main():
     keys = {"bracket": contrast_key(rt_a, pos["bracket"], neg["bracket"], cache)}
     keys["ops"] = local_contrast_key(rt_a, data["ops3_train"], data["ops3_null"], 1, cache)
     keys["pol"] = local_contrast_key(rt_a, data["pol3_train"], data["pol3_null"], 2, cache)
-    rkeys = {"ops": local_span_key(rt_a, data["ops3_train"], neutral_ps, 1, cache),
-             "pol": local_span_key(rt_a, data["pol3_train"], neutral_ps, 2, cache),
+    rkeys = {"ops": local_span_key(rt_a, data["ops3_train"], [{"prompt": p} for p in neutral_ps], 1, cache),
+             "pol": local_span_key(rt_a, data["pol3_train"], [{"prompt": p} for p in neutral_ps], 2, cache),
              "bracket": keys["bracket"]}
 
     report = {"host_a": {}, "host_b": {}, "variants": list(VARIANTS)}
@@ -288,8 +288,8 @@ def main():
     keys_b = {"bracket": contrast_key(rt_b, pos["bracket"], neg["bracket"], cache_b)}
     keys_b["ops"] = local_contrast_key(rt_b, data["ops3_train"], data["ops3_null"], 1, cache_b)
     keys_b["pol"] = local_contrast_key(rt_b, data["pol3_train"], data["pol3_null"], 2, cache_b)
-    rkeys_b = {"ops": local_span_key(rt_b, data["ops3_train"], neutral_ps, 1, cache_b),
-               "pol": local_span_key(rt_b, data["pol3_train"], neutral_ps, 2, cache_b),
+    rkeys_b = {"ops": local_span_key(rt_b, data["ops3_train"], [{"prompt": p} for p in neutral_ps], 1, cache_b),
+               "pol": local_span_key(rt_b, data["pol3_train"], [{"prompt": p} for p in neutral_ps], 2, cache_b),
                "bracket": keys_b["bracket"]}
     gates_b = {}
     for k in keys_b:
