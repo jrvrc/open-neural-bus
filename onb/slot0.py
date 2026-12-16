@@ -114,15 +114,17 @@ def contrast_span_pool(h_bus: torch.Tensor, key: torch.Tensor, mode: str = "top3
     if mode == "top1":
         idx = s.argmax(-1, keepdim=True)
         pooled = torch.gather(h, 1, idx.unsqueeze(-1).expand(-1, -1, h.shape[-1])).squeeze(1)
-    elif mode in ("top3", "top3soft"):
-        k = min(3, L)
+    elif mode.startswith("top"):
+        soft = mode.endswith("soft")
+        k = int(mode[3:-4] if soft else mode[3:])
+        k = min(max(1, k), L)
         vals, idx = s.topk(k, dim=-1)
         span = torch.gather(h, 1, idx.unsqueeze(-1).expand(-1, -1, h.shape[-1]))
-        if mode == "top3":
-            pooled = span.mean(1)
-        else:
+        if soft:
             w = torch.softmax(vals * tau, dim=-1)
             pooled = (w.unsqueeze(-1) * span).sum(1)
+        else:
+            pooled = span.mean(1)
     elif mode == "window3":
         c = s.argmax(-1, keepdim=True)
         idx = torch.cat([(c + d).clamp(0, L - 1) for d in (-1, 0, 1)], dim=1)

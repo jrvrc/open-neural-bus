@@ -39,7 +39,7 @@ from scripts.phase4_cross_host import adapt_head  # noqa: E402
 from scripts.phase4_slot0 import PPL_NEUTRAL, _mixed_prompts  # noqa: E402
 from scripts.phase4_slot0_decouple import neutral_corpus, _threshold  # noqa: E402
 
-VARIANTS = ("top1", "top3", "window3", "top3soft")
+VARIANTS = ("top1", "top3", "top5", "top8", "window3", "top3soft")
 
 
 @torch.no_grad()
