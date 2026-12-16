@@ -89,7 +89,10 @@ def main():
     rt_a.mode = "off"
     br_train_a, br_held_a = _bracket_data(tok_a)
     cache_a = {}
-    cache_bus(rt_a, [r["prompt"] for r in all_rows] + neutral, cache_a)
+    aug_a = []
+    for split in ("ops3", "pol3"):
+        aug_a += _augment(list(data[f"{split}_train"]) + list(data["mixed_train"]), br_train_a)
+    cache_bus(rt_a, [r["prompt"] for r in all_rows + aug_a] + neutral, cache_a)
     sensors_a, keys_a = fit_source(rt_a, data, br_train_a, cache_a)
     for name in ("ops", "pol"):
         keyname = "intent" if name == "ops" else "policy"
@@ -111,7 +114,10 @@ def main():
     rt_b.mode = "off"
     br_train_b, br_held_b = _bracket_data(tok_b)
     cache_b = {}
-    cache_bus(rt_b, [r["prompt"] for r in all_rows] + neutral, cache_b)
+    aug_b = []
+    for split in ("ops3", "pol3"):
+        aug_b += _augment(list(data[f"{split}_train"]) + list(data["mixed_train"]), br_train_b)
+    cache_bus(rt_b, [r["prompt"] for r in all_rows + aug_b] + neutral, cache_b)
     rkeys = {"ops": local_span_key(rt_b, data["ops3_train"], [{"prompt": p} for p in neutral],
                                    1, cache_b),
              "pol": local_span_key(rt_b, data["pol3_train"], [{"prompt": p} for p in neutral],
