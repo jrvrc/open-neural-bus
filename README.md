@@ -146,10 +146,8 @@ against SQLite, and rotates a live key (`K-ACME-00 -> K-MUT-77`):
 python examples/onb_stack_demo.py --model Qwen/Qwen2.5-1.5B   --profile /out/phase3/b_profile.pt --bracket /out/phase3/bracket --json-baseline
 ```
 
-| path (24 held prompts, T4) | prompt tokens | TTFT mean | SQLite |
-|---|---:|---:|---|
-| ONB prefill + sensors + SQLite | **36.7** | **77.4 ms** | exact `83.3%`, key `100%`, **PII leaks `0`** |
-| JSON tool-calling prompt | 109.7 | 125.7 ms | baseline prompt only |
+The 24-prompt SQLite/latency numbers are in the headline table above; the bracket route remains
+`100%` exact with `0.0000%` idle drift.
 
 Bracket exact `100%`, idle drift `0.0000%`, live key mutation `K-ACME-00 -> K-MUT-77`.
 ONB TTFT includes the SQLite decision; JSON TTFT is time to the first generated token.
