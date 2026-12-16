@@ -235,7 +235,7 @@ def main():
     else:
         os.makedirs(args.tformal_dir, exist_ok=True)
         tformal = train_cartridge(rt_a, "org.onb.strict_json", train, rank=64, steps=200,
-                                  lr=3e-3, batch_size=8, verbose=True, key_prefixes=())
+                                  lr=3e-3, batch_size=8, verbose=True)
         save_nmod(tformal, args.tformal_dir)
         print(f"[tformal] trained+saved {args.tformal_dir}", flush=True)
 
