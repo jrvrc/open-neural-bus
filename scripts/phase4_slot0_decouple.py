@@ -24,6 +24,7 @@ sys.path.insert(0, ROOT)
 from onb import ONBRuntime  # noqa: E402
 from onb.anchors import CALIBRATION_TEXTS  # noqa: E402
 from onb.cartridge import load_nmod  # noqa: E402
+from onb.sensors import PrefillSensor  # noqa: E402
 from scripts.phase2_concurrent_eval import (  # noqa: E402
     OPS_LABELS, POL_LABELS, _FEAT_CACHE, _fit)
 from scripts.phase2_signal_data import IDLE, _p, build  # noqa: E402
@@ -64,6 +65,23 @@ def hidden_tokens(rt, prompts):
     return out
 
 
+@torch.no_grad()
+def token_feats(rt, prompts, key):
+    """Final-hidden at t* and h_-1, plus the Slot-0 bus at t*, for each prompt."""
+    layer = rt.profile.slots[0].layer_idx
+    xs, xl, gs = [], [], []
+    for p in prompts:
+        ids = rt.tokenizer(p, return_tensors="pt").input_ids.to(rt.device)
+        hs = rt.model(input_ids=ids, output_hidden_states=True).hidden_states
+        h = rt.model.model.norm(hs[-1][0]).float()
+        bus = rt.encode_bus(hs[layer + 1][0], 0).float()
+        j = int((F.normalize(bus, dim=-1) @ key.T).argmax())
+        xs.append(h[j].cpu())
+        xl.append(h[-1].cpu())
+        gs.append(bus[j].cpu())
+    return torch.stack(xs), torch.stack(xl), torch.stack(gs)
+
+
 def _contrast(rt, pos, neg):
     p = torch.cat(bus_tokens(rt, pos), dim=0)
     n = torch.cat(bus_tokens(rt, neg), dim=0)
@@ -77,7 +95,8 @@ def _scores(h, key):
 def _threshold(neutral, task):
     nmax, tmin = max(neutral), min(task)
     mid = (nmax + tmin) / 2
-    thr = max(nmax + 0.03, mid)
+    # Prefer a +0.03 hardware margin; if that would cross task_min, use the midpoint.
+    thr = nmax + 0.03 if nmax + 0.03 < tmin else mid
     return {"neutral_max": nmax, "task_min": tmin, "thr": thr,
             "margin": thr - nmax, "task_margin": tmin - thr,
             "task_fire": sum(v > thr for v in task) / max(1, len(task)),
@@ -171,6 +190,35 @@ def main():
                                    "h_tstar": star / max(1, nfire)}
         print(f"[read:{name}] n={nfire} h-1={minus/max(1,nfire)*100:.1f}% "
               f"h_t*={star/max(1,nfire)*100:.1f}%", flush=True)
+
+    # Fallback requested: train readout heads on local h_t* and [h_t*; h_-1].
+    def fit_readout(name, labels, keyname, split):
+        rows = list(data[f"{split}_train"])
+        nulls = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
+        lmap = {v: i for i, v in enumerate(labels)}
+        y = torch.tensor([lmap[r[keyname]] for r in rows])
+        xt, xl, gt = token_feats(rt, [r["prompt"] for r in rows], keys[name])
+        xn, _, gn = token_feats(rt, [r["prompt"] for r in nulls], keys[name])
+        xs = PrefillSensor.fit(xt, y, xn, labels, slot="tstar", gate_X=gt, gate_null=gn)
+        xc = torch.cat([xt, xl], dim=1)
+        xnn = torch.cat([xn, torch.stack([torch.zeros_like(z) for z in xn])], dim=1)
+        xm, xlm, _ = token_feats(rt, gate_ps, keys[name])
+        xcm = torch.cat([xm, xlm], dim=1)
+        ytrue = torch.tensor([lmap[mixed[i]["row"][keyname]] for i in range(len(mixed))])
+        pt = xs.logits(xm).argmax(-1)
+        cs = PrefillSensor.fit(xc, y, xnn, labels, slot="concat", gate_X=gt, gate_null=gn)
+        pcc = cs.logits(xcm).argmax(-1)
+        return {"tstar": float((pt == ytrue).float().mean()),
+                "concat": float((pcc == ytrue).float().mean()),
+                "n_train": len(rows)}
+
+    report["readout_trained"] = {}
+    for name, labels, keyname, split in (("ops", OPS_LABELS, "intent", "ops3"),
+                                         ("pol", POL_LABELS, "policy", "pol3")):
+        rr = fit_readout(name, labels, keyname, split)
+        report["readout_trained"][name] = rr
+        print(f"[train-read:{name}] t*={rr['tstar']*100:.1f}% "
+              f"concat={rr['concat']*100:.1f}% (n={rr['n_train']})", flush=True)
 
     # Bracket gate must be closed on neutral prose; then the mounted bracket is bit-inert.
     br = load_nmod(args.bracket_dir, args.device)
