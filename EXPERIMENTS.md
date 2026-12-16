@@ -2846,7 +2846,7 @@ slice heads reached `100%`. Feature caching (`/tmp/phase2_feat_delta3.pt`) makes
 Caveats: closed-set 24 tenants; hard-negative (tenant-only) prompts still false-fire the action/
 policy gates, though idle prompts are clean; host copying is limited by the 0.5B model. No GPU spent.
 
-## Phase 3 — dual-sided pullback 0.5B → 1.5B (Modal T4, ~$1.15, 2026-12-16)
+## Phase 3 — dual-sided pullback 0.5B → 1.5B (Modal T4, ~$1.03, 2026-12-16)
 
 **Setup.** Host A `Qwen2.5-0.5B` (profile + carts), Host B `Qwen2.5-1.5B` (calibrated against A's
 reference anchors; alignment cos `0.76-0.85`). 1200 shared single-token anchors; per-slot bus map
