@@ -143,7 +143,7 @@ def _bracket_data(tok, n_train=160, n_held=40):
         f = {"name": rng.choice(names), "age": rng.randint(18, 70), "city": rng.choice(cities)}
         prompt = ("Convert to bracket form [key=value] with no spaces: "
                   + ", ".join(f"{k}={v}" for k, v in f.items()) + "\nBracket:")
-        target = " " + "".join(f"[{k}={v}]" for k in ("name", "age", "city"))
+        target = " " + "".join(f"[{k}={f[k]}]" for k in ("name", "age", "city"))
         return prompt, target
 
     rng = random.Random(0)
