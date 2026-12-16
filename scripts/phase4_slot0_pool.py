@@ -206,7 +206,7 @@ def main():
         top = ss.topk(min(5, ss.numel())).indices.tolist()
         toks = [tok_a.decode([ids[j]]) for j in top]
         s_ops, v_ops = sensors_a["ops"]
-        pred = labels[int(s_ops.logits(pooled([{"prompt": p}], keys["ops"], v_ops,
+        pred = OPS_LABELS[int(s_ops.logits(pooled([{"prompt": p}], keys["ops"], v_ops,
                                                 cache)).argmax(-1))]
         print(f"[A debug ops] true={mixed[i]['row']['intent']} pred={pred} "
               f"top={list(zip(toks, [round(float(ss[j]), 3) for j in top]))}", flush=True)
