@@ -2977,3 +2977,11 @@ local triggers. Gate prompt ends generic; generation prompt ends `Bracket:`.
   solved; token-level readout needs a token-trained head if the behavior (not just the gate) must be
   concurrent. `T_pullback` remains negative; no cross-host claim changed.
 - **Cost:** `~$0.14` Modal T4; no further GPU needed for the gate story.
+
+**Host B replication (2026-12-16, `exp/slot0-prompt-max`, ~$0.08).** Host B `1.5B`, profile
+`b_profile.pt`, same 24 single-turn mixed prompts and 51 neutral prompts; no sensor heads trained.
+The per-module token contrast key (no prompt-mean centering) co-fires `24/24`:
+`bracket 100%`, `ops 100%`, `pol 100%`; thresholds `0.122/0.133/0.147`, task minima
+`0.309/0.308/0.312`; `MountedPPL drift=0.0000%` with bracket gate `0.0986 < 0.122`.
+Private 24d projection again fails to cover bracket (`62.5%`, bracket task_min `0.586` vs thr
+`0.665`); ops/pol are `100%`. **The contrast-key token max-pool is the selected gate on both hosts.**

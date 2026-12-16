@@ -428,7 +428,9 @@ end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
   `70.8%` (task/neutral overlap); not selected. Local-token sensor **readout** remains weak
   (`ops 50%`, `pol 29.2%`) because heads are turn-end trained; gate story is complete, readout
   story is not.
-- Budget `$14.64/$30`; no further GPU needed for this milestone.
+- **Host B replication:** same contrast-key gate co-fires **`24/24`** on `1.5B`
+  (`bracket/ops/pol = 100/100/100`), `MountedPPL drift=0.0000%`; projection still bracket-limited
+  (`62.5%`). Budget now `$14.72/$30`; no further GPU needed.
 
 ### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
 
