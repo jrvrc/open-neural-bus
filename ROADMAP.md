@@ -441,7 +441,9 @@ end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
   Host A solo/concurrent: ops `91.7/95.8%`, pol `100/100%`; Host B 5-step: ops `83.3/95.8%`,
   pol `100/95.8%`; bracket exact `100%` on both; all-3 cofire `24/24`. B split is explicit:
   bracket = 5-step `up.weight`, gates = B-local keys (A-key transfer fails ops: `87.5/3.59%`),
-  readout = 5-step scratch on B's 256d bus (`norm5` only `55.6/79.2%`). Budget `$15.81/$30`.
+  readout = 5-step scratch on B's 256d bus (`norm5` only `55.6/79.2%`). A 10-step check gave
+  ops `81.9%` solo (worse than 5-step `83.3%`) and pol `100%`; scratch5 remains selected.
+  Budget `$15.92/$30`.
 
 ### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
 
