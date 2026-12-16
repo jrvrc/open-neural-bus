@@ -10,7 +10,7 @@ using only public model weights — no private facts and no optimization.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Sequence
 
 import torch
 
@@ -48,14 +48,25 @@ def _solve_alignment(
     student_slot: SlotBasis,
     ridge: float = 1e-4,
     gain: float = 1.0,
+    teacher_row_ids: Optional[Sequence[int]] = None,
+    student_row_ids: Optional[Sequence[int]] = None,
 ) -> torch.Tensor:
-    """Solves ``J_student @ M ~= J_teacher`` in the canonical bus (ridge least squares)."""
+    """Solves ``J_student @ M ~= J_teacher`` in the canonical bus (ridge least squares).
+
+    ``teacher_row_ids`` / ``student_row_ids`` restrict the fit to a paired subset of vocabulary
+    rows (shared single-token anchors).  Pair the *same token string* on both sides; the full
+    vocabulary is used when both are ``None``.
+    """
     device = teacher_unembed.device
     L_t = decode_linear_map(teacher_slot, gain).to(device=device, dtype=torch.float32)
     L_s = decode_linear_map(student_slot, gain).to(device=device, dtype=torch.float32)
 
     J_t = teacher_unembed.float() @ L_t          # [V, k]
     J_s = student_unembed.float() @ L_s          # [V, k]
+    if teacher_row_ids is not None:
+        J_t = J_t[torch.as_tensor(list(teacher_row_ids), device=device, dtype=torch.long)]
+    if student_row_ids is not None:
+        J_s = J_s[torch.as_tensor(list(student_row_ids), device=device, dtype=torch.long)]
 
     k = J_t.shape[-1]
     gram = J_s.T @ J_s
@@ -76,6 +87,8 @@ def align_cartridge_unembedding(
     gain: float = 1.0,
     slots: Optional[list[int]] = None,
     verbose: bool = False,
+    teacher_row_ids: Optional[Sequence[int]] = None,
+    student_row_ids: Optional[Sequence[int]] = None,
 ) -> Cartridge:
     """Composes a per-slot unembedding alignment map into ``up.weight`` (keys/down unchanged)."""
     teacher_u = get_unembedding_weight(teacher_model).detach()
@@ -90,7 +103,9 @@ def align_cartridge_unembedding(
     for slot_id in slot_ids:
         teacher_slot = teacher_profile.slots[slot_id]
         student_slot = student_profile.slots[slot_id]
-        M = _solve_alignment(teacher_u, student_u, teacher_slot, student_slot, ridge=ridge, gain=gain)
+        M = _solve_alignment(teacher_u, student_u, teacher_slot, student_slot, ridge=ridge,
+                             gain=gain, teacher_row_ids=teacher_row_ids,
+                             student_row_ids=student_row_ids)
 
         module = cartridge.slot_mlps[str(slot_id)]
         up = module.up.weight.data
