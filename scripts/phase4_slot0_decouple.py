@@ -75,7 +75,7 @@ def token_feats(rt, prompts, key):
         hs = rt.model(input_ids=ids, output_hidden_states=True).hidden_states
         h = rt.model.model.norm(hs[-1][0]).float()
         bus = rt.encode_bus(hs[layer + 1][0], 0).float()
-        j = int((F.normalize(bus, dim=-1) @ key.T).argmax())
+        j = int((F.normalize(bus, dim=-1) @ key.to(bus.device).T).argmax())
         xs.append(h[j].cpu())
         xl.append(h[-1].cpu())
         gs.append(bus[j].cpu())
