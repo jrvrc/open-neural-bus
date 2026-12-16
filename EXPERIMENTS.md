@@ -3017,3 +3017,37 @@ otherwise the neutral/task midpoint.
 The existing heads were trained on turn-end slices, not the mixed single-turn position; neither
 `h_-1` nor `h_t*` is a drop-in readout. **Gate story: complete. Readout story: still open** — needs a
 proper token-span readout or a multi-position max-logit head, not merely a moved readout.
+
+## Slot-0 contrast-anchored span readout — PASS (Modal T4, ~$0.83, 2026-12-16)
+
+**Fix.** The gate keys already include tenant context, so using them directly for top-k picked
+tenant tokens (`Group`, `Capital`) rather than the action/PII span. Gate scoring is unchanged; the
+readout uses a **trigger-only local key** per module: tokens from the module's own turn (ops = turn
+2, pol = turn 3) that are absent from the shared tenant turn. Pooling is then `top-k` / `window`
+over the contrast score, never an unconstrained all-token logit.
+
+**Host A (0.5B), 256-d Slot-0 bus only.**
+
+| module | chosen pool | solo held | concurrent 24 | gate fire |
+|---|---|---:|---:|---:|
+| ops | top-5 | **91.7%** | **95.8%** | 24/24 |
+| pol | top-5 | **100%** | **100%** | 24/24 |
+| bracket | gate only | — | exact **100%** | 24/24 |
+
+All-3 cofire `24/24`; thresholds and neutral margins unchanged from the hardened gate run.
+
+**Host B (1.5B), 5-step head fit.**
+
+| module | pool | zero-shot solo | 5-step solo | 5-step concurrent | gate fire |
+|---|---|---:|---:|---:|---:|
+| ops | top-5 | 18.1% | **83.3%** | **95.8%** | 24/24 |
+| pol | top-5 | 25.0% | **100%** | **95.8%** | 24/24 |
+| bracket | gate only | — | — | exact **100%** | 24/24 |
+
+- B zero-shot A heads are weak (`18.1/25.0%`); the passing B path is 5-step scratch fit
+  (`ops 83.3 / pol 100%` solo). `norm5` on the A weights was `55.6/79.2%`; `w5` worse.
+- All-3 B cofire `24/24`, bracket 5-step exact `24/24`.
+- This is the first readout where ops and pol hold on the **same** single-turn concurrent prompt;
+  prior `h_-1` / `h_t*` / concat readouts were `33-75%`.
+
+**Budget:** `$15.78/$30`.

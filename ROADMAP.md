@@ -435,7 +435,11 @@ end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
   prompts**, `+0.03` margins keep neutral fire `0.00%` on both hosts (B pol falls back to midpoint
   `0.0145`, still `1.9x` the INT8 step); gate cofire stays `24/24`, PPL drift `0`. Readout at
   `h_-1` / `h_t*` / trained `[h_t*;h_-1]` remains weak (`33-75%`), so the gate is complete but the
-  sensor readout is not. Budget `$14.95/$30`.
+  sensor readout was initially not.
+- **Contrast-anchored span readout (`exp/slot0-span-readout`, ~$0.83, 2026-12-16): PASS.** Keep the
+  gate unchanged; use a trigger-only local key (module turn minus tenant tokens) and pool top-5.
+  Host A solo/concurrent: ops `91.7/95.8%`, pol `100/100%`; Host B 5-step: ops `83.3/95.8%`,
+  pol `100/95.8%`; bracket exact `100%` on both; all-3 cofire `24/24`. Budget `$15.78/$30`.
 
 ### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
 
