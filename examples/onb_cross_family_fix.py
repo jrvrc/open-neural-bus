@@ -87,7 +87,7 @@ def fit_source(rt, data, br_train, cache):
 
 
 def _section_bounds(prompt, starts, idx):
-    if not starts:
+    if not starts or idx >= len(starts):
         return 0, len(prompt)
     return starts[idx], (starts[idx + 1] if idx + 1 < len(starts) else len(prompt))
 
@@ -101,7 +101,7 @@ def trigger_indices(tok, prompt, idx, pattern, cached=None):
     enc = tok(prompt, return_tensors="pt", return_offsets_mapping=True)
     offs = [tuple(z) for z in enc.offset_mapping[0]]
     starts = [i for i in range(len(prompt)) if prompt.startswith("User:", i)]
-    if not starts:
+    if not starts or idx >= len(starts):
         return list(range(len(offs) if n is None else n))
     lo, hi = _section_bounds(prompt, starts, idx)
     text = prompt[lo:hi]
