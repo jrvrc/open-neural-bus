@@ -470,6 +470,22 @@ Directly attacks prompt-free `up.weight` re-seating using the `W_U` invariance f
   **factual** KV target; sensor gates and the bracket gate are host-specific (up-only does not
   recalibrate keys). Phase 4 gate not met; no merge claim of success.
 
+**Hybrid follow-up (2026-12-16, `exp/phase4-hybrid`, Modal T4 ~$0.49): still FAIL, but h1 clears at 30 steps.**
+- Preflight: Host B probe is `1792d = 1536 hidden + 256 bus`; gates calibrated on 50 neutral prompts
+  give `neutral max -> 0.00` and `task margin = 0.020` for bracket/org/ops/pol.
+- `h1` factual: 5 `14.3%`, 10 `50%`, **30 `100%`**. `bracket`: 5/10 **`100%`**.
+- Sensors: `org` best **`full20 = 41.7%`** (B hidden+bus, no A-weight copy); `ops` `norm5 = 90.3%`;
+  `pol` `scratch5 = 100%`.
+- Concurrent: bracket gate fires `24/24`, bracket exact **`24/24`**; sensor all-fire `0/24` because
+  `org`/`pol` thresholds calibrated on atomic held turns are **too high for the 4-turn prompt**
+  (`org` task sims `0.836-0.897 < 0.913`; `pol` `0.693-0.798 < 0.940`), and `org` predicts the same
+  tenant (`granite`) for every item.
+- End-to-end: SQLite completion `100%`, exact **`4.2%`**, key contract `16.7%`, `0` hallucinated,
+  `0` leaks; `MountedPPL drift = 0.0000%`; live rotation passes.
+- **Conclusion:** low-step adaptation is enough for procedural bracket and 30-step factual h1, but
+  `org_resolver` needs a full host-native retrain; gate thresholds must be calibrated on the
+  concurrent prompt distribution, not atomic held turns. Phase 4 gate remains **not met**.
+
 ---
 
 ## Ecosystem, Packaging & Community Adoption
