@@ -198,7 +198,7 @@ def prompt_max_scores(
     scores: Dict[str, torch.Tensor] = {}
     token_scores: Dict[str, torch.Tensor] = {}
     for name, bank in key_banks.items():
-        bank = F.normalize(bank.float(), dim=-1)
+        bank = F.normalize(bank.float().to(q.device), dim=-1)
         query = q
         center = None
         if key_centers is not None and name in key_centers:
