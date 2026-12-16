@@ -2985,3 +2985,35 @@ The per-module token contrast key (no prompt-mean centering) co-fires `24/24`:
 `0.309/0.308/0.312`; `MountedPPL drift=0.0000%` with bracket gate `0.0986 < 0.122`.
 Private 24d projection again fails to cover bracket (`62.5%`, bracket task_min `0.586` vs thr
 `0.665`); ops/pol are `100%`. **The contrast-key token max-pool is the selected gate on both hosts.**
+
+## Slot-0 decoupled gate/readout + hardened thresholds (Modal T4, ~$0.23, 2026-12-16)
+
+**Gate (unchanged winner):** `token_max_contrast`; **readout position is separate**. Thresholds
+calibrated on **500 neutral prompts** (+ PPL text), using `neutral_max + 0.03` when feasible,
+otherwise the neutral/task midpoint.
+
+| host | module | neutral_max | task_min | threshold | margin | task fire | neutral fire |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A 0.5B | bracket | 0.2224 | 0.4362 | 0.2524 | 0.0300 | 100% | 0.00% |
+| A 0.5B | ops | 0.3636 | 0.4168 | 0.3936 | 0.0300 | 100% | 0.00% |
+| A 0.5B | pol | 0.3292 | 0.4007 | 0.3592 | 0.0300 | 100% | 0.00% |
+| B 1.5B | bracket | 0.2050 | 0.3434 | 0.2350 | 0.0300 | 100% | 0.00% |
+| B 1.5B | ops | 0.2698 | 0.3230 | 0.2998 | 0.0300 | 100% | 0.00% |
+| B 1.5B | pol | 0.2811 | 0.3101 | 0.2956 | 0.0145 | 100% | 0.00% |
+
+- All-3 cofire is **24/24 on both hosts**; `MountedPPL drift=0.0000%`.
+- Margins are `>=1.9x` the INT8 step (`~0.0078`) on B pol and `~3.8x` on the others; no unseen
+  neutral leaks in 500 prompts.
+
+**Readout decoupling did not recover the heads.**
+
+| host | head | h_-1 | h_t* | trained h_t* | trained [h_t*; h_-1] |
+|---|---|---:|---:|---:|---:|
+| A | ops | 66.7% | 45.8% | 50.0% | 75.0% |
+| A | pol | 37.5% | 45.8% | 41.7% | 37.5% |
+| B | ops | 33.3% | 25.0% | 37.5% | 66.7% |
+| B | pol | 62.5% | 20.8% | 37.5% | 54.2% |
+
+The existing heads were trained on turn-end slices, not the mixed single-turn position; neither
+`h_-1` nor `h_t*` is a drop-in readout. **Gate story: complete. Readout story: still open** — needs a
+proper token-span readout or a multi-position max-logit head, not merely a moved readout.
