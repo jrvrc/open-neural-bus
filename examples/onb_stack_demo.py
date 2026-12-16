@@ -30,12 +30,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from onb import ONBRuntime, auto_calibrate_threshold, calibrate_host, load_canon, load_nmod
+from onb.anchors import CALIBRATION_TEXTS
 from onb.sensors import PrefillSensor
 from onb.slot0 import contrast_span_pool
 from onb.symbolic_runtime import SymbolicRuntime
 from scripts.org_resolver_data import TENANTS
 from scripts.phase2_concurrent_eval import OPS_LABELS, POL_LABELS
-from scripts.phase2_signal_data import build
+from scripts.phase2_signal_data import _p, build
 from scripts.phase3_dual_sided import _bracket_data, adapt_grad, eval_bracket
 
 PPL_NEUTRAL = ("The quiet river runs through the old town. The market opens at dawn and closes "
@@ -144,6 +145,8 @@ def fit_sensors(rt, data, br_train):
     all_rows = []
     for rows in data.values():
         all_rows += [r for r in rows if "prompt" in r]
+    neutral = [_p(t, "Thanks.") for t in CALIBRATION_TEXTS] + [PPL_NEUTRAL]
+    all_rows += [{"prompt": p} for p in neutral]
     for split in ("ops3", "pol3"):
         all_rows += _augment(list(data[f"{split}_train"]) + list(mix), br_train)
     _cache_bus(rt, [r["prompt"] for r in all_rows], cache)
@@ -152,7 +155,8 @@ def fit_sensors(rt, data, br_train):
         train_rows = _augment(list(data[f"{split}_train"]) + list(mix), br_train)
         held_rows = list(data[f"{split}_held"])
         null_rows = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
-        keyvec = _span_key(rt, data[f"{split}_train"], null_rows, idx, cache)
+        keyvec = _span_key(rt, data[f"{split}_train"], [{"prompt": p} for p in neutral],
+                           idx, cache)
         lmap = {v: i for i, v in enumerate(labels)}
         Xtr = _pool(train_rows, keyvec, cache)
         Xho = _pool(held_rows, keyvec, cache)
