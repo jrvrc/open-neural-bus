@@ -192,8 +192,9 @@ def main():
 
     # Source A: same heads as the negative baseline.
     tok_a, model_a = load_host(args.a, args.device, torch.float32)
-    prof_a = torch.load(args.a_profile, map_location="cpu", weights_only=False)
-    rt_a = ONBRuntime(model_a, tok_a, prof_a.to(args.device), device=args.device,
+    prof_a_cpu = torch.load(args.a_profile, map_location="cpu", weights_only=False)
+    prof_a = torch.load(args.a_profile, map_location="cpu", weights_only=False).to(args.device)
+    rt_a = ONBRuntime(model_a, tok_a, prof_a, device=args.device,
                       route_mode="prompt_max")
     rt_a.mode = "off"
     br_train_a, _ = _bracket_data(tok_a)
@@ -215,7 +216,6 @@ def main():
         print(f"[A solo:{name}] {acc*100:.1f}%", flush=True)
 
     u_a = get_unembedding_weight(model_a).detach().float().cpu()
-    prof_a_cpu = prof_a.cpu()
     del rt_a, model_a, prof_a
     gc.collect()
     if torch.cuda.is_available():
@@ -223,8 +223,9 @@ def main():
 
     # Target B.
     tok_b, model_b = load_host(args.b, args.device, torch.float16)
-    prof_b = torch.load(args.b_profile, map_location="cpu", weights_only=False)
-    rt_b = ONBRuntime(model_b, tok_b, prof_b.to(args.device), device=args.device,
+    prof_b_cpu = torch.load(args.b_profile, map_location="cpu", weights_only=False)
+    prof_b = torch.load(args.b_profile, map_location="cpu", weights_only=False).to(args.device)
+    rt_b = ONBRuntime(model_b, tok_b, prof_b, device=args.device,
                       route_mode="prompt_max")
     rt_b.mode = "off"
     br_train_b, br_held_b = _bracket_data(tok_b)
@@ -294,8 +295,8 @@ def main():
                     acc, _ = s.accuracy(Xho, yho)
                     cand[f"{mode}{st}"] = {"acc": float(acc), "sensor": s}
                     print(f"[B solo:{name}/{kmode}/{mode}{st}] {acc*100:.1f}%", flush=True)
-            key = max(cand, key=lambda z: (cand[z]["acc"], -int(z[4:] if z.startswith("w") else
-                                                                  z[4:] if z.startswith("norm") else z[7:])))
+            key = max(cand, key=lambda z: (cand[z]["acc"],
+                                           -int(re.search(r"(\d+)$", z).group(1))))
             sensor_report[name]["keys"][kmode] = {
                 "zero": float(zero), "chosen": key,
                 "adapted_held": cand[key]["acc"],
@@ -319,7 +320,7 @@ def main():
         cart = load_nmod(args.bracket, args.device)
         diag = {}
         if slots:
-            diag = align_bracket(cart, u_a, u_b, prof_a_cpu, prof_b.cpu(),
+            diag = align_bracket(cart, u_a, u_b, prof_a_cpu, prof_b_cpu,
                                  a_ids, b_ids, slots)
         if steps:
             adapt_grad(rt_b, cart, br_train_b, steps=steps, lr=5e-3)
@@ -366,7 +367,7 @@ def main():
 
     br_cart = load_nmod(args.bracket, args.device)
     if bracket_report[bracket_best]["slots"]:
-        align_bracket(br_cart, u_a, u_b, prof_a_cpu, prof_b.cpu(), a_ids, b_ids,
+        align_bracket(br_cart, u_a, u_b, prof_a_cpu, prof_b_cpu, a_ids, b_ids,
                       bracket_report[bracket_best]["slots"])
     if bracket_report[bracket_best]["steps"]:
         adapt_grad(rt_b, br_cart, br_train_b, steps=bracket_report[bracket_best]["steps"],
