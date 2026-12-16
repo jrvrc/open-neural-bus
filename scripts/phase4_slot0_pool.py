@@ -17,6 +17,7 @@ for exactly 5 head steps.
 """
 
 import argparse
+import bisect
 import gc
 import json
 import os
@@ -76,6 +77,29 @@ def cache_bus(rt, prompts, cache):
     todo = [p for p in dict.fromkeys(prompts) if p not in cache]
     for p, h in zip(todo, bus_tokens(rt, todo)):
         cache[p] = h
+
+
+def section_bus(rt, prompt, idx, cache):
+    """Bus tokens belonging to the idx-th User turn (0-based), via offset mapping."""
+    if prompt not in cache:
+        cache_bus(rt, [prompt], cache)
+    enc = rt.tokenizer(prompt, return_tensors="pt", return_offsets_mapping=True)
+    starts = [i for i in range(len(prompt)) if prompt.startswith("User:", i)]
+    if not starts:
+        return cache[prompt]
+    offs = enc.offset_mapping[0].tolist()
+    keep = []
+    for j, (a, b) in enumerate(offs):
+        sec = bisect.bisect_right(starts, a) - 1
+        if sec == idx and b > a:
+            keep.append(j)
+    return cache[prompt][keep] if keep else cache[prompt]
+
+
+def local_contrast_key(rt, pos_rows, neg_rows, idx, cache):
+    pos = torch.cat([section_bus(rt, r["prompt"], idx, cache) for r in pos_rows], dim=0)
+    neg = torch.cat([section_bus(rt, r["prompt"], idx, cache) for r in neg_rows], dim=0)
+    return torch.nn.functional.normalize(pos.mean(0) - neg.mean(0), dim=-1).unsqueeze(0)
 
 
 def contrast_key(rt, pos, neg, cache):
@@ -147,7 +171,9 @@ def main():
     all_ps += gate_ps + neutral_ps
     cache = {}
     cache_bus(rt_a, all_ps, cache)
-    keys = {k: contrast_key(rt_a, pos[k], neg[k], cache) for k in pos}
+    keys = {"bracket": contrast_key(rt_a, pos["bracket"], neg["bracket"], cache)}
+    keys["ops"] = local_contrast_key(rt_a, data["ops3_train"], data["ops3_null"], 1, cache)
+    keys["pol"] = local_contrast_key(rt_a, data["pol3_train"], data["pol3_null"], 2, cache)
 
     report = {"host_a": {}, "host_b": {}, "variants": list(VARIANTS)}
     # Gate thresholds and cofire are gate-only; unchanged mechanism.
@@ -230,7 +256,9 @@ def main():
     rt_b.mode = "off"
     cache_b = {}
     cache_bus(rt_b, all_ps, cache_b)
-    keys_b = {k: contrast_key(rt_b, pos[k], neg[k], cache_b) for k in pos}
+    keys_b = {"bracket": contrast_key(rt_b, pos["bracket"], neg["bracket"], cache_b)}
+    keys_b["ops"] = local_contrast_key(rt_b, data["ops3_train"], data["ops3_null"], 1, cache_b)
+    keys_b["pol"] = local_contrast_key(rt_b, data["pol3_train"], data["pol3_null"], 2, cache_b)
     gates_b = {}
     for k in keys_b:
         task = [float(contrast_scores(cache_b[p], keys_b[k]).max()) for p in gate_ps]
