@@ -65,3 +65,24 @@ def get_hidden_size(model: Any) -> int:
         f"Could not determine hidden size on {type(model).__name__}; "
         f"tried config attributes: {', '.join(_HIDDEN_SIZE_ATTRS)}."
     )
+
+_FINAL_NORM_PATHS = (
+    "model.norm",                 # Llama / Qwen2.5 / SmolLM2 / Mistral
+    "transformer.ln_f",           # GPT-2 / GPT-J / Falcon
+    "gpt_neox.final_layer_norm",  # GPT-NeoX / Pythia
+    "model.decoder.final_layer_norm",  # OPT
+    "transformer.norm_f",         # MPT
+    "model.language_model.norm",
+    "norm",
+    "ln_f",
+)
+
+
+def get_final_norm(model: Any):
+    """Returns the final RMSNorm / LayerNorm applied immediately before ``lm_head``."""
+    for path in _FINAL_NORM_PATHS:
+        mod = _resolve_path(model, path)
+        if mod is not None and hasattr(mod, "forward"):
+            return mod
+    return None
+

@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Tuple
 import torch
 import torch.nn.functional as F
 
-from .arch import get_hidden_layers
+from .arch import get_final_norm, get_hidden_layers
 from .cartridge import Cartridge
 from .protocol import (
     center_key_bank, competitive_route, decorrelate_deltas, prompt_max_scores, spherical_cap,
@@ -23,6 +23,7 @@ from .portable_bundle import (
 from .register_abi import is_supported_register_abi
 from .slot0 import LowRankProjection
 from .subspaces import HostProfile
+from .write_bus import WriteBasis
 
 
 def _classify_gate_activity(gates: Dict[str, torch.Tensor]) -> Dict[str, str]:
@@ -71,6 +72,9 @@ class ONBRuntime:
         debias_keys: bool = False,
         sim_thresholds: Optional[Dict[str, float]] = None,
         route_mode: str = "per_token",
+        write_mode: str = "mid",
+        write_basis: Optional[WriteBasis] = None,
+        split_read_slot: int = 0,
         winner_take_all: bool = False,
         contrastive_margin: Optional[float] = None,
         cascade_slot: Optional[int] = None,
@@ -115,6 +119,13 @@ class ONBRuntime:
         if route_mode not in ("per_token", "final_query", "prompt_max", "prompt_proj"):
             raise ValueError(f"Unknown route_mode {route_mode!r}.")
         self.route_mode = route_mode
+        if write_mode not in ("mid", "pre_lm_head"):
+            raise ValueError("write_mode must be 'mid' or 'pre_lm_head'.")
+        self.write_mode = write_mode
+        self.write_basis = write_basis.to(device) if write_basis is not None else None
+        self.split_read_slot = int(split_read_slot)
+        self._pending_writes: List[Tuple[str, torch.Tensor, Optional[torch.Tensor]]] = []
+        self._final_hook = None
         # Slot-0 prompt gate: subtract the per-prompt token mean (or a fixed input mean) before
         # max-pooling token similarities. This is the dilution fix; inert for other route modes.
         self.slot0_center_input = slot0_center_input
@@ -233,6 +244,7 @@ class ONBRuntime:
             self.compose_intent = False
             self._active_gates = {}
             self._active_modes = {}
+            self._pending_writes = []
             # The register resets every forward; the workspace does not.
             self._workspace_in = self.workspace
             self._workspace_out = None
@@ -250,8 +262,17 @@ class ONBRuntime:
                 return fn
             h = layers[l_idx].register_forward_hook(make_hook(s_idx))
             self._hooks.append(h)
+        if self.write_mode == "pre_lm_head":
+            norm = get_final_norm(self.model)
+            if norm is None:
+                raise AttributeError("write_mode='pre_lm_head' needs a final norm module.")
+            self._final_hook = norm.register_forward_hook(self._apply_final_write)
 
     def detach(self) -> None:
+        if self._final_hook is not None:
+            self._final_hook.remove()
+            self._final_hook = None
+        self._pending_writes = []
         if self._logit_hook is not None:
             self._logit_hook.remove()
             self._logit_hook = None
@@ -542,6 +563,62 @@ class ONBRuntime:
         scaled = delta * (hn / dn)
         return (1.0 - b) * delta + b * (scaled - hf)
 
+    def _apply_final_write(self, mod, inp, out):
+        """Add queued S_read -> S_write deltas immediately before ``lm_head``."""
+        if self.mode == "off" or not self._pending_writes or self.write_basis is None:
+            return out
+        is_tuple = isinstance(out, tuple)
+        h = out[0] if is_tuple else out
+        if not torch.is_tensor(h) or h.dim() not in (2, 3):
+            return out
+        h3 = h if h.dim() == 3 else h.unsqueeze(0)
+        basis = self.write_basis
+        S = basis.S[: h3.shape[-1]].to(device=h3.device, dtype=torch.float32)
+        qk = basis.Q_kernel[: h3.shape[-1]].to(device=h3.device, dtype=torch.float32)
+        if self.mode == "train":
+            mask = self._train_token_mask
+            if mask is None:
+                mask = torch.zeros_like(h3[..., :1])
+                mask[:, -1:, :] = 1.0
+            mask = mask.to(device=h3.device, dtype=torch.float32)
+            deltas = []
+            for mid, u, _gate in self._pending_writes:
+                cart = self.cartridges.get(mid)
+                if cart is None:
+                    continue
+                mlp = cart.slot_mlps[str(self.split_read_slot)]
+                d_bus = mlp.up(u.to(device=h3.device, dtype=torch.float32))
+                d_host = d_bus @ S.T
+                deltas.append(spherical_cap(d_host, h3.float(), qk, eps=self.eps))
+            if not deltas:
+                return out
+            delta = torch.stack(deltas, 0).sum(0)
+            h_new = h3.float() + mask * delta
+        else:
+            h_last = h3[:, -1, :]
+            deltas, gates = [], []
+            for mid, u, gate in self._pending_writes:
+                cart = self.cartridges.get(mid)
+                if cart is None:
+                    continue
+                g = 1.0 if gate is None else (gate if gate.dim() == 1 else gate[:, -1]).to(h3.device).float()
+                if gate is not None and float(g.max().detach()) <= 0.0:
+                    continue
+                mlp = cart.slot_mlps[str(self.split_read_slot)]
+                d_bus = mlp.up(u[:, -1, :].to(device=h3.device, dtype=torch.float32))
+                d_host = spherical_cap(d_bus @ S.T, h_last.float(), qk, eps=self.eps)
+                deltas.append(g.view(-1, 1, 1) * d_host.unsqueeze(1))
+                gates.append(g.view(-1, 1, 1))
+            if not deltas:
+                return out
+            delta = decorrelate_deltas(deltas, gates, lam=self.lam).squeeze(1)
+            h_new = h3.clone().float()
+            h_new[:, -1, :] = h_new[:, -1, :] + delta
+        h_new = h_new.to(dtype=h.dtype)
+        if not is_tuple:
+            return h_new.squeeze(0) if h.dim() == 2 else h_new
+        return (h_new,) + out[1:]
+
     def _apply_slot(self, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         if self.mode == "off" or not self.cartridges:
             return h
@@ -549,6 +626,8 @@ class ONBRuntime:
         h_bus = self.encode_bus(h, slot_idx)
         if self._capture_slots and slot_idx in self._capture_slots and self.mode == "eval":
             self.captured_slot_buses.setdefault(slot_idx, []).append(h_bus[:, -1, :].detach())
+        if self.write_mode == "pre_lm_head" and slot_idx != self.split_read_slot:
+            return h
         if slot_idx == 0:
             self.compose_intent = False
             self.register = None
@@ -562,6 +641,12 @@ class ONBRuntime:
                 raise RuntimeError("Set runtime.train_module_id before training.")
             cart = self.cartridges[self.train_module_id]
             self._activate(self.train_module_id)
+            if self.write_mode == "pre_lm_head":
+                mlp = cart.slot_mlps[str(slot_idx)]
+                u = F.silu(mlp.down(h_bus))
+                self._pending_writes = [(self.train_module_id, u, None)]
+                self._train_bus_states[slot_idx] = h_bus[:, -1, :]
+                return h
             delta_bus = cart.slot_mlps[str(slot_idx)](h_bus)
             delta_safe = self.decode_bus(delta_bus, h, slot_idx)
             if self._train_token_mask is not None:
@@ -693,9 +778,25 @@ class ONBRuntime:
                         gates[self.compose_writer_id] = torch.ones_like(g)
                 self._active_gates = gates
                 self._active_modes = _classify_gate_activity(gates)
-                self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
-                self.last_sims = {mid: float(s[0, -1].item()) for mid, s in sims.items()}
+                self.last_gates = {mid: float((g.reshape(g.shape[0], -1) if g.dim() > 1 else g)[0, -1].item()) if g.dim() > 1 else float(g[0].item()) for mid, g in gates.items()}
+                self.last_sims = {mid: float((s.reshape(s.shape[0], -1) if s.dim() > 1 else s)[0, -1].item()) if s.dim() > 1 else float(s[0].item()) for mid, s in sims.items()}
 
+            if self.write_mode == "pre_lm_head":
+                pending = []
+                for mid, cart in self.cartridges.items():
+                    if mid not in self._active_gates:
+                        continue
+                    gate = self._active_gates[mid]
+                    mode = self._active_modes.get(mid)
+                    if mode is None:
+                        mode = _classify_gate_activity({mid: gate}).get(mid, "skip")
+                    if mode == "skip" and self.lazy:
+                        continue
+                    self._activate(mid)
+                    mlp = cart.slot_mlps[str(slot_idx)]
+                    pending.append((mid, F.silu(mlp.down(h_bus)), gate))
+                self._pending_writes = pending
+                return h
             if not self.register_write_after_delta:
                 self._write_register_at(slot_idx, h_bus)
             read_register = self._register_for_slot(slot_idx)
