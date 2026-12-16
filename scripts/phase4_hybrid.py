@@ -90,7 +90,7 @@ def sensor_b2(rt, sensor, rows, held, null, key, pos, bus_steps, full_steps):
                            adapt_head(sensor, Ftr[:, sxf], ytr, Fnu[:, sxf],
                                       Gtr[:, sg], Gnu[:, sg], st, "scratch")))
     for name, feat, s in candidates:
-        for tag, cand in ((name, s), (name + "_c", centroid_gate(s, Gtr, ytr, Gnu))):
+        for tag, cand in ((name, s), (name + "_c", centroid_gate(s, Gtr[:, sg], ytr, Gnu[:, sg]))):
             X = Fho[:, sxf] if feat == "full" else Gho[:, sxb]
             acc, _ = cand.accuracy(X, yho)
             fire = float(cand.read(X, Gho[:, sg])["fired"].float().mean())
