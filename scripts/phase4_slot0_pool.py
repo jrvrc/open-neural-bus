@@ -97,13 +97,35 @@ def section_bus(rt, prompt, idx, cache):
 
 
 def local_contrast_key(rt, pos_rows, neg_rows, idx, cache):
-    """Local turn direction after subtracting the shared tenant turn (turn 0)."""
-    def mean_turn(rows, turn):
-        return torch.cat([section_bus(rt, r["prompt"], turn, cache) for r in rows], dim=0).mean(0)
+    pos = torch.cat([section_bus(rt, r["prompt"], idx, cache) for r in pos_rows], dim=0)
+    neg = torch.cat([section_bus(rt, r["prompt"], idx, cache) for r in neg_rows], dim=0)
+    return torch.nn.functional.normalize(pos.mean(0) - neg.mean(0), dim=-1).unsqueeze(0)
 
-    pos = mean_turn(pos_rows, idx) - mean_turn(pos_rows, 0)
-    neg = mean_turn(neg_rows, idx) - mean_turn(neg_rows, 0)
-    return torch.nn.functional.normalize(pos - neg, dim=-1).unsqueeze(0)
+
+def local_span_key(rt, pos_rows, neg_rows, idx, cache):
+    """Trigger-only key: tokens in the local turn that are absent from the tenant turn."""
+    pos, neg = [], []
+    for rows, out in ((pos_rows, pos), (neg_rows, neg)):
+        for r in rows:
+            p = r["prompt"]
+            if p not in cache:
+                cache_bus(rt, [p], cache)
+            enc = rt.tokenizer(p, return_tensors="pt", return_offsets_mapping=True)
+            ids = enc.input_ids[0].tolist()
+            offs = enc.offset_mapping[0].tolist()
+            starts = [i for i in range(len(p)) if p.startswith("User:", i)]
+            if not starts:
+                out.append(cache[p])
+                continue
+            sec = [bisect.bisect_right(starts, a) - 1 for a, _ in offs]
+            tenant = {ids[j] for j, z in enumerate(sec) if z == 0}
+            keep = [j for j, z in enumerate(sec) if z == idx and ids[j] not in tenant]
+            if not keep:
+                keep = [j for j, z in enumerate(sec) if z == idx]
+            out.append(cache[p][keep])
+    pm = torch.cat(pos, dim=0).mean(0)
+    nm = torch.cat(neg, dim=0).mean(0)
+    return torch.nn.functional.normalize(pm - nm, dim=-1).unsqueeze(0)
 
 
 def contrast_key(rt, pos, neg, cache):
@@ -178,6 +200,9 @@ def main():
     keys = {"bracket": contrast_key(rt_a, pos["bracket"], neg["bracket"], cache)}
     keys["ops"] = local_contrast_key(rt_a, data["ops3_train"], data["ops3_null"], 1, cache)
     keys["pol"] = local_contrast_key(rt_a, data["pol3_train"], data["pol3_null"], 2, cache)
+    rkeys = {"ops": local_span_key(rt_a, data["ops3_train"], neutral_ps, 1, cache),
+             "pol": local_span_key(rt_a, data["pol3_train"], neutral_ps, 2, cache),
+             "bracket": keys["bracket"]}
 
     report = {"host_a": {}, "host_b": {}, "variants": list(VARIANTS)}
     # Gate thresholds and cofire are gate-only; unchanged mechanism.
@@ -203,19 +228,19 @@ def main():
         truth_rows = [{"prompt": p, keyname: r["row"][keyname]}
                       for p, r in zip(gate_ps, mixed)]
         for v in VARIANTS:
-            s, acc, *_ = fit_head(rows, held, null, keys[name], labels, keyname, v, cache)
-            Xm_v = pooled(truth_rows, keys[name], v, cache)
-            conc_v, _, _ = read_metrics(s, truth_rows, Xm_v, labels, keys[name], keyname)
+            s, acc, *_ = fit_head(rows, held, null, rkeys[name], labels, keyname, v, cache)
+            Xm_v = pooled(truth_rows, rkeys[name], v, cache)
+            conc_v, _, _ = read_metrics(s, truth_rows, Xm_v, labels, rkeys[name], keyname)
             variant_metrics[v] = {"solo": acc, "concurrent": conc_v}
             print(f"[A solo:{name}/{v}] held={acc*100:.1f}% conc={conc_v*100:.1f}%", flush=True)
             if best is None or acc > best[0]:
                 best = (acc, v, s)
         acc, v, s = best
         sensors_a[name] = (s, v)
-        Xm = pooled([{"prompt": p} for p in gate_ps], keys[name], v, cache)
+        Xm = pooled([{"prompt": p} for p in gate_ps], rkeys[name], v, cache)
         conc, _, _ = read_metrics(s, [{"prompt": p, keyname: r["row"][keyname]}
                                       for p, r in zip(gate_ps, mixed)],
-                                  Xm, labels, keys[name], keyname)
+                                  Xm, labels, rkeys[name], keyname)
         fired = [float(contrast_scores(cache[p], keys[name]).max()) > gates[name]["thr"]
                  for p in gate_ps]
         report["host_a"][name] = {"variant": v, "solo_held": acc, "concurrent_acc": conc,
@@ -232,11 +257,11 @@ def main():
     for i in range(min(8, len(gate_ps))):
         p = gate_ps[i]
         ids = tok_a(p, return_tensors="pt").input_ids[0].tolist()
-        ss = contrast_scores(cache[p], keys["ops"])
+        ss = contrast_scores(cache[p], rkeys["ops"])
         top = ss.topk(min(5, ss.numel())).indices.tolist()
         toks = [tok_a.decode([ids[j]]) for j in top]
         s_ops, v_ops = sensors_a["ops"]
-        pred = OPS_LABELS[int(s_ops.logits(pooled([{"prompt": p}], keys["ops"], v_ops,
+        pred = OPS_LABELS[int(s_ops.logits(pooled([{"prompt": p}], rkeys["ops"], v_ops,
                                                 cache)).argmax(-1))]
         print(f"[A debug ops] true={mixed[i]['row']['intent']} pred={pred} "
               f"top={list(zip(toks, [round(float(ss[j]), 3) for j in top]))}", flush=True)
@@ -263,6 +288,9 @@ def main():
     keys_b = {"bracket": contrast_key(rt_b, pos["bracket"], neg["bracket"], cache_b)}
     keys_b["ops"] = local_contrast_key(rt_b, data["ops3_train"], data["ops3_null"], 1, cache_b)
     keys_b["pol"] = local_contrast_key(rt_b, data["pol3_train"], data["pol3_null"], 2, cache_b)
+    rkeys_b = {"ops": local_span_key(rt_b, data["ops3_train"], neutral_ps, 1, cache_b),
+               "pol": local_span_key(rt_b, data["pol3_train"], neutral_ps, 2, cache_b),
+               "bracket": keys_b["bracket"]}
     gates_b = {}
     for k in keys_b:
         task = [float(contrast_scores(cache_b[p], keys_b[k]).max()) for p in gate_ps]
@@ -281,9 +309,9 @@ def main():
         rows = augment_with_bracket(rows, br_train)
         held = list(data[f"{split}_held"])
         null = list(data[f"{split}_null"]) + list(data[f"{split}_idle"])
-        Xtr = pooled(rows, keys_b[name], v, cache_b)
-        Xho = pooled(held, keys_b[name], v, cache_b)
-        Xnu = pooled(null, keys_b[name], v, cache_b)
+        Xtr = pooled(rows, rkeys_b[name], v, cache_b)
+        Xho = pooled(held, rkeys_b[name], v, cache_b)
+        Xnu = pooled(null, rkeys_b[name], v, cache_b)
         lmap = {x: i for i, x in enumerate(labels)}
         ytr = torch.tensor([lmap[r[keyname]] for r in rows])
         yho = torch.tensor([lmap[r[keyname]] for r in held])
@@ -296,10 +324,10 @@ def main():
             print(f"[B solo:{name}/{mode}5] held={acc*100:.1f}%", flush=True)
         mode = max(candidates, key=lambda z: candidates[z][0])
         acc, s = candidates[mode]
-        Xm = pooled([{"prompt": p} for p in gate_ps], keys_b[name], v, cache_b)
+        Xm = pooled([{"prompt": p} for p in gate_ps], rkeys_b[name], v, cache_b)
         conc, _, _ = read_metrics(s, [{"prompt": p, keyname: r["row"][keyname]}
                                      for p, r in zip(gate_ps, mixed)],
-                                  Xm, labels, keys_b[name], keyname)
+                                  Xm, labels, rkeys_b[name], keyname)
         fired = [float(contrast_scores(cache_b[p], keys_b[name]).max()) > gates_b[name]["thr"]
                  for p in gate_ps]
         report["host_b"][name] = {"variant": v, "zero_shot": zero, "adapt": mode,
