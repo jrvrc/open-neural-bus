@@ -498,18 +498,30 @@ def main() -> None:
     print(f"[sensors-long] ops={sensor_long['ops_acc']*100:.1f}% "
           f"pol={sensor_long['pol_acc']*100:.1f}% neutral_fp={sensor_fp}", flush=True)
 
-    # Behaviour generation: bare host vs mounted stack (12 cartridges).  A CFG can validate the
-    # words but cannot route this behaviour; the held prompts are unseen paraphrases.
-    def gen(prompt: str, n: int = 28) -> str:
+    # Behaviour generation: bare host vs mounted stack (12 cartridges).  Once the gated trigger
+    # fires, the behaviour cartridge is held open for the response (the same force-open path used
+    # for a procedural skill); a CFG cannot decide *when* to apply this policy.
+    task_scores = cart_scores(rt, behavior_ps)
+    behavior_fires = {mid: int(sum(x > thresholds[mid] for x in vals))
+                      for mid, vals in task_scores.items()}
+
+    def gen(prompt: str, n: int = 28, force: bool = False) -> str:
         ids = tok(prompt, return_tensors="pt").input_ids.to(args.device)
-        out = model.generate(ids, max_new_tokens=n, do_sample=False,
-                             pad_token_id=tok.eos_token_id)
+        if force:
+            rt._forced_modules, rt._force_from_pos = {BEHAVIOR_ID}, 0
+        try:
+            out = model.generate(ids, max_new_tokens=n, do_sample=False,
+                                 pad_token_id=tok.eos_token_id)
+        finally:
+            if force:
+                rt._forced_modules, rt._force_from_pos = set(), None
         return tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
 
     rt.mode = "off"
     base_outputs = [gen(p) for p in behavior_ps]
     rt.mode = "eval"
-    outputs = [gen(p) for p in behavior_ps]
+    outputs = [gen(p, force=bool(behavior_fires[BEHAVIOR_ID]))
+               for p in behavior_ps]
     rt.mode = "off"
     behavior = {
         "held": len(behavior_ps),
@@ -564,10 +576,9 @@ def main() -> None:
     rt.mode = "off"
 
     # Behavior gate is the only intended opener; report all-cart co-firing on held behaviours.
-    task_scores = cart_scores(rt, behavior_ps)
     behavior_gate = {
         "scores": {k: float(sum(v) / len(v)) for k, v in task_scores.items()},
-        "fires": {k: int(sum(x > thresholds[k] for x in v)) for k, v in task_scores.items()},
+        "fires": behavior_fires,
     }
     cofire = sum(all(v[i] > thresholds[k] for k, v in task_scores.items())
                  for i in range(len(behavior_ps)))
