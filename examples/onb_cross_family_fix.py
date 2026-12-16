@@ -42,6 +42,7 @@ from scripts.phase4_cross_host import adapt_head
 from scripts.phase4_slot0_pool import (augment_with_bracket as _augment, cache_bus,
                                       contrast_key, local_contrast_key, local_span_key,
                                       pooled)
+from scripts.phase4_slot0_decouple import _threshold, neutral_corpus
 
 PPL_NEUTRAL = ("The quiet river runs through the old town. The market opens at dawn and closes "
                "at dusk. A cool wind moves across the fields while the birds return. ") * 8
@@ -134,12 +135,12 @@ def gate_stats(key, task_prompts, cal_prompts, held_neutral, cache, margin=0.01)
     task = [float(contrast_scores(cache[p], key).max()) for p in task_prompts]
     cal = [float(contrast_scores(cache[p], key).max()) for p in cal_prompts]
     neu = [float(contrast_scores(cache[p], key).max()) for p in held_neutral]
-    thr = max(cal) + margin if cal else 0.0
-    return {"threshold": thr, "cal_max": max(cal) if cal else 0.0,
-            "task_fire": sum(v > thr for v in task) / max(1, len(task)),
-            "neutral_fire": sum(v > thr for v in neu) / max(1, len(neu)),
-            "task_min": min(task) if task else 0.0,
-            "task_flags": [v > thr for v in task]}
+    out = _threshold(cal, task)
+    thr = out["thr"]
+    out.update({"threshold": thr, "cal_max": max(cal) if cal else 0.0,
+                "held_neutral_fire": sum(v > thr for v in neu) / max(1, len(neu)),
+                "task_flags": [v > thr for v in task]})
+    return out
 
 
 def shared_vocab_pairs(tok_a, tok_b):
@@ -152,6 +153,21 @@ def shared_vocab_pairs(tok_a, tok_b):
         if tok_a.decode([i]) == tok_b.decode([j]):
             a_ids.append(i)
             b_ids.append(j)
+    return a_ids, b_ids
+
+
+def target_token_pairs(tok_a, tok_b, targets):
+    seen, a_ids, b_ids = set(), [], []
+    for target in targets:
+        for i in tok_a.encode(target, add_special_tokens=False):
+            if i in seen:
+                continue
+            text = tok_a.decode([i])
+            js = tok_b.encode(text, add_special_tokens=False)
+            if len(js) == 1 and tok_b.decode(js) == text:
+                seen.add(i)
+                a_ids.append(i)
+                b_ids.append(js[0])
     return a_ids, b_ids
 
 
@@ -172,6 +188,22 @@ def align_bracket(cart, u_a, u_b, prof_a, prof_b, a_ids, b_ids, slots):
                              / (J_t[t_ids].norm() + 1e-8))
     return diag
 
+def preview_bracket(rt, cart, cases, max_new=32, n=3):
+    for mid in list(rt.cartridges):
+        rt.unmount(mid)
+    rt.mount(cart)
+    rt.mode = "eval"
+    rt.sim_threshold, rt.sim_thresholds = -1.0, {}
+    rt.stage_schedule = None
+    for prompt, target in cases[:n]:
+        ids = rt.tokenizer(prompt, return_tensors="pt").input_ids.to(rt.device)
+        with torch.no_grad():
+            out = rt.model.generate(ids, max_new_tokens=max_new, do_sample=False,
+                                    pad_token_id=rt.tokenizer.eos_token_id)
+        text = rt.tokenizer.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
+        print(f"[B bracket preview] got={text!r} target={target!r}", flush=True)
+    rt.mode = "off"
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -187,7 +219,8 @@ def main():
 
     data = build()
     neutral = [_p(t, "Thanks.") for t in CALIBRATION_TEXTS] + [PPL_NEUTRAL]
-    held_neutral = [_p(t, "Thanks.") for t in CALIBRATION_TEXTS] + [
+    gate_cal = neutral_corpus(500) + neutral
+    held_neutral = neutral_corpus(600)[500:] + [
         _p(r["prompt"], "Thanks.") for r in data["ops3_idle"][:8]]
     all_rows = []
     for rows in data.values():
@@ -236,7 +269,7 @@ def main():
     aug_b = []
     for split in ("ops3", "pol3"):
         aug_b += _augment(list(data[f"{split}_train"]) + list(data["mixed_train"]), br_train_b)
-    cache_bus(rt_b, [r["prompt"] for r in all_rows + aug_b] + neutral
+    cache_bus(rt_b, [r["prompt"] for r in all_rows + aug_b] + gate_cal + held_neutral
               + [p for p, _ in br_train_b] + [p for p, _ in br_held_b], cache_b)
     u_b = get_unembedding_weight(model_b).detach().float().cpu()
     print(f"[B] cache={len(cache_b)} vocab={len(tok_b)}", flush=True)
@@ -258,20 +291,21 @@ def main():
 
     comb = data["combined"]
     gate_task = [r["prompt"] for r in comb]
-    gate_neutral = neutral + [r["prompt"] for r in data["ops3_idle"]]
+    gate_neutral = held_neutral
     gate_report = {}
     for mode, km in keys.items():
         gate_report[mode] = {}
         for n in ("ops", "pol"):
-            gate_report[mode][n] = gate_stats(km[n], gate_task, neutral,
+            gate_report[mode][n] = gate_stats(km[n], gate_task, gate_cal,
                                               gate_neutral, cache_b)
-    gate_report["bracket"] = gate_stats(br_key, [p for p, _ in br_held_b], neutral,
+    gate_report["bracket"] = gate_stats(br_key, [p for p, _ in br_held_b], gate_cal,
                                         gate_neutral, cache_b)
     for mode, n in (("span", "ops"), ("section", "ops"), ("phrase", "ops"),
                     ("span", "pol"), ("section", "pol"), ("phrase", "pol")):
         g = gate_report[mode][n]
         print(f"[B gate:{mode}/{n}] fire={g['task_fire']*100:.1f}% "
-              f"neutral={g['neutral_fire']*100:.1f}% thr={g['threshold']:.4f}", flush=True)
+              f"neutral={g['held_neutral_fire']*100:.1f}% thr={g['threshold']:.4f} "
+              f"tmin={g['task_min']:.4f} nmax={g['neutral_max']:.4f}", flush=True)
 
     sensor_report = {}
     chosen = {}
@@ -319,12 +353,13 @@ def main():
     bracket_report = {}
     bracket_best = None
 
-    def run_bracket(label, slots=None, steps=0):
+    def run_bracket(label, slots=None, steps=0, pairs=None):
         cart = load_nmod(args.bracket, args.device)
         diag = {}
         if slots:
+            pi, pj = pairs if pairs is not None else (a_ids, b_ids)
             diag = align_bracket(cart, u_a, u_b, prof_a_cpu, prof_b_cpu,
-                                 a_ids, b_ids, slots)
+                                 pi, pj, slots)
         if steps:
             adapt_grad(rt_b, cart, br_train_b, steps=steps, lr=5e-3)
         res = eval_bracket(rt_b, cart, br_held_b, args.max_new)
@@ -334,12 +369,17 @@ def main():
         print(f"[B bracket:{label}] exact={exact*100:.1f}% slots={slots} steps={steps}", flush=True)
         return exact, cart
 
-    exact_base, _ = run_bracket("base30", steps=30)
-    exact_align, _ = run_bracket("align_all0", slots=list(range(6)), steps=0)
-    run_bracket("align_all5", slots=list(range(6)), steps=5)
+    ta_ids, tb_ids = target_token_pairs(tok_a, tok_b, [t for _, t in br_train_b])
+    print(f"[B align] target-token pairs={len(ta_ids)}", flush=True)
+    _, base_cart = run_bracket("base30", steps=30)
+    preview_bracket(rt_b, base_cart, br_held_b)
+    run_bracket("align_all0", slots=list(range(6)), steps=0)
     run_bracket("align_all30", slots=list(range(6)), steps=30)
-    run_bracket("align_late0", slots=[4, 5], steps=0)
-    run_bracket("align_late30", slots=[4, 5], steps=30)
+    run_bracket("align_target0", slots=list(range(6)), steps=0,
+                pairs=(ta_ids, tb_ids))
+    run_bracket("align_target30", slots=list(range(6)), steps=30,
+                pairs=(ta_ids, tb_ids))
+    run_bracket("base120", steps=120)
     bracket_best = max(bracket_report, key=lambda k: bracket_report[k]["exact"])
     print(f"[B bracket chosen] {bracket_best} "
           f"{bracket_report[bracket_best]['exact']*100:.1f}%", flush=True)
@@ -351,6 +391,10 @@ def main():
              "pol": chosen["pol"]["sensor"].read(Xp)}
     preds = {"ops": [OPS_LABELS[i] for i in reads["ops"]["index"].tolist()],
              "pol": [POL_LABELS[i] for i in reads["pol"]["index"].tolist()]}
+    concurrent = {
+        "ops": sum(p == r["intent"] for p, r in zip(preds["ops"], comb)) / len(comb),
+        "pol": sum(p == r["policy"] for p, r in zip(preds["pol"], comb)) / len(comb),
+    }
     exact = completion = key_ok = leaks = hallucinated = 0
     for i, r in enumerate(comb):
         db = SymbolicRuntime.build_demo(":memory:", TENANTS)
@@ -402,6 +446,7 @@ def main():
         "cofire": int(sum(all(bool(reads[k]["fired"][i]) for k in reads)
                           for i in range(len(comb)))),
         "gate_cofire": gate_cofire,
+        "concurrent_sensor": concurrent,
         "sqlite": {"completion_rate": completion / len(comb),
                    "exact_rate": exact / len(comb),
                    "key_contract_rate": key_ok / len(comb),
@@ -411,6 +456,8 @@ def main():
     os.makedirs(os.path.dirname(args.report) or ".", exist_ok=True)
     with open(args.report, "w") as fh:
         json.dump(report, fh, indent=2)
+    print(f"[B concurrent] ops={concurrent['ops']*100:.1f}% "
+          f"pol={concurrent['pol']*100:.1f}%", flush=True)
     print(f"[B sqlite] completion={completion/len(comb)*100:.1f}% "
           f"exact={exact/len(comb)*100:.1f}% key={key_ok/len(comb)*100:.1f}% "
           f"pii_leaks={leaks} hallucinated={hallucinated}", flush=True)
