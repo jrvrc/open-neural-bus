@@ -120,3 +120,19 @@ def test_runtime_prompt_proj_open_and_soft():
     rt._apply_slot(h, 0)
     assert bool((rt._active_gates[cart.module_id] > 0).all())
     assert rt.last_prompt_scores[cart.module_id] > 0.2
+
+
+def test_contrast_span_pool_uses_local_trigger_span():
+    from onb.slot0 import contrast_span_pool, contrast_scores
+    h = torch.tensor([[1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [1.0, 0.0]])
+    key = torch.tensor([0.0, 1.0])
+    s = contrast_scores(h, key)
+    assert s.argmax().item() in (1, 2)
+    # top-1 is a trigger, not the final generic token
+    assert torch.allclose(contrast_span_pool(h, key, "top1"), h[1])
+    # top-3 covers both trigger tokens plus one tie; softmax weights sum to one
+    pooled = contrast_span_pool(h, key, "top3soft")
+    assert pooled.shape == (2,)
+    # window around t* is local, and batched shapes are preserved
+    batched = contrast_span_pool(h.unsqueeze(0), key, "window3")
+    assert batched.shape == (1, 2)

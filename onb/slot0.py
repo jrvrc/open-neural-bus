@@ -84,3 +84,53 @@ class LowRankProjection:
         self.key = self.key.to(device)
         self.in_mu = self.in_mu.to(device)
         return self
+
+
+@torch.no_grad()
+def contrast_scores(h_bus: torch.Tensor, key: torch.Tensor) -> torch.Tensor:
+    """Per-token cosine scores against a contrast key.
+
+    Accepts ``[L, k_bus]`` or ``[B, L, k_bus]``; returns ``[L]`` / ``[B, L]``.
+    """
+    h = F.normalize(h_bus.float(), dim=-1)
+    k = F.normalize(key.float(), dim=-1).reshape(-1)
+    return h @ k
+
+
+@torch.no_grad()
+def contrast_span_pool(h_bus: torch.Tensor, key: torch.Tensor, mode: str = "top3",
+                       tau: float = 20.0) -> torch.Tensor:
+    """Pool the contrast-anchored token span, not the full prompt.
+
+    ``mode``: ``top1`` (t*), ``top3`` (mean of top-3), ``window3`` (t*-1..t*+1),
+    ``top3soft`` (softmax over top-3), ``softmax`` (softmax over all tokens).
+    """
+    single = h_bus.dim() == 2
+    h = h_bus.float()
+    if single:
+        h = h.unsqueeze(0)
+    s = contrast_scores(h, key)
+    L = h.shape[1]
+    if mode == "top1":
+        idx = s.argmax(-1, keepdim=True)
+        pooled = torch.gather(h, 1, idx.unsqueeze(-1).expand(-1, -1, h.shape[-1])).squeeze(1)
+    elif mode in ("top3", "top3soft"):
+        k = min(3, L)
+        vals, idx = s.topk(k, dim=-1)
+        span = torch.gather(h, 1, idx.unsqueeze(-1).expand(-1, -1, h.shape[-1]))
+        if mode == "top3":
+            pooled = span.mean(1)
+        else:
+            w = torch.softmax(vals * tau, dim=-1)
+            pooled = (w.unsqueeze(-1) * span).sum(1)
+    elif mode == "window3":
+        c = s.argmax(-1, keepdim=True)
+        idx = torch.cat([(c + d).clamp(0, L - 1) for d in (-1, 0, 1)], dim=1)
+        span = torch.gather(h, 1, idx.unsqueeze(-1).expand(-1, -1, h.shape[-1]))
+        pooled = span.mean(1)
+    elif mode == "softmax":
+        w = torch.softmax(s * tau, dim=-1)
+        pooled = (w.unsqueeze(-1) * h).sum(1)
+    else:
+        raise ValueError(mode)
+    return pooled.squeeze(0) if single else pooled
