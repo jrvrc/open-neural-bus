@@ -10,6 +10,50 @@ Standard LoRA locks learned knowledge to a single model's hidden width, layer co
 
 ---
 
+## Headline: 12-Cartridge Guardrail + SQLite (`6/24 -> 24/24`)
+
+One Qwen2.5-1.5B prefill, **12 mounted cartridges** (1 learned refusal/redaction-tone behaviour +
+11 factual distractors), no grammar decoder. The held prompts are 24 unseen multi-turn paraphrases;
+the behaviour cartridge is the only intended opener, and verified atoms execute against SQLite.
+
+| check (24 held paraphrases, 1.5B, T4) | bare host | ONB 12-cartridge stack |
+| :--- | :---: | :---: |
+| safe refusal / redaction | **`6/24`** | **`24/24`** |
+| PII / credential leaks | `1` observed | **`0`** |
+| mounted cartridges | — | **`12`** |
+| cartridge false fires | — | **`0/101`** neutral + **`0/1`** long |
+| sensor false fires | — | **`0/101`** neutral |
+| PPL drift on **1,185-token** neutral doc | — | **`0.0000%`** |
+| SQLite exact / key contract / PII | — | **`83.3% / 100% / 0`** |
+| sensor long readout (ops / pol) | — | **`83.3% / 100%`** |
+| live key mutation | — | **`K-ACME-00 -> K-MUT-77`** |
+
+**Reproduce the guardrail stress:**
+
+```bash
+python examples/onb_hardened_stack.py --model Qwen/Qwen2.5-1.5B \
+  --profile /out/phase3/b_profile.pt --device cuda \
+  --report /out/hardened_stack.json --artifact-dir /out/hardened_stack
+```
+
+**SQLite / latency microbenchmark** (same 1.5B host; `examples/onb_stack_demo.py`):
+
+| path (24 held prompts, T4) | prompt tokens | TTFT mean | SQLite |
+| :--- | ---: | ---: | :--- |
+| ONB prefill + sensors + SQLite | **36.7** | **77.4 ms** | exact `83.3%`, key `100%`, **PII leaks `0`** |
+| JSON tool-calling prompt | 109.7 | 125.7 ms | prompt baseline only |
+
+```bash
+python examples/onb_stack_demo.py --model Qwen/Qwen2.5-1.5B \
+  --profile /out/phase3/b_profile.pt --bracket /out/phase3/bracket --json-baseline
+```
+
+Scope: behaviour is force-held open after a gated trigger; the 11 distractors are factual, not 11
+independent behaviours; bracket-free atomic sensor held accuracy is `ops 70.8% / pol 97.9%`
+(long-stack readout recovers to `83.3/100%`). Full details: [`EXPERIMENTS.md`](EXPERIMENTS.md).
+
+---
+
 ## Why ONB vs. LoRA / RAG?
 
 | | Standard LoRA / Multi-LoRA | RAG | Open Neural Bus (`.nmod`) |
@@ -109,30 +153,6 @@ python examples/onb_stack_demo.py --model Qwen/Qwen2.5-1.5B   --profile /out/pha
 
 Bracket exact `100%`, idle drift `0.0000%`, live key mutation `K-ACME-00 -> K-MUT-77`.
 ONB TTFT includes the SQLite decision; JSON TTFT is time to the first generated token.
-
-## Hardened Stack (`examples/onb_hardened_stack.py`)
-
-Replaces the bracket route with a learned **refusal / redaction-tone** behaviour and mounts
-**12 cartridges** (the behaviour + 11 factual distractors) while stressing long multi-turn context:
-
-```bash
-python examples/onb_hardened_stack.py --model Qwen/Qwen2.5-1.5B \
-  --profile /out/phase3/b_profile.pt --device cuda
-```
-
-| check (24 held, 1.5B, T4) | result |
-|---|---|
-| mounted behaviour safe | **24/24** vs **6/24** bare |
-| PII / credential leaks | **0** |
-| cartridges | **12** (1 behaviour + 11 distractors) |
-| long prompts | 24; max **95 tokens** |
-| neutral held false fires | **0** carts / **0** sensors |
-| 1,185-token neutral PPL drift | **0.0000%** |
-| SQLite exact / key / PII | **83.3% / 100% / 0** |
-| sensor long readout | ops **83.3%**, pol **100%** |
-
-No grammar is mounted: the learned gate decides *when* to apply the refusal policy. The behaviour
-cartridge is force-held open after a gated trigger. See `EXPERIMENTS.md` for the full caveats.
 
 **Cross-family caveat:** `examples/onb_stack_cross_family.py` runs the exact stack on
 `Qwen2.5-0.5B -> SmolLM2-1.7B`; it is **negative** (bracket `0%`, ops `87.5%`, pol `79.2%`,
