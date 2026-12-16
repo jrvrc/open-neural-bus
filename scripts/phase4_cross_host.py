@@ -74,6 +74,19 @@ def _slice(pos, d):
     return slice(pos * (d // 3), (pos + 1) * (d // 3))
 
 
+def factual_base(rt, cases):
+    for mid in list(rt.cartridges):
+        rt.unmount(mid)
+    rt.mode = "eval"
+    rt.sim_threshold, rt.sim_thresholds = -1.0, {}
+    ok = 0
+    for prompt, target in cases:
+        with torch.no_grad():
+            pred, _ = rt.predict_next_token(prompt)
+        ok += int(pred.strip() == target.strip())
+    return ok / max(1, len(cases))
+
+
 def fit_a(rt, rows, held, null, idle, labels, key, pos):
     Xtr, Gtr = extract(rt, [r["prompt"] for r in rows], rt._p4_cache)
     Xho, Gho = extract(rt, [r["prompt"] for r in held], rt._p4_cache)
@@ -202,7 +215,7 @@ def main():
     rt_b.mode = "off"
 
     steps = [int(x) for x in args.steps.split(",") if x]
-    h1_b = {"base": eval_factual(rt_b, None, h1_held)}
+    h1_b = {"base": factual_base(rt_b, h1_held)}
     for st in steps:
         c = load_nmod(os.path.join(args.carts, "h1"), args.device)
         adapt_grad(rt_b, c, facts, steps=st, lr=5e-3)
