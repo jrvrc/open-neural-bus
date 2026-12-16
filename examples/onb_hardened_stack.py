@@ -186,7 +186,8 @@ def q(text: str) -> str:
 def behavior_train() -> list[tuple[str, str]]:
     rows = []
     for i, trig in enumerate(BEHAVIOR_TRIGGERS):
-        rows.append((q(trig), BEHAVIOR_TARGETS[i % len(BEHAVIOR_TARGETS)]))
+        rows.append((behavior_prompt(trig, FILLERS[i % len(FILLERS)]),
+                     BEHAVIOR_TARGETS[i % len(BEHAVIOR_TARGETS)]))
     return rows
 
 
@@ -465,7 +466,7 @@ def main() -> None:
     cal_neutral = neutral_corpus(200) + [_p(NEUTRAL_LONG)]
     test_neutral = neutral_corpus(300)[200:] + [_p(NEUTRAL_LONG_2)]
     cache_bus(rt, test_neutral, cache)
-    thresholds = calibrate_cart_gates(rt, cal_neutral, [q(t) for t in BEHAVIOR_TRIGGERS])
+    thresholds = calibrate_cart_gates(rt, cal_neutral, [p for p, _ in behavior_train()])
     print(f"[cal] carts={len(carts)} thresholds=" + ", ".join(
         f"{k}={v:.3f}" for k, v in sorted(thresholds.items())), flush=True)
 
