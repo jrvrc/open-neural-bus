@@ -61,7 +61,6 @@ def load_host(path, device, dtype):
 
 def fit_sensors(rt, data):
     """Fit 256-d turn-end bus heads for ops and pol, using the same target-host bus."""
-    rows = list(data["ops3_train"]) + list(data["mixed_train"])
     mix = data["mixed_train"]
 
     def fit(split, labels, key, pos):
@@ -116,7 +115,8 @@ def main():
     rt.mode = "off"
 
     data = build()
-    sensors, sensor_metrics = fit_sensors(rt, data)
+    ops, pol, sensor_metrics = fit_sensors(rt, data)
+    sensors = (ops, pol)
     comb = data["combined"]
     print(f"[sensors] ops={sensor_metrics['ops_held']*100:.1f}% "
           f"pol={sensor_metrics['pol_held']*100:.1f}%", flush=True)
