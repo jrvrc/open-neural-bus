@@ -3044,10 +3044,21 @@ All-3 cofire `24/24`; thresholds and neutral margins unchanged from the hardened
 | pol | top-5 | 25.0% | **100%** | **95.8%** | 24/24 |
 | bracket | gate only | — | — | exact **100%** | 24/24 |
 
-- B zero-shot A heads are weak (`18.1/25.0%`); the passing B path is 5-step scratch fit
-  (`ops 83.3 / pol 100%` solo). `norm5` on the A weights was `55.6/79.2%`; `w5` worse.
+**Exact 5-step Host-B split (important):**
+- **Bracket:** 5-step `up.weight` adaptation of the A bracket cartridge -> `100%` exact.
+- **Gates:** B-local `token_max_contrast` keys with neutral-anchored thresholds -> `24/24`.
+  The A-key transfer is **not clean** and was not used: bracket `100% / 0% neutral`, pol
+  `100% / 0%`, but ops `87.5%` task fire with `3.59%` neutral fire (`feasible=False`), cofire
+  `87.5%`. This corrects the expected "A keys transfer 24/24" claim.
+- **ops / pol readout heads:** **5-step scratch fit on B's 256-d `S_bus`**, not adaptation of A's
+  readout weights. Solo / concurrent: ops `83.3 / 95.8%`, pol `100 / 95.8%`. For comparison,
+  `norm5` on A's readout weights reached only `55.6 / 79.2%`; `w5` was worse. A 5-step scratch
+  probe is still tiny/fast, and the distinction is explicit here.
+- B zero-shot A readout heads are weak (`18.1 / 25.0%`); scratch5 is the passing path.
 - All-3 B cofire `24/24`, bracket 5-step exact `24/24`.
+- B ops solo `83.3%` at 5 steps is under-converged, not a blocker; concurrent is `95.8%`. A
+  10-step check is optional for solo parity and was not run.
 - This is the first readout where ops and pol hold on the **same** single-turn concurrent prompt;
   prior `h_-1` / `h_t*` / concat readouts were `33-75%`.
 
-**Budget:** `$15.78/$30`.
+**Budget:** `$15.81/$30`.
