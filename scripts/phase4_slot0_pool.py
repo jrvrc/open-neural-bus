@@ -10,10 +10,10 @@ the trigger span, instead of evaluating a head on every token:
 
 Readout heads are 256-d Slot-0 bus heads; no hidden-state concatenation. Host A is trained
 on train + mixed-train, held-out atomic turns are the solo check, and the 24 held combined
-prompts are the concurrent check. Host B is evaluated zero-shot with A heads, then adapted
-for exactly 5 head steps.
+prompts are the concurrent check. Host B is evaluated zero-shot with A heads, then fit for
+5 and 10 head steps (the bracket stays on its 5-step ``up.weight`` adaptation).
 
-    python scripts/phase4_slot0_pool.py --device cuda
+    python scripts/phase4_slot0_pool.py --device cuda --b-steps 5,10
 """
 
 import argparse
@@ -160,8 +160,10 @@ def read_metrics(s, rows, X, labels, key, label_key):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--b-steps", default="5,10")
     ap.add_argument("--out", default="/out/phase4_slot0_pool.json")
     args = ap.parse_args()
+    b_steps = [int(x) for x in args.b_steps.split(",") if x]
 
     data = build()
     # bracket prompts are tokenizer-dependent; build after loading Host A.
@@ -305,22 +307,25 @@ def main():
         zero, _ = s_a.accuracy(Xho, yho)
         candidates = {}
         for mode in ("w", "norm", "scratch"):
-            cand = adapt_head(s_a, Xtr, ytr, Xnu, Xtr, Xnu, 5, mode)
-            acc, _ = cand.accuracy(Xho, yho)
-            candidates[mode] = (acc, cand)
-            print(f"[B solo:{name}/{mode}5] held={acc*100:.1f}%", flush=True)
-        mode = max(candidates, key=lambda z: candidates[z][0])
-        acc, s = candidates[mode]
+            for st in b_steps:
+                cand = adapt_head(s_a, Xtr, ytr, Xnu, Xtr, Xnu, st, mode)
+                acc, _ = cand.accuracy(Xho, yho)
+                candidates[(mode, st)] = (acc, cand)
+                print(f"[B solo:{name}/{mode}{st}] held={acc*100:.1f}%", flush=True)
+        mode, st = max(candidates, key=lambda z: candidates[z][0])
+        acc, s = candidates[(mode, st)]
         Xm = pooled([{"prompt": p} for p in gate_ps], rkeys_b[name], v, cache_b)
         conc, _, _ = read_metrics(s, [{"prompt": p, keyname: r["row"][keyname]}
                                      for p, r in zip(gate_ps, mixed)],
                                   Xm, labels, rkeys_b[name], keyname)
         fired = [float(contrast_scores(cache_b[p], keys_b[name]).max()) > gates_b[name]["thr"]
                  for p in gate_ps]
-        report["host_b"][name] = {"variant": v, "zero_shot": zero, "adapt": mode,
-                                  "adapted_held": acc, "concurrent_acc": conc,
-                                  "n_fire": int(sum(fired)), "n_mixed": len(gate_ps)}
-        print(f"[B read:{name}] variant={v} zero={zero*100:.1f}% {mode}5={acc*100:.1f}% "
+        report["host_b"][name] = {
+            "variant": v, "zero_shot": zero, "adapt": f"{mode}{st}", "steps": st,
+            "adapted_held": acc, "concurrent_acc": conc,
+            "candidates": {f"{m}{z}": float(a) for (m, z), (a, _) in candidates.items()},
+            "n_fire": int(sum(fired)), "n_mixed": len(gate_ps)}
+        print(f"[B read:{name}] variant={v} zero={zero*100:.1f}% {mode}{st}={acc*100:.1f}% "
               f"concurrent={conc*100:.1f}%", flush=True)
     report["host_b"]["cofire"] = sum(
         all(float(contrast_scores(cache_b[p], keys_b[k]).max()) > gates_b[k]["thr"] for k in keys_b)
