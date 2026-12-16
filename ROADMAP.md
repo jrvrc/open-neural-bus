@@ -436,7 +436,7 @@ Directly attacks prompt-free `up.weight` re-seating using the `W_U` invariance f
 (target `>= 60-80%+` zero-shot on `T_formal` / shared-vocab heads, or reduces follow-up adapt from
 `30` steps to `<= 5-10`).
 
-**Result (2026-12-16, `exp/phase3-pullback`, Modal T4 ~$1.15): ZERO-SHOT NEGATIVE / ADAPT FALLBACK PASS.**
+**Result (2026-12-16, `exp/phase3-pullback`, Modal T4 ~$1.03): ZERO-SHOT NEGATIVE / ADAPT FALLBACK PASS.**
 - Host B profile alignment cos `0.76-0.85` (same range as the v0.1.0 baseline). Shared-anchor
   `T_pullback` does **not** transfer: held-vocab residual `1.06` (anchors) / `0.87` (full vocab);
   base-failing `bracket` T_formal and `h1` stay `0%` on 1.5B for none/anchor/full (`h1` A `100%`).
