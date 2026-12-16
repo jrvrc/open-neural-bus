@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- **Hardened stack example** (`examples/onb_hardened_stack.py`): learned refusal/redaction-tone
+  behaviour cartridge replacing the bracket route, 12 mounted cartridges (11 distractors),
+  24 long multi-turn prompts, 1,185-token neutral stress. Mounted behaviour **24/24** safe vs
+  **6/24** bare; **0** PII leaks; **0** cart/sensor false fires; **0.0000%** PPL drift; SQLite
+  exact **83.3%**. Not yet merged to `main`.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

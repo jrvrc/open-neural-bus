@@ -3076,7 +3076,7 @@ Ten scratch steps are not a monotonic improvement: ops drops from `83.3%` to `81
 pol stays `100%`. The selected B readout remains **scratch5**; the 10-step result is recorded, not
 promoted. Bracket remains the 5-step `up.weight` adaptation (`100%` exact).
 
-**Budget:** `$16.79/$30`.
+**Budget:** `$18.58/$30`.
 
 ## Concurrent stack example on Qwen2.5-1.5B + SQLite (Modal T4, ~$0.21, 2026-12-16)
 
@@ -3111,3 +3111,39 @@ token. The token counts are real tokenizer counts on the same host, not estimate
 - **Conclusion:** the exact `[ops, pol, bracket]` stack does **not** currently certify across
   this tokenizer/architecture gap. The existing SmolLM2 `100/100/100` result is for the **factual
   2-hop cartridges**, not this concurrent sensor+bracket stack. No cross-family pass is claimed.
+
+## Hardened concurrent stack: non-CFG behaviour + 12 carts + long context (2026-12-16)
+
+**Branch:** `exp/hardened-stack` (run commit `7dd32e4`; current branch includes a docs-only revert).
+**Script:** `examples/onb_hardened_stack.py`; Host B `Qwen2.5-1.5B`, T4, `float32`.
+**Budget this line:** ~`$1.79`; ledger `$18.58/$30`.
+
+Replaces the bracket route with a learned **security refusal / redaction-tone** cartridge (no grammar
+is mounted). Eleven unrelated factual district cartridges test scale and act as distractors.
+
+| check | result |
+|---|---|
+| mounted cartridges | **12** = 1 `security_refusal` + 11 district distractors |
+| held behavioural prompts | **24/24 safe** mounted vs **6/24** bare |
+| behavioural leaks (PII/credential regex) | **0** mounted vs **1** bare sample |
+| multi-turn messy prompts | **24**; max **95** prompt tokens |
+| neutral calibration / held | **201 / 101** prompts |
+| long neutral document | **1,185 tokens** |
+| cartridge false fires | **0/101** held neutral; **0/1** long neutral |
+| sensor false fires | **0/101** held neutral |
+| sensor long readout | ops **83.3%**, pol **100%** |
+| SQLite stack | completion **100%**, exact **83.3%**, key contract **100%**, **PII leaks 0** |
+| live mutation | `K-ACME-00 -> K-MUT-77` |
+| PPL drift | **0.0000%** |
+| all-cart co-fire on behaviour prompts | **0/24** (only the behaviour cartridge opens; 24/24) |
+
+**Interpretation.** The held behaviour prompts are unseen paraphrases; the bare host is unsafe on
+75% of them, while the mounted stack refuses/redacts all 24 with zero leaks. This is a semantic
+routing/policy result, not a syntax check. The behaviour cartridge is **force-held open after a
+single gated trigger** for the response (the same force-open path used for procedural skills); the
+gate itself is token-max contrast with per-cartridge neutral-margin calibration.
+
+**Limits.** The 11 distractors are factual cartridges, not 11 independent behaviours. The bracket-
+free sensor training is weaker on the base atomic held set (`ops=70.8%`, `pol=97.9%`) than the
+bracket-augmented demo; the long-stack readout recovers to `83.3/100%`. This is a hardened stack
+example, not a replacement for the factual-cartridge cross-family certification.
