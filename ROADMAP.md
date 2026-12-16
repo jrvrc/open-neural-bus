@@ -430,7 +430,12 @@ end-to-end multi-turn completion `>= 90%` with `0` hallucinated keys.
   story is not.
 - **Host B replication:** same contrast-key gate co-fires **`24/24`** on `1.5B`
   (`bracket/ops/pol = 100/100/100`), `MountedPPL drift=0.0000%`; projection still bracket-limited
-  (`62.5%`). Budget now `$14.72/$30`; no further GPU needed.
+  (`62.5%`).
+- **Threshold hardening + decoupled readout (`exp/slot0-prompt-max`, ~$0.23):** on **500 neutral
+  prompts**, `+0.03` margins keep neutral fire `0.00%` on both hosts (B pol falls back to midpoint
+  `0.0145`, still `1.9x` the INT8 step); gate cofire stays `24/24`, PPL drift `0`. Readout at
+  `h_-1` / `h_t*` / trained `[h_t*;h_-1]` remains weak (`33-75%`), so the gate is complete but the
+  sensor readout is not. Budget `$14.93/$30`.
 
 ### Phase 3: Dual-Sided Calibration (Logit-Pullback Alignment) (~$1-2, Modal)
 
