@@ -456,6 +456,20 @@ Directly attacks prompt-free `up.weight` re-seating using the `W_U` invariance f
 
 **Exit Gate 4:** Host B retains `>= 85-90%` of Host A's end-to-end accuracy with `0%` PPL drift.
 
+**Result (2026-12-16, `exp/phase4-cross-host`, Modal T4 ~$0.64): FAIL on 5/10-step up-only.**
+- `h1` factual held: A `100%`, B base `0%`, 5-step `21.4%`, 10-step `57.1%` (not `>= 90%`).
+- `bracket` procedural: A `100%`, B base `0%`, 5/10-step **`100%`**.
+- Sensor heads (canonical 256-d bus): A `org 51.4 / ops 91.7 / pol 100%`; B zero-shot
+  `4.2 / 51.4 / 41.6%`; best 5-step B variant `org 29.2 / ops 90.3 / pol 100%` (only `ops/pol`
+  clear the bar). 10-step does not fix `org` (`26.4%`).
+- Concurrent 4-module stack: `all4` sensor fire `0/24`, bracket gate fire `0/24`, bracket exact
+  `0/24`; end-to-end SQLite completion `100%` but exact `16.7%`, key contract `37.5%`,
+  `0` hallucinated keys, `0` leaks. `MountedPPL drift = 0.0000%`; live rotation
+  `K-ACME-00 -> K-MUT-77` passes.
+- **Root cause:** 5/10-step `up` adaptation transfers a **procedural** target cleanly but not a
+  **factual** KV target; sensor gates and the bracket gate are host-specific (up-only does not
+  recalibrate keys). Phase 4 gate not met; no merge claim of success.
+
 ---
 
 ## Ecosystem, Packaging & Community Adoption

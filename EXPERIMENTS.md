@@ -2872,3 +2872,32 @@ Held-vocabulary residual `||J_B M - J_A||/||J_A|| = 0.87` (full vocab) and `1.06
 (5 steps) but still needs a few task examples; the prompt-free pullback premise is refuted for this
 host pair. `onb/align.py` now supports row-restricted (shared-anchor) solves; tests cover full,
 anchored, and shuffled maps.
+
+## Phase 4 — 5/10-step cross-host suite on 1.5B (Modal T4, ~$0.64, 2026-12-16)
+
+**Setup.** Host A artifacts + B profile from Phase 3; adapt `up` for `h1` and `bracket`, and fit/adapt
+the three sensor heads on Host B's canonical 256-d bus (A pass, B zero-shot, then 5/10-step B fit).
+No shared-anchor pullback (Phase 3 showed it does not transfer).
+
+| module | A | B base | 5-step | 10-step |
+|---|---|---|---|---|
+| `h1` factual held | 100% | 0% | 21.4% | 57.1% |
+| `bracket` procedural | 100% | 0% | **100%** | **100%** |
+| `org_resolver` sensor | 51.4% | 4.2% | 29.2% | 26.4% |
+| `ops_intent` sensor | 91.7% | 51.4% | 90.3% | 84.7% |
+| `compliance_pii` sensor | 100% | 41.6% | 100% | 100% |
+
+Sensor variants are head-only fits on B bus (`w` = keep A normalization; `norm` = B mu/sd/keys;
+`scratch` = B-init); `org` is best at `scratch5=29.2%`, `ops` at `norm5=90.3%`, `pol` at
+`scratch5=100%`. The A heads were trained on the same canonical bus (A `org` 51.4% is the bus-only
+ceiling; Phase 2's `100%` used hidden+bus and is not width-transferable).
+
+**Concurrent 4-module stack (24 combined dialogues + bracket request):**
+- `all4` sensor fire `0/24`; bracket gate fire `0/24`; bracket exact `0/24`.
+- SQLite `completion=100%`, `exact=16.7%`, `key_contract=37.5%`, `hallucinated=0`, `leaks=0`.
+- `MountedPPL drift=0.0000%`; live rotation `K-ACME-00 -> K-MUT-77` passes.
+
+**Conclusion:** 5/10-step up-only adaptation transfers the **procedural bracket** cleanly, but not the
+**factual h1** KV nor the `org_resolver` bus sensor; host-specific gate keys stay closed. Phase 4
+Exit Gate 4 is **not met**. Next hypotheses: 30-step factual adapt, B-side gate/key calibration, or
+hidden+bus B sensors (a retrain, not prompt-free migration).
