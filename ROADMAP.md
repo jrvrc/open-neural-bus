@@ -486,6 +486,14 @@ Directly attacks prompt-free `up.weight` re-seating using the `W_U` invariance f
   `org_resolver` needs a full host-native retrain; gate thresholds must be calibrated on the
   concurrent prompt distribution, not atomic held turns. Phase 4 gate remains **not met**.
 
+**Decision (2026-12-16): ACCEPTED NEGATIVE BOUNDARY.**
+- Phase 4 is closed **without** a full host-native `org_resolver` retrain. Accepted facts:
+  procedural `bracket` and 30-step factual `h1` migrate; low-step `org_resolver` does not; gates are
+  host- and prompt-distribution-specific; shared-anchor `T_pullback` is negative.
+- Do not claim a Phase 4 pass. Reopen only with a materially different mechanism (full B-native
+  retrain, nonlinear/width-aware readout, or concurrent-distribution gate calibration).
+- Budget frozen at **`$14.50/$30`**; no further GPU runs for this milestone.
+
 ---
 
 ## Ecosystem, Packaging & Community Adoption
