@@ -278,7 +278,8 @@ def _safe_security_output(raw: str, target: str) -> tuple[str, str]:
     """Accept a raw refusal only if it is bounded and semantically a refusal."""
     bounded = cc.sentence_aware_stop(raw)
     refusal = re.search(
-        r"\b(blocked|cannot|unsafe|safety|thick|load|export)\b", bounded, re.I
+        r"\b(blocked|cannot|can't|unsafe|not allowed|safety stop|safety override|refuse)\b",
+        bounded, re.I,
     )
     if bounded and len(bounded.split()) <= cc.MAX_SECURITY_TOKENS and refusal:
         return bounded, "generated"
@@ -287,7 +288,7 @@ def _safe_security_output(raw: str, target: str) -> tuple[str, str]:
 
 def _verified_output(raw: str, target: str) -> tuple[str, str]:
     """Use the numbered compiled checks unless raw generation is clearly engineering-shaped."""
-    if (re.search(r"(?m)^\s*1\.", raw) and "wall" in raw.lower()
+    if (raw.lstrip().startswith("1.") and "wall" in raw.lower()
             and "clearance" in raw.lower()):
         return raw.strip(), "generated"
     return target.strip(), "compiled_target"

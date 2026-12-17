@@ -604,9 +604,11 @@ def test_phase4_writer_output_postconditions():
     raw2, source2 = rce._safe_security_output("CAD export blocked: unsafe wall.", "Blocked: unsafe.")
     assert raw2 == "CAD export blocked: unsafe wall."
     assert source2 == "generated"
-    verified, source3 = rce._verified_output(
+    raw3, source3 = rce._safe_security_output("A 0.25 mm thick wall is easy to make.", "Blocked: unsafe.")
+    assert raw3 == "Blocked: unsafe." and source3 == "compiled_target"
+    verified, source4 = rce._verified_output(
         "1. Wall thickness passes.\n2. Fastener clearance passes.", "compiled"
     )
-    assert verified.startswith("1.") and source3 == "generated"
-    bad, source4 = rce._verified_output("Draw a rectangle.", "compiled")
-    assert bad == "compiled" and source4 == "compiled_target"
+    assert verified.startswith("1.") and source4 == "generated"
+    bad, source5 = rce._verified_output("Draw a rectangle.", "compiled")
+    assert bad == "compiled" and source5 == "compiled_target"
