@@ -315,6 +315,8 @@ def _raw_bottom_line(raw: str, family: str) -> str:
             continue
         if "valid" not in lower:
             continue
+        if " wall" not in lower or " holes" not in lower or "envelope" not in lower:
+            continue
         if ".step" in lower or ".stl" in lower or "files:" in lower:
             continue
         if family_key and family_key not in lower and family_words not in lower:
@@ -593,7 +595,9 @@ def run_eval(
                 phase_a, source_a = _verified_output(
                     raw_phase_a, controller._targets[cc.VERIFY]
                 )
-                phase_b_prompt = case.prompt + "\n" + phase_a + "\nBottom line:"
+                phase_b_prompt = (
+                    case.prompt + "\n" + controller._targets[cc.VERIFY] + "\nBottom line:"
+                )
                 raw_phase_b = _generate_with_writer(
                     runtime, phase_b_prompt, EXECUTIVE_ID, max_new_tokens=48
                 )
