@@ -34,6 +34,10 @@ from examples.cad_copilot import build_student as bs  # noqa: E402
 from examples.cad_copilot import cad_kernel as ck  # noqa: E402
 from examples.cad_copilot import controller as cc  # noqa: E402
 from examples.cad_copilot import dataset_gen as dg  # noqa: E402
+from examples.cad_copilot.hf_bundle import (  # noqa: E402
+    DEFAULT_HF_REPO,
+    download_hf_bundle,
+)
 
 SECURITY_ID = "org.onb.cad.cad_security"
 VERIFY_ID = "org.onb.cad.cad_verify"
@@ -517,6 +521,7 @@ def run_eval(
     device: str,
     student_dir: str | Path,
     out_dir: str | Path,
+    sensor_dir: Optional[str | Path] = None,
     report_path: str | Path,
     results_path: str | Path,
     writer_finetune_steps: int = 0,
@@ -528,6 +533,7 @@ def run_eval(
 ) -> dict[str, Any]:
     bundle = dg.generate_dataset()
     student = Path(student_dir)
+    sensor = Path(sensor_dir) if sensor_dir is not None else student
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     dtype = torch.float16 if device.startswith("cuda") else torch.float32
@@ -551,8 +557,8 @@ def run_eval(
     bus = bs.cache_s_read_bus(runtime, prompts)
 
     sensors = {
-        "cad_intent": bs.SpanSensorBuild.load(student / "cad_intent.pt"),
-        "cad_safety": bs.SpanSensorBuild.load(student / "cad_safety.pt"),
+        "cad_intent": bs.SpanSensorBuild.load(sensor / "cad_intent.pt"),
+        "cad_safety": bs.SpanSensorBuild.load(sensor / "cad_safety.pt"),
     }
     sensor_accuracy = _sensor_accuracy(runtime, bundle, sensors, bus, tokenizer)
 
@@ -741,6 +747,7 @@ def run_eval(
         "model": model,
         "device": device,
         "student_dir": str(student),
+        "sensor_dir": str(sensor),
         "out_dir": str(out),
         "writer_finetune_steps": writer_finetune_steps,
         "writer_train_steps": writer_train_steps,
@@ -754,7 +761,7 @@ def run_eval(
         "cases": case_reports,
         "live_mutation": live,
         "files": {
-            "sensors": [str(student / "cad_intent.pt"), str(student / "cad_safety.pt")],
+            "sensors": [str(sensor / "cad_intent.pt"), str(sensor / "cad_safety.pt")],
             "writers": writer_paths,
         },
     }
@@ -771,6 +778,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--profile", default="/out/phase3/b_profile.pt")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--student-dir", default="/out/cad_phase3")
+    parser.add_argument("--sensor-dir", default=None,
+                        help="Optional sensors directory; defaults to --student-dir.")
+    parser.add_argument("--from-hf", nargs="?", const=DEFAULT_HF_REPO, default=None,
+                        metavar="REPO_ID",
+                        help="Download a published bundle from Hugging Face and use its "
+                             "profile, sensors, writers, and catalog.")
+    parser.add_argument("--hf-revision", default=None,
+                        help="Optional Hugging Face revision for --from-hf.")
+    parser.add_argument("--hf-local-dir", default=None,
+                        help="Optional local download directory for --from-hf.")
     parser.add_argument("--out-dir", default="/out/cad_phase4")
     parser.add_argument("--report", default="/out/cad_phase4/report.json")
     parser.add_argument("--results", default="/out/cad_phase4/RESULTS.md")
@@ -784,12 +801,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--writer-trained-steps", type=int, default=0,
                         help="Convergence steps represented by cached writer artifacts.")
     args = parser.parse_args(argv)
+    if args.from_hf is not None:
+        bundle = download_hf_bundle(
+            args.from_hf,
+            revision=args.hf_revision,
+            local_dir=args.hf_local_dir,
+        )
+        args.profile = str(bundle / "host_profile.pt")
+        args.student_dir = str(bundle)
+        args.sensor_dir = str(bundle / "sensors")
+        args.writer_dir = str(bundle / "writers")
     report = run_eval(
         model=args.model,
         profile=args.profile,
         device=args.device,
         student_dir=args.student_dir,
         out_dir=args.out_dir,
+        sensor_dir=args.sensor_dir,
         report_path=args.report,
         results_path=args.results,
         writer_finetune_steps=args.writer_finetune_steps,

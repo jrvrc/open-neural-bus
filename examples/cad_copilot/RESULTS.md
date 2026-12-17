@@ -1,5 +1,18 @@
 # CAD Copilot Phase 4 Results
 
+Hugging Face bundle: [`jrvr16f84/onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b)
+
+```bash
+pip install -e ".[cad]"
+python examples/cad_copilot/run_cad_eval.py \
+  --from-hf jrvr16f84/onb-cad-copilot-qwen2.5-1.5b \
+  --writer-trained-steps 40 \
+  --device cuda \
+  --out-dir ./cad_out \
+  --report ./cad_out/report.json \
+  --results ./cad_out/RESULTS.md
+```
+
 Model: `Qwen/Qwen2.5-1.5B`
 Device: `cuda`
 Writer fresh train steps: `40`

@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.4.0"]
+cad = ["build123d>=0.14.0", "huggingface_hub>=0.23.0"]
 
 [project.scripts]
 onb = "onb.cli:main"
