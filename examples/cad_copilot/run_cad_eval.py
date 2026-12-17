@@ -904,7 +904,7 @@ def run_eval(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B")
+    parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     parser.add_argument("--host-model", default=None,
                         help="Host model id/path (overrides --model when set)")
     parser.add_argument("--raw-prompt", action="store_true",

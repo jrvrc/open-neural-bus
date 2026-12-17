@@ -1,5 +1,7 @@
 # CAD Copilot ChatML / `Instruct` Results
 
+Hugging Face bundle (recommended default): [`jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)
+
 - Host: `Qwen/Qwen2.5-1.5B-Instruct` (ChatML chat template enabled; `use_chat_template=True`)
 - Device: `cuda`, transformers `4.46.3`
 - Writer convergence steps: `40`, sensor steps: `300`, calibration neutrals: `500`, held-out neutrals: `500`

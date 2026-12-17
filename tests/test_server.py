@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from examples.cad_copilot import cad_kernel as ck
 from examples.cad_copilot import controller as cc
+from onb import server
 from onb.server import CadServeEngine, create_app
 
 
@@ -262,3 +263,22 @@ def test_wall_too_thin_validation_block_never_calls_upstream(engine, monkeypatch
     assert "blocked" in body["choices"][0]["message"]["content"].lower()
     assert upstream_calls == []
     assert writer_calls == []
+
+
+def test_resolve_bundle_path_downloads_recommended_hf_repo(monkeypatch, tmp_path):
+    calls = {}
+
+    def fake_snapshot_download(**kwargs):
+        calls.update(kwargs)
+        return str(tmp_path)
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", fake_snapshot_download)
+    resolved = server.resolve_bundle_path(
+        "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"
+    )
+
+    assert resolved == tmp_path
+    assert calls == {
+        "repo_id": "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct",
+        "repo_type": "model",
+    }
