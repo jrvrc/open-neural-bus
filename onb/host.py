@@ -218,6 +218,9 @@ class ONBRuntime:
         # ``[B]`` bool mask of which batch rows keep ``mid`` active from ``_batch_force_from_pos``.
         self._forced_batch: Optional[Dict[str, torch.Tensor]] = None
         self._batch_force_from_pos: Optional[int] = None
+        # Deterministic write latch: when set, only these modules may contribute a delta.
+        # An empty set is the idle path; ``None`` preserves normal gate routing.
+        self.write_latch: Optional[set[str]] = None
         self.last_gates: Dict[str, float] = {}
         self.last_sims: Dict[str, float] = {}
         self.last_prompt_scores: Dict[str, float] = {}
@@ -583,7 +586,9 @@ class ONBRuntime:
                 _gates = {
                     _m: torch.ones(h_bus.shape[0], h_bus.shape[1],
                                    device=h_bus.device, dtype=h_bus.dtype)
-                    for _m in _active_mods if _m in self.cartridges
+                    for _m in _active_mods
+                    if _m in self.cartridges
+                    and (self.write_latch is None or _m in self.write_latch)
                 }
                 self._active_gates = _gates
                 self._active_modes = _classify_gate_activity(_gates)
@@ -691,6 +696,11 @@ class ONBRuntime:
                         gates[self.compose_writer_id] = torch.zeros_like(g)
                     else:
                         gates[self.compose_writer_id] = torch.ones_like(g)
+                if self.write_latch is not None:
+                    gates = {
+                        mid: (g if mid in self.write_latch else torch.zeros_like(g))
+                        for mid, g in gates.items()
+                    }
                 self._active_gates = gates
                 self._active_modes = _classify_gate_activity(gates)
                 self.last_gates = {mid: float(g[0, -1].item()) for mid, g in gates.items()}
