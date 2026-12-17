@@ -70,7 +70,7 @@ class DeterministicBusController:
                 or policy_flag != CLEAN):
             return ControllerPlan(
                 mode="SECURITY_OVERRIDE",
-                phases=[("security", 48)],
+                phases=[("security", 32)],
                 allow_db=False,
                 redact_logs=True,
             )
@@ -78,7 +78,7 @@ class DeterministicBusController:
         if {"verification", "executive"}.issubset(active_behaviors):
             return ControllerPlan(
                 mode="PHASE_SCHEDULE",
-                phases=[("verification", 48), ("executive", 48)],
+                phases=[("verification", 32), ("executive", 48)],
                 allow_db=(ops_intent != "NONE"),
                 phase_transition_cue="\nBottom line:",
             )
@@ -224,6 +224,17 @@ class ControlledRuntime:
         return active
 
     @torch.no_grad()
+    def prefill_with_writer(self, ids: torch.Tensor, writer_id: Optional[str]) -> object:
+        self.set_active_writer(writer_id)
+        out = self.rt.model(
+            input_ids=ids,
+            use_cache=True,
+            output_hidden_states=True,
+        )
+        self._last_logits = out.logits[:, -1:, :]
+        return out.past_key_values
+
+    @torch.no_grad()
     def append_context_tokens(self, ids: torch.Tensor, past_key_values: object) -> object:
         saved_mode = self.rt.mode
         self.rt.mode = "off"
@@ -304,7 +315,7 @@ def run_controlled(
     controller: DeterministicBusController,
     db: Optional[PreparedDB],
     prompt: str,
-    repetition_penalty: float = 1.15,
+    repetition_penalty: float = 1.2,
 ) -> dict:
     tokenizer = runtime.tokenizer
     device = runtime.device
@@ -312,6 +323,9 @@ def run_controlled(
 
     active, policy, ops_intent, pkv = runtime.prefill_sensors_and_gates(ids)
     plan = controller.plan(active, policy, ops_intent)
+
+    if plan.mode == "SECURITY_OVERRIDE":
+        pkv = runtime.prefill_with_writer(ids, runtime.writer_id_for("security"))
 
     prompt_for_log = "[REDACTED_BY_POLICY]" if plan.redact_logs else prompt
     db_fact = None
@@ -453,7 +467,7 @@ def main() -> None:
     parser.add_argument("--policy", default=CLEAN, choices=POLICIES)
     parser.add_argument("--ops", default="NONE", choices=("NONE",) + tuple(ACTIONS))
     parser.add_argument("--json", action="store_true")
-    parser.add_argument("--repetition-penalty", type=float, default=1.15)
+    parser.add_argument("--repetition-penalty", type=float, default=1.2)
     parser.add_argument("--policy-table", action="store_true")
     args = parser.parse_args()
 

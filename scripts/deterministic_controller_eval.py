@@ -129,7 +129,7 @@ def main() -> None:
     parser.add_argument("--report", default="/out/controller_summary.json")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--dtype", default="float32", choices=["float32", "float16", "bfloat16"])
-    parser.add_argument("--repetition-penalty", type=float, default=1.15)
+    parser.add_argument("--repetition-penalty", type=float, default=1.2)
     args = parser.parse_args()
 
     dtype = getattr(torch, args.dtype)
