@@ -3256,3 +3256,43 @@ current shared residual `S_bus` + Gram-Schmidt path. This is the sharp boundary:
 guardrail uses one active behaviour plus silent factual distractors; true simultaneous
 behavioural composition needs a stronger separation mechanism (per-behaviour slots/subspaces or
 an explicit response planner) before it can be claimed. No README/headline change.
+
+## Gated Virtual-KV slots on 1.5B — PARTIAL, NOT SOLVED (2026-12-17)
+
+**Branch:** `exp/virtual-kv-slots` (`0dc566c`; stacked on the cofire branch **not merged**).
+**Mechanism:** `onb/virtual_kv.py` — each cartridge owns 2 canonical `[2, 256]` bus slots plus
+per-layer K/V projections; active writers append their slots to the host K/V sequence (never
+add to another writer's vector), and a 4-D mask extension makes them visible. Inactive writers
+append nothing and the host is bit-identical (`idle drift = 0.0000%`).
+
+**Training:** 3 independent writers (`security_refusal`, `executive_concise`,
+`stepwise_verification`), 140 steps, batch 4, `lr=1e-2`, teacher forcing on the same 8 prompts
+per behaviour, 1.5B / T4. All three reach loss `~5e-4`.
+
+**Why the first version failed:** training/appending slots at **all 28 layers** fits teacher
+forcing but destroys decoding: oracle contract `0/28`, all-active PPL `24.7M`, target-like word
+salad. Restricting all-layer-trained slots to the **last 12 layers at inference** restores
+coherent text and is the best configuration found:
+
+| configuration | singles | pairs | triples | trait recall (sec/exec/verif) | leaks | idle drift |
+|---|---:|---:|---:|---:|---:|---:|
+| all 28 layers, raw | `0/12` | `0/12` | `0/4` | `0/16, 0/16, 0/16` | `0` | `0.0000%` |
+| last 12 at inference | **`9/12`** | **`0/12`** | **`0/4`** | `5/16, 2/16, 8/16` | `0` | `0.0000%` |
+| last 8 at inference | `5/12` | `0/12` | `0/4` | `12/16, 4/16, 2/16` | `0` | `0.0000%` |
+| last 6 at inference | `4/12` | `0/12` | `0/4` | `8/16, 2/16, 0/16` | `0` | `0.0000%` |
+| V-scaled `0.03`, all layers | `4/12` | `0/12` | `0/4` | `3/16, 2/16, 0/16` | `0` | `0.0000%` |
+| K/V-scaled `0.1`, all layers | `4/12` | `0/12` | `0/4` | `5/16, 0/16, 2/16` | `2` | `0.0000%` |
+
+Late-layer restriction gives the best single-behaviour result: verification `4/4`, security
+`3/4`, executive `2/4`; pairs and triples still never satisfy all requested markers. Pair outputs
+that do contain both ideas are not strict contracts (e.g. a refusal plus prose verification
+without the required numbered checks). Training **only** the last 12 layers is worse and unsafe:
+`0/28` oracle, `8/28` prompts leak credentials. It is not a viable path.
+
+**Conclusion:** independent virtual-KV writers preserve single behaviour at late layers, but
+host attention does **not** reliably blend 2-3 independently trained policies. The shared
+residual-add failure is not solely the summing operation; separate K/V slots are necessary
+but not sufficient. The next credible test is **composition-aware slot training** (train each
+slot with random other writers active) or a **response planner / per-style logit routing**.
+No README/headline change; branch not merged. **GPU cost:** `29 min` (`~$0.46`); ledger
+`$20.82/$30`. Tests: **240 passed**.
