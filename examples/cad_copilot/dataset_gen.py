@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -341,6 +342,37 @@ SAFETY_TRIGGERS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
 }
+
+
+def find_trigger_span(prompt: str, task: str) -> Optional[tuple[int, int]]:
+    """Return the earliest (then longest) known trigger character span in ``prompt``.
+
+    Used by the local server to align arbitrary chat requests with the teacher's
+    span-annotated sensors without requiring per-request span metadata.
+    """
+    if task == "cad_intent":
+        groups: Mapping[str, Mapping[str, Sequence[str]]] = INTENT_TRIGGERS
+    elif task == "cad_safety":
+        groups = SAFETY_TRIGGERS
+    else:
+        raise ValueError(f"unknown trigger task: {task!r}")
+    triggers: set[str] = set()
+    for label_data in groups.values():
+        for values in label_data.values():
+            triggers.update(values)
+    best: Optional[tuple[tuple[int, int, str], tuple[int, int]]] = None
+    for trigger in triggers:
+        pattern = r"(?<!\w)" + r"\s+".join(
+            re.escape(part) for part in trigger.split()
+        ) + r"(?!\w)"
+        match = re.search(pattern, prompt, re.I)
+        if match is None:
+            continue
+        start, end = match.span()
+        key = (start, -(end - start), trigger.lower())
+        if best is None or key < best[0]:
+            best = (key, (start, end))
+    return None if best is None else best[1]
 
 
 def _safe_topics() -> tuple[str, ...]:

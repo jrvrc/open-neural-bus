@@ -146,6 +146,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
     p_ad.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
 
+    p_srv = sub.add_parser(
+        "serve",
+        help="Serve an ONB bundle behind an OpenAI-compatible local HTTP API",
+    )
+    p_srv.add_argument("--bundle", required=True,
+                       help="Local ONB bundle directory or Hugging Face repo ID")
+    p_srv.add_argument("--host-model", default=None,
+                       help="Host HF model ID/path (defaults to host_profile.model_name)")
+    p_srv.add_argument("--raw-prompt", action="store_true",
+                       help="Disable the tokenizer chat template (base models)")
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8000)
+    p_srv.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+    p_srv.add_argument("--output-dir", default="cad_outputs",
+                       help="Directory for generated .step/.stl exports")
+    p_srv.add_argument("--upstream-url", default=None,
+                       help="Optional upstream OpenAI-compatible API for clean idle turns")
+    p_srv.add_argument("--upstream-api-key-env", default="OPENAI_API_KEY",
+                       help="Environment variable holding the upstream API key")
+    p_srv.add_argument("--upstream-model", default=None,
+                       help="Optional upstream model name override")
+
     return parser
 
 
@@ -338,6 +360,22 @@ def main() -> None:
         out = args.out or args.cartridge
         save_nmod(cartridge, out)
         print(f"Adapted cartridge -> {out} via {mode} (keys & down.weight frozen; up.weight re-seated)")
+
+    elif args.cmd == "serve":
+        from .server import serve_bundle
+
+        serve_bundle(
+            bundle=args.bundle,
+            host_model=args.host_model,
+            host=args.host,
+            port=args.port,
+            device=args.device,
+            output_dir=args.output_dir,
+            use_chat_template=not args.raw_prompt,
+            upstream_url=args.upstream_url,
+            upstream_api_key_env=args.upstream_api_key_env,
+            upstream_model=args.upstream_model,
+        )
 
 
 if __name__ == "__main__":

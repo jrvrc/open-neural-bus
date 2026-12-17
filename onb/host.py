@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections import OrderedDict
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -83,9 +83,11 @@ class ONBRuntime:
         slot0_projections: Optional[Dict[str, LowRankProjection]] = None,
         slot0_soft: bool = False,
         slot0_temperature: float = 0.05,
+        prompt_formatter: Optional[Callable[[str], str]] = None,
     ):
         self.model = model
         self.tokenizer = tokenizer
+        self.prompt_formatter = prompt_formatter
         self.profile = profile.to(device)
         self.device = device
         self.eps = eps
@@ -779,6 +781,12 @@ class ONBRuntime:
             return h_out
 
         return h
+
+    def format_prompt(self, prompt: str) -> str:
+        """Apply the optional chat-template formatter to a raw prompt string."""
+        if self.prompt_formatter is None:
+            return prompt
+        return self.prompt_formatter(prompt)
 
     @torch.no_grad()
     def predict_next_token(self, prompt: str, entropy_thresh: Optional[float] = None) -> Tuple[str, float]:
