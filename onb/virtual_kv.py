@@ -115,6 +115,7 @@ class GatedVirtualKV:
             self._attention.append((layer_idx, attn, kv_heads, head_dim))
         self.writers: Dict[str, VirtualKVWriter] = {}
         self.active: set[str] = set()
+        self.active_layers: set[int] = set(self.layer_indices)
         self._hooks = []
 
     @property
@@ -150,12 +151,22 @@ class GatedVirtualKV:
             raise KeyError(f"unknown virtual-KV writers: {sorted(missing)}")
         self.active = ids
 
+    def set_active_layers(self, layer_indices: Iterable[int]) -> None:
+        """Restrict virtual slots to a subset of host layers (late layers are safest)."""
+        layers = set(int(i) for i in layer_indices)
+        missing = layers - set(self.layer_indices)
+        if missing:
+            raise KeyError(f"layers not managed by this controller: {sorted(missing)}")
+        self.active_layers = layers
+
     def n_active_slots(self, layer_idx: int) -> int:
+        if layer_idx not in self.active_layers:
+            return 0
         return len(self.active) * self.n_slots if layer_idx in self.layer_indices else 0
 
     def slots(self, layer_idx: int, batch: int, dtype: torch.dtype,
               device: torch.device) -> Optional[Tuple[torch.Tensor, torch.Tensor]]:
-        if not self.active:
+        if not self.active or layer_idx not in self.active_layers:
             return None
         keys, values = [], []
         for mid in sorted(self.active):
