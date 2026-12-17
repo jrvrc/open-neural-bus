@@ -29,8 +29,8 @@ import json
 import os
 import re
 import sys
-from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 import torch
 
@@ -59,10 +59,41 @@ class ControllerPlan:
     phase_transition_cue: Optional[str] = None
 
 
+@dataclass
+class SessionState:
+    """Transactional multi-turn state retained per conversation/session."""
+
+    session_id: str = "default"
+    active_part_family: Optional[str] = None
+    active_params: Dict[str, Any] = field(default_factory=dict)
+    turn_history: List[Dict[str, Any]] = field(default_factory=list)
+    last_exports: Dict[str, str] = field(default_factory=dict)
+
+
 class DeterministicBusController:
     """Policy table for N readers with a one-writer-per-token write latch."""
 
     PRIORITY = ["security", "verification", "executive"]
+
+    def __init__(self) -> None:
+        self._sessions: Dict[str, SessionState] = {}
+
+    def get_session(self, session_id: str = "default") -> SessionState:
+        """Return (or create) the persistent session state for ``session_id``."""
+        key = str(session_id)
+        state = self._sessions.get(key)
+        if state is None:
+            state = SessionState(session_id=key)
+            self._sessions[key] = state
+        return state
+
+    def reset_session(self, session_id: str = "default") -> SessionState:
+        state = SessionState(session_id=str(session_id))
+        self._sessions[str(session_id)] = state
+        return state
+
+    def clear_session(self, session_id: str = "default") -> None:
+        self._sessions.pop(str(session_id), None)
 
     def plan(self, active_behaviors: Set[str], policy_flag: str,
              ops_intent: str) -> ControllerPlan:

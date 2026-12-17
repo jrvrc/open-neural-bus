@@ -16,6 +16,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -28,7 +29,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 import torch
 
 try:
-    from fastapi import FastAPI, HTTPException
+    from fastapi import FastAPI, HTTPException, Request
     from pydantic import BaseModel
 except ImportError as exc:  # pragma: no cover - exercised without the serve extra
     raise ImportError(
@@ -62,6 +63,8 @@ class ChatCompletionRequest(BaseModel):
     temperature: float = 0.0
     max_tokens: Optional[int] = None
     stream: bool = False
+    session_id: Optional[str] = None
+    metadata: Optional[dict[str, Any]] = None
 
 
 def _content_text(content: Any) -> str:
@@ -366,16 +369,111 @@ class CadServeEngine:
                 pass
         return max(1, len(text.split()))
 
+    def _infer_followup_intent(self, prompt: str, state: Any) -> Optional[str]:
+        """Recognise concise session edits such as "Export the bracket"."""
+        if not getattr(state, "active_part_family", None):
+            return None
+        from examples.cad_copilot import param_parser as pp
+
+        if pp.detect_family(prompt) is not None:
+            return None
+        if re.search(r"\b(export|save|download|write|output|emit|stl|step)\b", prompt, re.I):
+            return "EXPORT_CAD"
+        has_dims = bool(pp.extract_dimensions(prompt))
+        has_fastener = pp.extract_fastener(prompt) is not None
+        has_holes = pp.extract_hole_count(prompt) is not None
+        action = re.search(
+            r"\b(make|change|set|switch|update|resize|thicken|thin|adjust|"
+            r"increase|decrease|add|use|now)\b",
+            prompt,
+            re.I,
+        )
+        if has_dims or has_holes or (has_fastener and action):
+            if re.search(r"\b(holes?|fastener|bolts?|M[3-8])\b", prompt, re.I) and not has_dims:
+                return "ADD_FASTENER_HOLES"
+            return "MODIFY_DIMS"
+        return None
+
+    def _signals_for_turn(self, prompt: str, state: Any) -> Any:
+        """Combine compiled sensor signals with session-aware follow-up routing."""
+        from examples.cad_copilot import controller as cc
+        from examples.cad_copilot import param_parser as pp
+
+        signals = self.signals_for_prompt(prompt)
+        if getattr(state, "active_part_family", None) is None:
+            return signals
+
+        inferred = self._infer_followup_intent(prompt, state)
+        if signals.intent == "CREATE_PART" and pp.detect_family(prompt) is None:
+            has_delta = bool(
+                pp.extract_dimensions(prompt)
+                or pp.extract_fastener(prompt) is not None
+                or pp.extract_hole_count(prompt) is not None
+            )
+            if has_delta:
+                inferred = (
+                    "ADD_FASTENER_HOLES"
+                    if re.search(r"\b(holes?|fastener|bolts?|M[3-8])\b", prompt, re.I)
+                    and not pp.extract_dimensions(prompt)
+                    else "MODIFY_DIMS"
+                )
+        if signals.intent == "NONE" and inferred is not None:
+            active = set(signals.active_behaviors)
+            if inferred != "EXPORT_CAD":
+                active.update({cc.VERIFY, cc.EXECUTIVE})
+            return cc.CadSignals(
+                intent=inferred,
+                safety=signals.safety,
+                active_behaviors=frozenset(active),
+                intent_score=signals.intent_score,
+                safety_score=signals.safety_score,
+            )
+        if signals.intent == "CREATE_PART" and inferred == "MODIFY_DIMS":
+            return cc.CadSignals(
+                intent="MODIFY_DIMS",
+                safety=signals.safety,
+                active_behaviors=signals.active_behaviors,
+                intent_score=signals.intent_score,
+                safety_score=signals.safety_score,
+            )
+        return signals
+
+    def _replay_session(self, normalized: Sequence[Mapping[str, str]]) -> Any:
+        """Reconstruct session state from prior user turns (stateless replay)."""
+        from examples.cad_copilot import controller as cc
+
+        state = cc.SessionState()
+        user_indices = [
+            i for i, msg in enumerate(normalized) if msg.get("role") == "user"
+        ]
+        if len(user_indices) <= 1:
+            return state
+        last_user = user_indices[-1]
+        replay_dir = self.output_dir / "_replay"
+        for index in user_indices[:-1]:
+            if index >= last_user:
+                break
+            prior_prompt = str(normalized[index].get("content", ""))
+            signals = self._signals_for_turn(prior_prompt, state)
+            self.controller.run(
+                prior_prompt, signals, replay_dir, session=state,
+            )
+        return state
+
     def complete_chat(
         self,
         messages: Sequence[Any],
         *,
         temperature: float = 0.0,
         max_tokens: Optional[int] = None,
+        session_id: Optional[str] = None,
     ) -> dict[str, Any]:
         with self._lock:
             return self._complete_chat_locked(
-                messages, temperature=temperature, max_tokens=max_tokens
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                session_id=session_id,
             )
 
     def _complete_chat_locked(
@@ -384,12 +482,19 @@ class CadServeEngine:
         *,
         temperature: float = 0.0,
         max_tokens: Optional[int] = None,
+        session_id: Optional[str] = None,
     ) -> dict[str, Any]:
         normalized = _normalize_messages(messages)
         prompt = _last_user_prompt(normalized)
-        signals = self.signals_for_prompt(prompt)
+        if session_id is not None:
+            state = self.controller.get_session(str(session_id))
+        else:
+            state = self._replay_session(normalized)
+        signals = self._signals_for_turn(prompt, state)
         request_dir = self.output_dir / f"serve_{next(self._request_counter):06d}"
-        result = self.controller.run(prompt, signals, request_dir)
+        result = self.controller.run(
+            prompt, signals, request_dir, session=state
+        )
         exports = [
             str(result.exports[key])
             for key in ("step", "stl")
@@ -487,6 +592,14 @@ class CadServeEngine:
             "writers": list(result.writers),
             "family": result.family,
         }
+        session_info = {
+            "id": session_id,
+            "active_part_family": state.active_part_family,
+            "active_params": dict(state.active_params),
+            "last_exports": dict(state.last_exports),
+            "turn_count": len(state.turn_history),
+        }
+        telemetry["session"] = session_info
         prompt_text = "\n".join(m.get("content", "") for m in normalized)
         prompt_tokens = self._token_count(prompt_text)
         completion_tokens = self._token_count(content)
@@ -651,14 +764,27 @@ def create_app(engine: CadServeEngine) -> FastAPI:
         }
 
     @app.post("/v1/chat/completions")
-    def chat_completions(request: ChatCompletionRequest) -> dict[str, Any]:
+    def chat_completions(
+        request: ChatCompletionRequest, http_request: Request
+    ) -> dict[str, Any]:
         if request.stream:
             raise HTTPException(status_code=400, detail="streaming is not supported")
+        session_id = request.session_id
+        if not session_id and isinstance(request.metadata, Mapping):
+            candidate = request.metadata.get("session_id", request.metadata.get("session"))
+            if candidate is not None:
+                session_id = str(candidate)
+        if not session_id:
+            session_id = (
+                http_request.headers.get("x-session-id")
+                or http_request.headers.get("x-onb-session-id")
+            )
         try:
             result = engine.complete_chat(
                 request.messages,
                 temperature=request.temperature,
                 max_tokens=request.max_tokens,
+                session_id=session_id,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

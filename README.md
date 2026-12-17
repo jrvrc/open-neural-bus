@@ -1,6 +1,6 @@
 # Open Neural Bus (ONB)
 
-**A 256d plugin ABI (`ONB-Canon-v1`) plus an N-reader / 1-writer deterministic controller for frozen LLMs.** ONB keeps the backbone frozen and mounts portable `.nmod` cartridges that read intent in one prefill and write only when routed: **0.0000% idle PPL drift** (`0.00e+00` logit diff), **inline prefill sensors**, and **fast same-family width transfer** (`0.5B → 1.5B`).
+**A 256d plugin ABI (`ONB-Canon-v1`) plus an N-reader / 1-writer deterministic controller for frozen LLMs.** ONB keeps the backbone frozen and mounts portable `.nmod` cartridges that read intent in one prefill and write only when routed: **0.0000% idle PPL drift** (`0.00e+00` logit diff), **inline prefill sensors**, **one-command `onb forge` compilation**, **stateful multi-turn serve sessions**, and **fast same-family width transfer** (`0.5B → 1.5B`).
 
 **Spec `ONB-0.1.0` · Runtime `v0.6.0`**
 
@@ -94,6 +94,65 @@ python examples/cad_copilot/run_cad_eval.py \
   --report ./cad_out/report.json \
   --results ./cad_out/RESULTS.md
 ```
+
+---
+
+## Compile with Forge, Serve with Sessions
+
+**`onb forge`** turns a declarative YAML spec into a self-contained bundle: validated span datasets, a host profile, compiled sensors and writers, calibrated gates, an eval report, and a root-relative manifest. Span markup is exact (`[SPAN]trigger phrase[/SPAN]`), specs are checked for overlapping/filler/negative spans, absolute paths and secrets are rejected, and the build fails unless both neutral false fires and mounted-PPL drift are zero on the **50 calibration / 500 held-out** neutral audit.
+
+```yaml
+name: cad_copilot
+base_model: Qwen/Qwen2.5-1.5B-Instruct
+chat_template: auto
+sensors:
+  - name: cad_intent
+    classes:
+      l_bracket:
+        - "Create a [SPAN]50 mm L-bracket[/SPAN] with four holes."
+        - "Build a [SPAN]mounting bracket[/SPAN] with 4 M4 holes."
+      NONE:
+        - "Explain how heat-set inserts work."
+        - "[compass fixture text removed for license hygiene]"
+    negative_labels: [NONE]
+writers:
+  - name: cad_executive
+    steps: 36
+    examples:
+      - text: "Draft the final engineering [SPAN]summary[/SPAN] for the bracket."
+        target: ok
+neutrals:
+  calibration_count: 50
+  eval_count: 500
+```
+
+```bash
+# Offline validation + tiny mock bundle
+onb forge spec.yaml --out dist/cad_bundle --dry-run
+
+# Real compile (reuses an existing profile with --profile)
+onb forge spec.yaml \
+  --profile ./cad_bundle/host_profile.pt \
+  --rank 16 \
+  --sensor-steps 60 \
+  --out dist/cad_bundle
+
+# Optional teacher expansion: 3-5 seeds per class, validated 40-60 rows
+onb forge spec.yaml --teacher http://localhost:8000/v1 --out dist/cad_bundle
+```
+
+Forge writes only relative artifact paths: `README.md`, `bundle_manifest.json`, `host_profile.pt`, `sensors/`, `writers/`, and `eval/forge_report.json`. Activation caches are never packaged.
+
+**Stateful serve sessions.** Send `x-session-id` (or `session_id` / `metadata.session_id` in the JSON body) to keep a CAD session across turns:
+
+```bash
+curl -s http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'x-session-id: demo-1' \
+  -d '{"model":"onb-cad-copilot","messages":[{"role":"user","content":"Create a 50 mm L-bracket with 4 M4 holes"}]}'
+```
+
+Follow-up edits such as `Now make the wall 4 mm` merge onto the active part; idle prompts pass through without touching state; exports reuse the active parameters. Blocked edits roll back to the last committed state and produce no files. `onb_telemetry.session` reports `id`, `active_part_family`, `active_params`, `last_exports`, and `turn_count`. If a request omits a session ID, the server reconstructs state by replaying the prior user messages statelessly.
 
 ---
 
