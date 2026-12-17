@@ -1,0 +1,61 @@
+{
+  "ok": true,
+  "mp4": {
+    "path": "/home/vm/repositories/open-neural-bus/docs/media/demo_cad_copilot.mp4",
+    "width": 1920,
+    "height": 1080,
+    "codec": "h264",
+    "pix_fmt": "yuv420p",
+    "fps": "30/1",
+    "duration_s": 24.5,
+    "bytes": 1972120
+  },
+  "gif": {
+    "size": [
+      960,
+      540
+    ],
+    "frames": 294,
+    "bytes": 7673937
+  },
+  "frames": {
+    "4.0": {
+      "path": "/tmp/demo_frames/frame_04s.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "bytes": 253127
+    },
+    "12.0": {
+      "path": "/tmp/demo_frames/frame_12s.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "bytes": 601400
+    },
+    "22.0": {
+      "path": "/tmp/demo_frames/frame_22s.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "bytes": 336386
+    },
+    "24.0": {
+      "path": "/tmp/demo_frames/frame_24s.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "bytes": 335959
+    }
+  },
+  "expected_duration_s": 24.5,
+  "font_sizes_pt": {
+    "terminal_body": 21,
+    "terminal_header": 25,
+    "status_big": 42
+  }
+}
