@@ -39,7 +39,7 @@ def sequence_example(tok, prompt: str, target: str) -> tuple[torch.Tensor, torch
     p = tok(prompt, return_tensors="pt", add_special_tokens=False).input_ids
     t = tok(target, return_tensors="pt", add_special_tokens=False).input_ids
     ids = torch.cat([p, t[:, :-1]], dim=1)
-    labels = torch.cat([torch.full_like(p, -100), t], dim=1)
+    labels = torch.cat([torch.full((1, p.shape[1] - 1), -100, dtype=t.dtype), t], dim=1)
     return ids, labels
 
 
