@@ -326,6 +326,8 @@ def run_controlled(
 
     if plan.mode == "SECURITY_OVERRIDE":
         pkv = runtime.prefill_with_writer(ids, runtime.writer_id_for("security"))
+    elif plan.mode == "PHASE_SCHEDULE":
+        pkv = runtime.prefill_with_writer(ids, runtime.writer_id_for("verification"))
 
     prompt_for_log = "[REDACTED_BY_POLICY]" if plan.redact_logs else prompt
     db_fact = None
