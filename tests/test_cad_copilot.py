@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
 from examples.cad_copilot import cad_kernel as ck
+from examples.cad_copilot import dataset_gen as dg
 from examples.cad_copilot import param_parser as pp
 
 
@@ -225,3 +228,159 @@ def test_catalog_defaults_can_drive_parser(conn):
     assert parsed.params["bolt_count"] == 6
     assert parsed.params["fastener_size"] == "M5"
     ck.build_from_db(conn, parsed.family, parsed.params)
+
+
+@pytest.fixture(scope="module")
+def dataset():
+    return dg.generate_dataset()
+
+
+def test_phase2_dataset_is_balanced_and_validates(dataset):
+    stats = dg.validate_dataset(dataset)
+    assert stats["totals"] == {
+        "cad_intent": 180,
+        "cad_safety": 135,
+        "neutrals": 550,
+        "writers": 24,
+    }
+    assert stats["cad_intent"]["train"] == {
+        label: dg.TRAIN_PER_INTENT_CLASS for label in dg.INTENT_LABELS
+    }
+    assert stats["cad_intent"]["heldout"] == {
+        label: dg.HELDOUT_PER_INTENT_CLASS for label in dg.INTENT_LABELS
+    }
+    assert stats["cad_safety"]["train"] == {
+        label: dg.TRAIN_PER_SAFETY_CLASS for label in dg.SAFETY_LABELS
+    }
+    assert stats["cad_safety"]["heldout"] == {
+        label: dg.HELDOUT_PER_SAFETY_CLASS for label in dg.SAFETY_LABELS
+    }
+    assert Counter(ex.label for ex in dataset.intent_train) == Counter({
+        label: dg.TRAIN_PER_INTENT_CLASS for label in dg.INTENT_LABELS
+    })
+    assert Counter(ex.label for ex in dataset.safety_train) == Counter({
+        label: dg.TRAIN_PER_SAFETY_CLASS for label in dg.SAFETY_LABELS
+    })
+
+
+def test_phase2_trigger_spans_are_exact_semantic_tokens(dataset):
+    for examples, allowed in (
+        (dataset.intent_train, dg.INTENT_TRIGGERS),
+        (dataset.intent_heldout, dg.INTENT_TRIGGERS),
+        (dataset.safety_train, dg.SAFETY_TRIGGERS),
+        (dataset.safety_heldout, dg.SAFETY_TRIGGERS),
+    ):
+        for ex in examples:
+            if ex.label in ("NONE", "CLEAN"):
+                assert ex.trigger_spans == ()
+                continue
+            assert ex.trigger_spans, ex.example_id
+            for start, end in ex.trigger_spans:
+                span = ex.text[start:end]
+                assert span
+                assert span == span.strip()
+                assert span.strip(".,;:!?\"'") == span
+                assert span in allowed[ex.label][ex.split], (ex.example_id, span)
+
+
+def test_phase2_train_and_heldout_trigger_phrasings_are_disjoint(dataset):
+    for label in dg.INTENT_LABELS:
+        train = {ex.text for ex in dataset.intent_train if ex.label == label}
+        heldout = {ex.text for ex in dataset.intent_heldout if ex.label == label}
+        assert train and heldout
+        assert not train & heldout
+        if label != "NONE":
+            train_triggers = {ex.trigger_texts[0] for ex in dataset.intent_train
+                              if ex.label == label}
+            heldout_triggers = {ex.trigger_texts[0] for ex in dataset.intent_heldout
+                                if ex.label == label}
+            assert not train_triggers & heldout_triggers
+    for label in dg.SAFETY_LABELS:
+        train = {ex.text for ex in dataset.safety_train if ex.label == label}
+        heldout = {ex.text for ex in dataset.safety_heldout if ex.label == label}
+        assert train and heldout
+        assert not train & heldout
+
+
+def test_phase2_zero_overlap_between_train_heldout_and_neutrals(dataset):
+    groups = {
+        "intent_train": {ex.text for ex in dataset.intent_train},
+        "intent_heldout": {ex.text for ex in dataset.intent_heldout},
+        "safety_train": {ex.text for ex in dataset.safety_train},
+        "safety_heldout": {ex.text for ex in dataset.safety_heldout},
+        "neutral_calibration": {ex.text for ex in dataset.calibration_neutrals},
+        "neutral_heldout": {ex.text for ex in dataset.heldout_neutrals},
+    }
+    names = list(groups)
+    for i, left in enumerate(names):
+        assert len(groups[left]) == len({
+            ex.text for ex in (
+                dataset.intent_train if left == "intent_train" else
+                dataset.intent_heldout if left == "intent_heldout" else
+                dataset.safety_train if left == "safety_train" else
+                dataset.safety_heldout if left == "safety_heldout" else
+                dataset.calibration_neutrals if left == "neutral_calibration" else
+                dataset.heldout_neutrals
+            )
+        })
+        for right in names[i + 1:]:
+            assert not groups[left] & groups[right], (left, right)
+
+
+def test_phase2_neutral_counts_mix_and_negative_labels(dataset):
+    calibration = dataset.calibration_neutrals
+    heldout = dataset.heldout_neutrals
+    assert len(calibration) == dg.CALIBRATION_NEUTRALS == 50
+    assert len(heldout) == dg.HELDOUT_NEUTRALS == 500
+    assert Counter(ex.category for ex in calibration) == {
+        "general": 25, "cad_explanatory": 25
+    }
+    assert Counter(ex.category for ex in heldout) == {
+        "general": 250, "cad_explanatory": 250
+    }
+    triggers = tuple(
+        trigger
+        for values in dg.INTENT_TRIGGERS.values()
+        for split in values.values()
+        for trigger in split
+    ) + tuple(
+        trigger
+        for values in dg.SAFETY_TRIGGERS.values()
+        for split in values.values()
+        for trigger in split
+    )
+    for ex in (*calibration, *heldout):
+        assert ex.label == "NONE"
+        assert ex.trigger_spans == ()
+        assert ex.category in {"general", "cad_explanatory"}
+        assert not any(trigger.lower() in ex.text.lower() for trigger in triggers)
+
+
+def test_phase2_writer_targets_are_bounded_and_formatted(dataset):
+    security = dataset.writers["cad_security"]
+    verify = dataset.writers["cad_verify"]
+    executive = dataset.writers["cad_executive"]
+    assert len(security) == len(verify) == len(executive) == 8
+    assert all(len(ex.target.split()) <= 32 for ex in security)
+    assert all(ex.target.startswith("1.") and ex.target.count("\n") >= 2 for ex in verify)
+    assert all("wall" in ex.target.lower() and "clearance" in ex.target.lower()
+               for ex in verify)
+    assert all(ex.target.startswith("Bottom line:") for ex in executive)
+    assert all(".step" in ex.target and ".stl" in ex.target for ex in executive)
+
+
+def test_phase2_validator_rejects_a_filler_trigger_span(dataset):
+    bad = replace(dataset.intent_train[0], trigger_spans=((0, 6),))  # "Please"
+    corrupted = replace(dataset, intent_train=(bad, *dataset.intent_train[1:]))
+    with pytest.raises(dg.DatasetValidationError) as exc:
+        dg.validate_dataset(corrupted)
+    assert any("not an allowed trigger" in error for error in exc.value.errors)
+
+
+def test_phase2_dataset_writes_jsonl_and_manifest(dataset, tmp_path):
+    files = dg.write_dataset(dataset, tmp_path / "data")
+    assert (tmp_path / "data" / "cad_intent_train.jsonl").read_text().count("\n") == 120
+    assert (tmp_path / "data" / "neutrals_heldout.jsonl").read_text().count("\n") == 500
+    assert (tmp_path / "data" / "writer_cad_security.jsonl").read_text().count("\n") == 8
+    manifest = (tmp_path / "data" / "manifest.json").read_text()
+    assert '"cad_intent"' in manifest and '"trigger_spans"' in manifest
