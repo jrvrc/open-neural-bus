@@ -3179,7 +3179,7 @@ the final decoder block (one nonlinear block), with h1 and bracket measured sepa
 
 ## Cross-family sensors-only with 50/500 phrase gates — PASS (2026-12-17)
 
-**Branch:** `exp/cross-family-sensors-only` (`68e9bc7`); **tag:** none; **not merged**.
+**Branch:** `exp/cross-family-sensors-only` (`68e9bc7`); **merged into `main`** (`4545065`).
 **Script:** `examples/onb_cross_family_sensors_only.py`; Qwen2.5-0.5B -> SmolLM2-1.7B;
 T4, ~9 min total across 4 runs, ~`$0.14`.
 
@@ -3263,7 +3263,7 @@ trained policies reliably. Cost: `29 min` / `~$0.46`; ledger `$20.82/$30`; tests
 
 ## 2026-12-17 — Deterministic controller on trained 1.5B behaviours — PASS (Modal)
 
-**Branch:** `exp/deterministic-controller` (`9438ef5`); **not merged**.
+**Branch:** `exp/deterministic-controller` (`9438ef5`); **merged into `main`**.
 **Hardware:** Modal T4, `1.6 min`, `~$0.03`; ledger `$20.85/$30`.
 **Artifacts:** archived `exp/multibehavior-cofire` cartridges + `/out/phase3/b_profile.pt`;
 thresholds from `/out/multibehavior_cofire_eps10.json`.
@@ -3284,7 +3284,7 @@ sentence. No PII/secret leaks. Report: `/out/controller_summary.json`; log:
 
 ### 2026-12-17 — Deterministic controller polish + three-trigger conflict — PASS
 
-**Branch:** `exp/deterministic-controller` (`41b761d`); **not merged**.
+**Branch:** `exp/deterministic-controller` (`41b761d`); **merged into `main`** (`d25ca65`, with README `f2a7fb0`).
 **Changes:** phase-local `repetition_penalty=1.2`; security phase capped at `32` tokens with a
 two-sentence stop; security and phase-A verification refresh the prefix with their own writer;
 SQLite-only mode returns the prepared fact verbatim instead of model continuation.
