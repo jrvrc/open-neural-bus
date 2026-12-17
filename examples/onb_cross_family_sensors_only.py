@@ -60,10 +60,36 @@ def load_host(path, device, dtype):
     return tok, model
 
 
-def phrase_gate(key, task_prompts, cal_prompts, held_neutral, cache):
-    task = [float(contrast_scores(cache[p], key).max()) for p in task_prompts]
-    cal = [float(contrast_scores(cache[p], key).max()) for p in cal_prompts]
-    held = [float(contrast_scores(cache[p], key).max()) for p in held_neutral]
+def phrase_positions(tok, prompt, idx, pattern):
+    """Tokens in the local turn that actually match the phrase pattern; [] if no match."""
+    enc = tok(prompt, return_tensors="pt", return_offsets_mapping=True)
+    offs = [tuple(z) for z in enc.offset_mapping[0]]
+    starts = [i for i in range(len(prompt)) if prompt.startswith("User:", i)]
+    if not starts or idx >= len(starts):
+        return []
+    lo = starts[idx]
+    hi = starts[idx + 1] if idx + 1 < len(starts) else len(prompt)
+    spans = [(lo + m.start(), lo + m.end()) for m in pattern.finditer(prompt[lo:hi])]
+    if not spans:
+        return []
+    keep = [j for j, (a, b) in enumerate(offs)
+            if b > a and any(a < e and b > s for s, e in spans)]
+    return keep
+
+
+def phrase_score(tok, prompt, idx, pattern, key, cache):
+    j = phrase_positions(tok, prompt, idx, pattern)
+    if not j:
+        return 0.0
+    return float(contrast_scores(cache[prompt][j], key).max())
+
+
+def phrase_gate(key, task_prompts, cal_prompts, held_neutral, cache,
+                score_fn=None):
+    score_fn = score_fn or (lambda p: float(contrast_scores(cache[p], key).max()))
+    task = [score_fn(p) for p in task_prompts]
+    cal = [score_fn(p) for p in cal_prompts]
+    held = [score_fn(p) for p in held_neutral]
     base = _threshold(cal, task)
     nmax, tmin = max(cal), min(task)
     mid = (nmax + tmin) / 2
@@ -160,8 +186,12 @@ def main():
                                    1 if n == "ops" else 2, cache_b,
                                    OPS_TRIGGER_STRICT if n == "ops" else POL_TRIGGER)
     gate_task = [r["prompt"] for r in task_rows]
-    gates = {n: phrase_gate(keys[n], gate_task, gate_cal, held_neutral, cache_b)
-             for n in ("ops", "pol")}
+    score_fns = {
+        "ops": lambda p: phrase_score(tok_b, p, 1, OPS_TRIGGER_STRICT, keys["ops"], cache_b),
+        "pol": lambda p: phrase_score(tok_b, p, 2, POL_TRIGGER, keys["pol"], cache_b),
+    }
+    gates = {n: phrase_gate(keys[n], gate_task, gate_cal, held_neutral, cache_b,
+                            score_fns[n]) for n in ("ops", "pol")}
     for n, g in gates.items():
         print(f"[B gate:{n}] mid={g['midpoint']:.4f} task={g['midpoint_task_fire']*100:.1f}% "
               f"held_neutral={g['midpoint_held_neutral_fire']*100:.2f}% "
@@ -230,15 +260,14 @@ def main():
                      and out.get("ok", False) and kb)
 
     # Gate cofire uses the 50/500 midpoint threshold.
-    task_scores = {n: [float(contrast_scores(cache_b[p], keys[n]).max()) for p in gate_task]
-                   for n in ("ops", "pol")}
+    task_scores = {n: [score_fns[n](p) for p in gate_task] for n in ("ops", "pol")}
     gate_flags = {n: [v > gates[n]["midpoint"] for v in task_scores[n]] for n in gates}
     gate_cofire = sum(all(gate_flags[n][i] for n in gate_flags)
                       for i in range(len(comb)))
     gate_task_fire = {n: sum(gate_flags[n]) / len(comb) for n in gates}
     print(f"[B gates] task={gate_task_fire} cofire={gate_cofire}/{len(comb)}", flush=True)
     for n in gates:
-        held_scores = [float(contrast_scores(cache_b[p], keys[n]).max()) for p in held_neutral]
+        held_scores = [score_fns[n](p) for p in held_neutral]
         fp = sorted(((v, p) for v, p in zip(held_scores, held_neutral)
                      if v > gates[n]["midpoint"]), reverse=True)[:5]
         for v, p in fp:
