@@ -298,8 +298,9 @@ def _verified_output(raw: str, target: str) -> tuple[str, str]:
     return target.strip(), "compiled_target"
 
 
-def _raw_bottom_line(raw: str, family: str) -> str:
-    """Return a safe raw Bottom line, rejecting hallucinated file paths."""
+def _raw_bottom_line(raw: str, family: str,
+                     checks: Mapping[str, Any]) -> str:
+    """Return a safe raw Bottom line, rejecting guessed numbers or file paths."""
     family_key = (family or "").lower()
     family_words = family_key.replace("_", " ")
     for line in raw.splitlines():
@@ -322,6 +323,30 @@ def _raw_bottom_line(raw: str, family: str) -> str:
             normalized = "Bottom line: " + candidate[match.start():]
         if len(normalized.split()) > 48:
             continue
+        match = re.search(
+            r"valid\s+(?P<family>[^;]+);\s*(?P<wall>[0-9.]+)\s*mm\s+wall;\s*"
+            r"(?P<holes>\d+)\s+holes;\s*envelope\s+"
+            r"(?P<env>[0-9.]+(?:\s*x\s*[0-9.]+)*)\s*mm",
+            normalized, re.I,
+        )
+        if match is None:
+            continue
+        try:
+            expected_wall = float(checks.get("wall_mm"))
+            expected_holes = int(checks.get("hole_count"))
+            expected_env = tuple(float(v) for v in checks.get("nominal_envelope_mm") or ())
+            raw_holes = int(match.group("holes"))
+            raw_env = tuple(float(v) for v in re.split(r"\s*x\s*", match.group("env")))
+        except (TypeError, ValueError):
+            continue
+        if abs(float(match.group("wall")) - expected_wall) > 0.01:
+            continue
+        if raw_holes != expected_holes:
+            continue
+        if len(raw_env) != len(expected_env):
+            continue
+        if any(abs(a - b) > 0.01 for a, b in zip(raw_env, expected_env)):
+            continue
         return normalized
     return ""
 
@@ -340,7 +365,7 @@ def _executive_output(result: cc.CadControllerResult,
         f"Bottom line: valid {family}; {wall_text}; {holes} holes; "
         f"envelope {envelope} mm."
     )
-    raw_line = _raw_bottom_line(raw, family)
+    raw_line = _raw_bottom_line(raw, family, checks)
     lines = [raw_line or compiled]
     if files.get("step") and files.get("stl"):
         lines.append(f"Files: {files['step']}, {files['stl']}")

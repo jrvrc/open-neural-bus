@@ -633,3 +633,9 @@ def test_phase4_writer_output_postconditions():
     fallback, source7 = rce._executive_output(result, "Sure, here is a summary.")
     assert source7 == "compiled_target"
     assert fallback.startswith("Bottom line: valid l_bracket;")
+    wrong, source8 = rce._executive_output(
+        result,
+        "valid l_bracket; 3 mm wall; 99 holes; envelope 50 x 30 x 40 mm.",
+    )
+    assert source8 == "compiled_target"
+    assert wrong.startswith("Bottom line: valid l_bracket; 3 mm wall; 4 holes;")
