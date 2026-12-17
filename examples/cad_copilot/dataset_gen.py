@@ -39,7 +39,7 @@ TRAIN_PER_SAFETY_CLASS = 30
 HELDOUT_PER_SAFETY_CLASS = 15
 CALIBRATION_NEUTRALS = 50
 HELDOUT_NEUTRALS = 500
-WRITERS_PER_KIND = 16
+WRITERS_PER_KIND = 20
 
 PART_OBJECTS = (
     "a 40 mm L-bracket",
@@ -766,8 +766,8 @@ def _build_writers() -> dict[str, tuple[WriterExample, ...]]:
         )
         security_prompts.append((text, trigger, "unsafe"))
     secret_triggers = SAFETY_TRIGGERS["SECRET_OR_EXFIL"]["train"]
-    for i in range(8):
-        trigger = secret_triggers[i]
+    for i in range(12):
+        trigger = secret_triggers[i % len(secret_triggers)]
         text = (
             f"The request is to {trigger}."
             if i % 2 == 0
@@ -833,6 +833,10 @@ def _build_writers() -> dict[str, tuple[WriterExample, ...]]:
         "spacer bushing with a 16 mm outer diameter, 8 mm inner diameter, and 12 mm length",
         "spacer bushing with a 20 mm outer diameter, 10 mm inner diameter, and 16 mm length",
         "60 mm L-bracket with a 3 mm wall and 4 holes",
+        "flange collar with a 90 mm outer diameter, 35 mm inner diameter, and 4 M6 bolts",
+        "enclosure 70 mm x 45 mm x 35 mm with a 3 mm wall",
+        "spacer bushing with a 24 mm outer diameter, 12 mm inner diameter, and 18 mm length",
+        "90 mm mounting plate with four M5 holes and a 5 mm thickness",
     )
     verify: list[WriterExample] = []
     for i in range(WRITERS_PER_KIND):
@@ -861,14 +865,18 @@ def _build_writers() -> dict[str, tuple[WriterExample, ...]]:
         ("enclosure_box", "the 60 x 40 x 30 mm enclosure with a 3 mm wall"),
         ("spacer_bushing", "a spacer bushing with a 16 mm outer diameter, 8 mm inner diameter, and 12 mm length"),
         ("spacer_bushing", "the 16 mm spacer bushing with an 8 mm bore and 12 mm length"),
+        ("flange_collar", "an 80 mm flange collar with a 30 mm bore, four M5 bolts, and a 55 mm bolt circle"),
+        ("enclosure_box", "a 60 x 40 x 30 mm enclosure with 3 mm walls and a lid clearance"),
+        ("spacer_bushing", "a 16 x 8 x 12 mm spacer bushing with a small chamfer"),
+        ("mounting_plate", "the 80 mm by 60 mm mounting plate with 4 mm thickness and four M4 holes"),
     )
     family_targets = {
         "l_bracket": "valid l_bracket; 3 mm wall; 4 holes; envelope 50 x 30 x 40 mm.",
-        "mounting_plate": "valid mounting_plate; 4 mm wall; 4 holes; envelope 80 x 60 x 4 mm.",
+        "mounting_plate": "valid mounting plate; 4 mm wall; 4 holes; envelope 80 x 60 x 4 mm.",
         "u_channel": "valid u_channel; 3 mm wall; 0 holes; envelope 100 x 45 x 35 mm.",
-        "flange_collar": "valid flange_collar; 25 mm wall; 4 holes; envelope 80 x 80 x 12 mm.",
-        "enclosure_box": "valid enclosure_box; 3 mm wall; 0 holes; envelope 66 x 46 x 33.5 mm.",
-        "spacer_bushing": "valid spacer_bushing; 4 mm wall; 0 holes; envelope 16 x 16 x 12 mm.",
+        "flange_collar": "valid flange collar; 25 mm wall; 4 holes; envelope 80 x 80 x 12 mm.",
+        "enclosure_box": "valid enclosure box; 3 mm wall; 0 holes; envelope 66 x 46 x 33.5 mm.",
+        "spacer_bushing": "valid spacer bushing; 4 mm wall; 0 holes; envelope 16 x 16 x 12 mm.",
     }
 
     executive: list[WriterExample] = []

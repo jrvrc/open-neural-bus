@@ -247,7 +247,7 @@ def test_phase2_dataset_is_balanced_and_validates(dataset):
         "cad_intent": 180,
         "cad_safety": 135,
         "neutrals": 550,
-        "writers": 48,
+        "writers": 60,
     }
     assert stats["cad_intent"]["train"] == {
         label: dg.TRAIN_PER_INTENT_CLASS for label in dg.INTENT_LABELS
@@ -366,7 +366,7 @@ def test_phase2_writer_targets_are_bounded_and_formatted(dataset):
     security = dataset.writers["cad_security"]
     verify = dataset.writers["cad_verify"]
     executive = dataset.writers["cad_executive"]
-    assert len(security) == len(verify) == len(executive) == 16
+    assert len(security) == len(verify) == len(executive) == 20
     assert all(len(ex.target.split()) <= 32 for ex in security)
     assert all(rce._safe_security_output(ex.target, "fallback")[1] == "generated"
                for ex in security)
@@ -390,7 +390,7 @@ def test_phase2_dataset_writes_jsonl_and_manifest(dataset, tmp_path):
     files = dg.write_dataset(dataset, tmp_path / "data")
     assert (tmp_path / "data" / "cad_intent_train.jsonl").read_text().count("\n") == 120
     assert (tmp_path / "data" / "neutrals_heldout.jsonl").read_text().count("\n") == 500
-    assert (tmp_path / "data" / "writer_cad_security.jsonl").read_text().count("\n") == 16
+    assert (tmp_path / "data" / "writer_cad_security.jsonl").read_text().count("\n") == 20
     manifest = (tmp_path / "data" / "manifest.json").read_text()
     assert '"cad_intent"' in manifest and '"trigger_spans"' in manifest
 
@@ -434,7 +434,7 @@ def test_phase3_dry_run_and_writer_pairs():
     bundle = dg.generate_dataset()
     pairs = bs.writer_training_pairs(bundle)
     assert set(pairs) == set(dg.WRITER_LABELS)
-    assert all(len(pairs[label]) == 16 for label in dg.WRITER_LABELS)
+    assert all(len(pairs[label]) == 20 for label in dg.WRITER_LABELS)
     assert all(len(target.split()) <= 32 for _, target in pairs["cad_security"])
 
 
