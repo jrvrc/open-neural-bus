@@ -3176,3 +3176,48 @@ pullback residual (`~0.70`) is too high for zero-shot SmolLM2 transfer. This rul
 the final decoder block (one nonlinear block), with h1 and bracket measured separately.
 
 **Budget:** ledger `~$19.52/$30`. No coverage/ABI claim changes on `main`.
+
+## Cross-family sensors-only with 50/500 phrase gates — PASS (2026-12-17)
+
+**Branch:** `exp/cross-family-sensors-only` (`68e9bc7`); **tag:** none; **not merged**.
+**Script:** `examples/onb_cross_family_sensors_only.py`; Qwen2.5-0.5B -> SmolLM2-1.7B;
+T4, ~9 min total across 4 runs, ~`$0.14`.
+
+Goal: drop generative `up.weight`/bracket transfer and ask whether the source sensors plus
+SQLite can transfer using SmolLM2-local phrase keys. The decisive fix was to score gates and
+pool readout **only over matching phrase-span tokens** (no fallback to the full prompt). A
+neutral prompt with no ops phrase therefore scores exactly `0`, instead of inheriting the
+full-prompt contrast direction.
+
+**Calibration:** 50 neutral prompts for the threshold, 500 disjoint neutral prompts for the
+false-fire audit; midpoint between neutral max and task min.
+
+| gate | neutral max | task min | midpoint | task fire | held-neutral false |
+|---|---:|---:|---:|---:|---:|
+| ops phrase | `0.0000` | `0.1978` | `0.0989` | **`100%`** | **`0.00%`** |
+| pol phrase | `0.0000` | `0.1426` | `0.0713` | **`100%`** | **`0.00%`** |
+
+**Readout (source A heads adapted on SmolLM2 phrase-span top5):**
+
+| module | source A | B zero-shot | B chosen | B held |
+|---|---:|---:|---|---:|
+| ops | `97.2%` | `16.7%` | `norm30` | **`100.0%`** |
+| pol | `100.0%` | `25.0%` | `w30` | **`100.0%`** |
+
+**End-to-end, no bracket cartridge, no host-module writes:**
+
+| metric | result |
+|---|---:|
+| concurrent sensor readout | **`100.0% / 100.0%`** |
+| gate cofire | **`24/24`** |
+| SQLite completion | **`100.0%`** |
+| SQLite exact | **`100.0%`** |
+| key contract | **`100.0%`** |
+| PII leaks | **`0`** |
+| hallucinated keys | **`0`** |
+| MountedPPL drift | **`0.0000%`** (no write path) |
+
+This draws the boundary sharply: **cross-family Neuro-Symbolic sensors + SQLite transfer
+cleanly** at `0` false fires, `0` leaks, and `100%` readout; **cross-family generative writers
+do not** (bracket remained `0%`). Bracket is deliberately disabled here. Budget ledger
+`~$19.66/$30`; no merge to `main`.
