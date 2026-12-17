@@ -224,14 +224,18 @@ def replace_keys(rt: ONBRuntime, carts: dict) -> dict:
     return counts
 
 
-def calibrate_thresholds(rt: ONBRuntime, neutral: list[str], positives: dict) -> dict:
+def calibrate_thresholds(rt: ONBRuntime, neutral: list[str], positives: dict,
+                         mode: str = "midpoint", margin: float = 0.02) -> dict:
     neutral_scores = cart_scores(rt, neutral)
     thresholds = {}
     for mid, prompts in positives.items():
         pos = cart_scores(rt, prompts)[mid]
         nmax = max(neutral_scores[mid])
         tmin = min(pos)
-        thresholds[mid] = (nmax + 0.5 * (tmin - nmax)) if tmin > nmax else nmax + 0.003
+        if mode == "neutral":
+            thresholds[mid] = nmax + margin
+        else:
+            thresholds[mid] = (nmax + 0.5 * (tmin - nmax)) if tmin > nmax else nmax + 0.003
     rt.sim_thresholds = thresholds
     return thresholds
 
@@ -286,6 +290,9 @@ def main() -> None:
     ap.add_argument("--artifact-dir", default="/out/multibehavior_cofire")
     ap.add_argument("--eval-only", action="store_true")
     ap.add_argument("--skip-generation", action="store_true")
+    ap.add_argument("--thr-mode", default="midpoint", choices=["midpoint", "neutral"])
+    ap.add_argument("--thr-margin", type=float, default=0.02)
+    ap.add_argument("--max-new-tokens", type=int, default=36)
     args = ap.parse_args()
 
     torch.set_grad_enabled(True)
@@ -334,7 +341,8 @@ def main() -> None:
 
     positives = {mid: [p for p, _ in train_rows(kind)] for kind, mid in (
         ("security", SECURITY), ("executive", EXEC), ("verification", VERIFY))}
-    thresholds = calibrate_thresholds(rt, neutral_train, positives)
+    thresholds = calibrate_thresholds(rt, neutral_train, positives, args.thr_mode,
+                                      args.thr_margin)
     print("[thresholds] " + ", ".join(f"{k}={v:.4f}" for k, v in thresholds.items()),
           flush=True)
 
@@ -403,7 +411,7 @@ def main() -> None:
         rt.lam = lam
         rows = []
         for r in held:
-            out = generate(rt, r["prompt"], r["active"], lam)
+            out = generate(rt, r["prompt"], r["active"], lam, args.max_new_tokens)
             tr = traits(out)
             required = {("security" if mid == SECURITY else "executive" if mid == EXEC
                          else "verification") for mid in r["expected"]}
@@ -415,7 +423,7 @@ def main() -> None:
             "contract": sum(x["required_ok"] for x in rows),
             "leaks": sum(x["leak"] for x in rows),
             "mean_traits": sum(x["n_traits"] for x in rows) / len(rows),
-            "samples": rows[:8],
+            "samples": rows[:8], "all_rows": rows,
         }
     rt.lam = 0.85
     rt.mode = "off"
