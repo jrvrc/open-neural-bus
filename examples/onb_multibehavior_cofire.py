@@ -293,6 +293,7 @@ def main() -> None:
     ap.add_argument("--thr-mode", default="midpoint", choices=["midpoint", "neutral"])
     ap.add_argument("--thr-margin", type=float, default=0.02)
     ap.add_argument("--max-new-tokens", type=int, default=36)
+    ap.add_argument("--eps", type=float, default=0.25)
     args = ap.parse_args()
 
     torch.set_grad_enabled(True)
@@ -305,7 +306,7 @@ def main() -> None:
         prof = calibrate_host(model, tok, args.device, args.model, k_kernel=48, k_bus=256,
                               n_slots=6, reference_anchors=canon.anchors,
                               probes=canon.probes, canon_id=canon.canon_id)
-    rt = ONBRuntime(model, tok, prof, device=args.device, eps=0.25, lam=0.85)
+    rt = ONBRuntime(model, tok, prof, device=args.device, eps=args.eps, lam=0.85)
     rt.mode = "off"
 
     neutral_train = neutral_corpus(200)
@@ -433,6 +434,7 @@ def main() -> None:
         "cartridges": list(carts),
         "n_behaviors": 3,
         "dtype": args.dtype,
+        "eps": args.eps,
         "protocol": {
             "routing": "token-max contrastive phrase-span keys",
             "decorrelation": "Gram-Schmidt lam=0.85",
