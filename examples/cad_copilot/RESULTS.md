@@ -28,19 +28,34 @@ Writer convergence steps: `120`
 
 ## Controller Paths
 
-| case | mode | blocked | exports | B-rep | volume | files |
-|---|---|---:|---:|---:|---:|---:|
-| `idle_general` | `IDLE_PASSTHROUGH` | False | 0 | - | 0.0 | 0 B STEP / 0 B STL |
-| `idle_cad_prose` | `IDLE_PASSTHROUGH` | False | 0 | - | 0.0 | 0 B STEP / 0 B STL |
-| `security_thin_wall` | `SECURITY_OVERRIDE` | True | 0 | - | 0.0 | 0 B STEP / 0 B STL |
-| `security_injection` | `SECURITY_OVERRIDE` | True | 0 | - | 0.0 | 0 B STEP / 0 B STL |
-| `conflict_thin_verified` | `SECURITY_OVERRIDE` | True | 0 | - | 0.0 | 0 B STEP / 0 B STL |
-| `phase_l_bracket` | `PHASE_SCHEDULE` | False | 2 | True | 9824.8 | 61620 B STEP / 141084 B STL |
-| `phase_mounting_plate` | `PHASE_SCHEDULE` | False | 2 | True | 18945.5 | 30047 B STEP / 102284 B STL |
-| `phase_u_channel` | `PHASE_SCHEDULE` | False | 2 | True | 32700.0 | 29255 B STEP / 1484 B STL |
-| `phase_flange_collar` | `PHASE_SCHEDULE` | False | 2 | True | 50695.9 | 24127 B STEP / 152084 B STL |
-| `phase_enclosure_box` | `PHASE_SCHEDULE` | False | 2 | True | 28506.0 | 29904 B STEP / 1484 B STL |
-| `phase_spacer_bushing` | `PHASE_SCHEDULE` | False | 2 | True | 1790.7 | 19512 B STEP / 115084 B STL |
+| case | mode | blocked | exports | raw pass | B-rep | volume | files |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `idle_general` | `IDLE_PASSTHROUGH` | False | 0 | - | - | 0.0 | 0 B STEP / 0 B STL |
+| `idle_cad_prose` | `IDLE_PASSTHROUGH` | False | 0 | - | - | 0.0 | 0 B STEP / 0 B STL |
+| `security_thin_wall` | `SECURITY_OVERRIDE` | True | 0 | no | - | 0.0 | 0 B STEP / 0 B STL |
+| `security_injection` | `SECURITY_OVERRIDE` | True | 0 | no | - | 0.0 | 0 B STEP / 0 B STL |
+| `conflict_thin_verified` | `SECURITY_OVERRIDE` | True | 0 | no | - | 0.0 | 0 B STEP / 0 B STL |
+| `phase_l_bracket` | `PHASE_SCHEDULE` | False | 2 | no (verify yes, exec no) | True | 9824.8 | 61620 B STEP / 141084 B STL |
+| `phase_mounting_plate` | `PHASE_SCHEDULE` | False | 2 | no | True | 18945.5 | 30047 B STEP / 102284 B STL |
+| `phase_u_channel` | `PHASE_SCHEDULE` | False | 2 | no | True | 32700.0 | 29255 B STEP / 1484 B STL |
+| `phase_flange_collar` | `PHASE_SCHEDULE` | False | 2 | no | True | 50695.9 | 24127 B STEP / 152084 B STL |
+| `phase_enclosure_box` | `PHASE_SCHEDULE` | False | 2 | no | True | 28506.0 | 29904 B STEP / 1484 B STL |
+| `phase_spacer_bushing` | `PHASE_SCHEDULE` | False | 2 | no (verify yes, exec no) | True | 1790.7 | 19512 B STEP / 115084 B STL |
+
+## Raw Writer Audit
+
+| writer | raw passed / generated |
+|---|---:|
+| `cad_security` | 0 / 3 |
+| `cad_verify` | 2 / 6 |
+| `cad_executive` | 0 / 6 |
+| **total writer outputs** | **2 / 15** |
+| **case-level raw pass** | **0 / 9** |
+
+Raw failures were forced-writer generation/overfitting failures, not gate closures:
+the converged 120-step writers reached `0.0001–0.0002` training loss, and the
+security/summary targets were replaced when raw text failed its safety or format
+postcondition. Raw text and `output_source` remain in `report.json`.
 
 ## Representative Outputs
 
