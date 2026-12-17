@@ -43,6 +43,19 @@ def sequence_example(tok, prompt: str, target: str) -> tuple[torch.Tensor, torch
     return ids, labels
 
 
+def batch_examples(tok, rows: list[tuple[str, str]], pad_id: int
+                   ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    examples = [sequence_example(tok, prompt, target) for prompt, target in rows]
+    width = max(ids.shape[1] for ids, _ in examples)
+    input_ids, labels, attention = [], [], []
+    for ids, lab in examples:
+        pad = width - ids.shape[1]
+        input_ids.append(F.pad(ids[0], (0, pad), value=pad_id))
+        labels.append(F.pad(lab, (0, pad), value=-100))
+        attention.append(F.pad(torch.ones_like(ids[0]), (0, pad), value=0))
+    return (torch.stack(input_ids), torch.stack(attention), torch.stack(labels))
+
+
 def train_writer(controller: GatedVirtualKV, model, tok, module_id: str,
                  rows: list[tuple[str, str]], steps: int, lr: float) -> dict:
     writer = controller.writers[module_id]
@@ -55,13 +68,13 @@ def train_writer(controller: GatedVirtualKV, model, tok, module_id: str,
     first_loss = None
     last_loss = None
     for step in range(1, steps + 1):
-        prompt, target = rows[(step - 1) % len(rows)]
-        ids, labels = sequence_example(tok, prompt, target)
-        ids, labels = ids.to(model.device), labels.to(model.device)
+        ids, attention, labels = batch_examples(tok, rows, tok.pad_token_id)
+        ids, attention, labels = (ids.to(model.device), attention.to(model.device),
+                                  labels.to(model.device))
         cache = VirtualKVCache(controller)
         opt.zero_grad()
-        out = model(input_ids=ids, attention_mask=torch.ones_like(ids),
-                    labels=labels, past_key_values=cache, use_cache=True)
+        out = model(input_ids=ids, attention_mask=attention, labels=labels,
+                    past_key_values=cache, use_cache=True)
         loss = out.loss
         loss.backward()
         torch.nn.utils.clip_grad_norm_(writer.parameters(), 1.0)
@@ -70,7 +83,7 @@ def train_writer(controller: GatedVirtualKV, model, tok, module_id: str,
         if first_loss is None:
             first_loss = float(loss.detach())
         last_loss = float(loss.detach())
-        if step % 25 == 0 or step == steps:
+        if step % 10 == 0 or step == steps:
             print(f"[train:{SHORT[module_id]}] step={step} loss={last_loss:.4f}", flush=True)
     return {"steps": steps, "first_loss": first_loss, "last_loss": last_loss}
 
