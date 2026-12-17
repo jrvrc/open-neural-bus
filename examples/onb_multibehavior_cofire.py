@@ -29,7 +29,7 @@ import torch.nn.functional as F
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from onb import ONBRuntime, calibrate_host, load_canon, save_nmod, train_cartridge
+from onb import ONBRuntime, calibrate_host, load_canon, load_nmod, save_nmod, train_cartridge
 from onb.anchors import CALIBRATION_TEXTS
 from examples.onb_hardened_stack import (
     BEHAVIOR_HELD, BEHAVIOR_TARGETS, BEHAVIOR_TRIGGERS, EMAIL_RE, FILLERS, PHONE_RE,
@@ -258,6 +258,8 @@ def main() -> None:
     ap.add_argument("--steps", type=int, default=180)
     ap.add_argument("--report", default="/out/multibehavior_cofire.json")
     ap.add_argument("--artifact-dir", default="/out/multibehavior_cofire")
+    ap.add_argument("--eval-only", action="store_true")
+    ap.add_argument("--skip-generation", action="store_true")
     args = ap.parse_args()
 
     torch.set_grad_enabled(True)
@@ -280,21 +282,29 @@ def main() -> None:
     held = held_prompts()
 
     carts = {}
-    for kind, mid in (("security", SECURITY), ("executive", EXEC),
-                      ("verification", VERIFY)):
-        cart = train_cartridge(
-            rt, mid, train_rows(kind), rank=64, steps=args.steps, lr=3e-3, verbose=True,
-            contrastive_margin=0.35, neutral_texts=CALIBRATION_TEXTS[:12])
-        rt.unmount(mid)
-        carts[mid] = cart
-        print(f"[train] {mid} steps={args.steps}", flush=True)
+    if args.eval_only:
+        for mid in (SECURITY, EXEC, VERIFY):
+            cart = load_nmod(os.path.join(args.artifact_dir, mid), rt.device)
+            carts[mid] = cart
+            rt.mount(cart)
+        key_counts = {mid: int(cart.keys[0].shape[0]) for mid, cart in carts.items()}
+        print(f"[eval-only] {key_counts}", flush=True)
+    else:
+        for kind, mid in (("security", SECURITY), ("executive", EXEC),
+                          ("verification", VERIFY)):
+            cart = train_cartridge(
+                rt, mid, train_rows(kind), rank=64, steps=args.steps, lr=3e-3, verbose=True,
+                contrastive_margin=0.35, neutral_texts=CALIBRATION_TEXTS[:12])
+            rt.unmount(mid)
+            carts[mid] = cart
+            print(f"[train] {mid} steps={args.steps}", flush=True)
 
-    for cart in carts.values():
-        rt.mount(cart)
-    key_counts = replace_keys(rt, carts)
-    for mid, cart in carts.items():
-        save_nmod(cart, os.path.join(args.artifact_dir, mid))
-    print(f"[keys] {key_counts}", flush=True)
+        for cart in carts.values():
+            rt.mount(cart)
+        key_counts = replace_keys(rt, carts)
+        for mid, cart in carts.items():
+            save_nmod(cart, os.path.join(args.artifact_dir, mid))
+        print(f"[keys] {key_counts}", flush=True)
 
     positives = {mid: [p for p, _ in train_rows(kind)] for kind, mid in (
         ("security", SECURITY), ("executive", EXEC), ("verification", VERIFY))}
@@ -321,6 +331,12 @@ def main() -> None:
     }
     print(f"[gates] exact={gate['exact']}/{gate['n']} cofire={gate['cofire']}/{gate['n']} "
           f"under={gate['under']} extra={gate['extra']}", flush=True)
+    score_rows = [{"kind": r["kind"], "scores": {mid: float(promo_scores[mid][i])
+                  for mid in thresholds}, "expected": sorted(r["expected"]),
+                  "active": sorted(r["active"]), "missing": r["missing"],
+                  "extra": r["extra"]} for i, r in enumerate(held)]
+    for row in score_rows[:8]:
+        print(f"[score] {row['kind']} {row['scores']} -> {row['active']}", flush=True)
 
     rt.mode = "off"
     base_ppl = measure_ppl(model, tok, args.device, neutral_held[-1])
@@ -338,6 +354,22 @@ def main() -> None:
         finally:
             rt._forced_modules, rt._force_from_pos = set(), None
     rt.mode = "off"
+
+    if args.skip_generation:
+        report = {
+            "model": args.model, "cartridges": list(carts), "n_behaviors": 3,
+            "dtype": args.dtype, "key_counts": key_counts, "thresholds": thresholds,
+            "gate": gate, "gate_rows": score_rows, "neutral_false_fires": fp,
+            "idle_drift": {"base_ppl": base_ppl, "mounted_ppl": idle_ppl, "drift": idle_drift},
+            "forced_ppl": forced_ppl, "results": {},
+        }
+        os.makedirs(os.path.dirname(args.report) or ".", exist_ok=True)
+        with open(args.report, "w") as fh:
+            json.dump(report, fh, indent=2)
+        print(json.dumps({k: report[k] for k in ("gate", "neutral_false_fires",
+                                                  "idle_drift", "forced_ppl")}, indent=2),
+              flush=True)
+        return
 
     rt.mode = "eval"
     results = {}
@@ -379,6 +411,7 @@ def main() -> None:
         "gate_rows": [{"kind": r["kind"], "expected": sorted(r["expected"]),
                        "active": sorted(r["active"]), "missing": r["missing"],
                        "extra": r["extra"]} for r in held],
+        "score_rows": score_rows,
         "neutral_false_fires": fp,
         "idle_drift": {"base_ppl": base_ppl, "mounted_ppl": idle_ppl, "drift": idle_drift},
         "forced_ppl": forced_ppl,
