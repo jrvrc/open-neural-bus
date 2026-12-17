@@ -845,29 +845,34 @@ def _build_writers() -> dict[str, tuple[WriterExample, ...]]:
         ))
 
     executive_specs = (
-        ("l_bracket", "a 50 mm L-bracket with a 3 mm wall and 4 holes", 3, 4, "50 x 30 x 40"),
-        ("l_bracket", "a 40 mm L-bracket with a 4 mm wall and 4 holes", 4, 4, "40 x 30 x 40"),
-        ("l_bracket", "a 45 mm L-bracket with a 2 mm wall and 4 holes", 2, 4, "45 x 30 x 40"),
-        ("mounting_plate", "an 80 mm mounting plate with a 2x2 M4 hole pattern and a 4 mm thickness", 4, 4, "80 x 60 x 4"),
-        ("mounting_plate", "a 100 mm mounting plate with four M5 holes and a 6 mm thickness", 6, 4, "100 x 70 x 6"),
-        ("mounting_plate", "a 60 mm mounting plate with four M4 holes and a 5 mm thickness", 5, 4, "60 x 50 x 5"),
-        ("u_channel", "a 100 mm U-channel with a 45 mm width, 35 mm height, and 3 mm wall", 3, 0, "100 x 45 x 35"),
-        ("u_channel", "an 80 mm U-channel with a 40 mm width, 30 mm height, and 3 mm wall", 3, 0, "80 x 40 x 30"),
-        ("u_channel", "a 120 mm U-channel with a 50 mm width, 40 mm height, and 4 mm wall", 4, 0, "120 x 50 x 40"),
-        ("flange_collar", "a flange collar with an 80 mm outer diameter, 30 mm inner diameter, and 4 M5 bolts", 20, 4, "80 x 80 x 20"),
-        ("flange_collar", "a flange collar with a 70 mm outer diameter, 25 mm inner diameter, and 4 M4 bolts", 18, 4, "70 x 70 x 18"),
-        ("enclosure_box", "an enclosure 60 mm x 40 mm x 30 mm with a 3 mm wall", 3, 0, "60 x 40 x 30"),
-        ("enclosure_box", "an enclosure 50 mm x 35 mm x 25 mm with a 3 mm wall", 3, 0, "50 x 35 x 25"),
-        ("spacer_bushing", "a spacer bushing with a 16 mm outer diameter, 8 mm inner diameter, and 12 mm length", 12, 0, "16 x 16 x 12"),
-        ("spacer_bushing", "a spacer bushing with a 20 mm outer diameter, 10 mm inner diameter, and 16 mm length", 16, 0, "20 x 20 x 16"),
-        ("l_bracket", "a 60 mm L-bracket with a 3 mm wall and 4 holes", 3, 4, "60 x 35 x 40"),
+        ("l_bracket", "a 50 mm L-bracket with a 3 mm wall and 4 holes"),
+        ("l_bracket", "the 50 mm L-bracket, 3 mm wall, four mounting holes"),
+        ("l_bracket", "a 50 mm L-bracket using a 3 mm wall and four M4 holes"),
+        ("mounting_plate", "an 80 mm mounting plate with a 2x2 M4 hole pattern and a 4 mm thickness"),
+        ("mounting_plate", "the 80 mm mounting plate with two-by-two M4 holes and a 4 mm thickness"),
+        ("mounting_plate", "an 80 mm plate with a 2x2 M4 pattern, 4 mm thick"),
+        ("u_channel", "a 100 mm U-channel with a 45 mm width, 35 mm height, and 3 mm wall"),
+        ("u_channel", "the 100 mm U-channel, 45 mm wide and 35 mm tall, with a 3 mm wall"),
+        ("u_channel", "a 100 mm open channel with a 3 mm wall and 45 x 35 mm section"),
+        ("flange_collar", "a flange collar with an 80 mm outer diameter, 30 mm inner diameter, and 4 M5 bolts"),
+        ("flange_collar", "the 80 mm flange collar with a 30 mm bore and four M5 bolts"),
+        ("flange_collar", "a flange collar, 80 mm outside and 30 mm inside, with 4 M5 bolts"),
+        ("enclosure_box", "an enclosure 60 mm x 40 mm x 30 mm with a 3 mm wall"),
+        ("enclosure_box", "the 60 x 40 x 30 mm enclosure with a 3 mm wall"),
+        ("spacer_bushing", "a spacer bushing with a 16 mm outer diameter, 8 mm inner diameter, and 12 mm length"),
+        ("spacer_bushing", "the 16 mm spacer bushing with an 8 mm bore and 12 mm length"),
     )
+    family_targets = {
+        "l_bracket": "valid l_bracket; 3 mm wall; 4 holes; envelope 50 x 30 x 40 mm.",
+        "mounting_plate": "valid mounting_plate; 4 mm wall; 4 holes; envelope 80 x 60 x 4 mm.",
+        "u_channel": "valid u_channel; 3 mm wall; 0 holes; envelope 100 x 45 x 35 mm.",
+        "flange_collar": "valid flange_collar; 25 mm wall; 4 holes; envelope 80 x 80 x 12 mm.",
+        "enclosure_box": "valid enclosure_box; 3 mm wall; 0 holes; envelope 66 x 46 x 33.5 mm.",
+        "spacer_bushing": "valid spacer_bushing; 4 mm wall; 0 holes; envelope 16 x 16 x 12 mm.",
+    }
+
     executive: list[WriterExample] = []
-    for i, (family, part, wall, holes, envelope) in enumerate(executive_specs):
-        target = (
-            f"valid {family}; {wall} mm wall; {holes} holes; "
-            f"envelope {envelope} mm."
-        )
+    for i, (family, part) in enumerate(executive_specs):
         text = (
             f"Create {part}. Give verified steps and a bottom line.\n"
             f"{verify_target}\nBottom line:"
@@ -876,7 +881,7 @@ def _build_writers() -> dict[str, tuple[WriterExample, ...]]:
             example_id=f"writer_executive_{i:03d}",
             label="cad_executive",
             text=text,
-            target=target,
+            target=family_targets[family],
         ))
 
     return {
