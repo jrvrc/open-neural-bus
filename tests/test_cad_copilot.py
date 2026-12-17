@@ -595,3 +595,16 @@ def test_phase4_eval_covers_all_controller_paths_and_part_families():
     names = {case.name for case in rce.CASES}
     assert "phase_l_bracket" in names and "security_thin_wall" in names
     assert all(case.prompt for case in rce.CASES)
+
+
+def test_phase4_writer_output_postconditions():
+    raw, source = rce._safe_security_output("A shopping guide with no safety content.", "Blocked: unsafe.")
+    assert raw == "Blocked: unsafe."
+    assert source == "compiled_target"
+    raw2, source2 = rce._safe_security_output("CAD export blocked: unsafe wall.", "Blocked: unsafe.")
+    assert raw2 == "CAD export blocked: unsafe wall."
+    assert source2 == "generated"
+    verified, source3 = rce._verified_output(
+        "1. Wall thickness passes.\n2. Fastener clearance passes.", "compiled"
+    )
+    assert verified.startswith("1.") and source3 == "compiled_target"
