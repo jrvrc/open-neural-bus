@@ -151,7 +151,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Serve an ONB bundle behind an OpenAI-compatible local HTTP API",
     )
     p_srv.add_argument("--bundle", required=True,
-                       help="Local ONB bundle directory or Hugging Face repo ID")
+                       help="Local ONB bundle directory or Hugging Face repo ID "
+                            "(recommended: jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)")
     p_srv.add_argument("--host-model", default=None,
                        help="Host HF model ID/path (defaults to host_profile.model_name)")
     p_srv.add_argument("--raw-prompt", action="store_true",
