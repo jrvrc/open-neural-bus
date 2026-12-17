@@ -3221,3 +3221,42 @@ This draws the boundary sharply: **cross-family Neuro-Symbolic sensors + SQLite 
 cleanly** at `0` false fires, `0` leaks, and `100%` readout; **cross-family generative writers
 do not** (bracket remained `0%`). Bracket is deliberately disabled here. Budget ledger
 `~$19.66/$30`; no merge to `main`.
+
+## ARCHIVED — multi-behaviour cofire + virtual-KV slots (2026-12-17)
+
+Both code experiments are archived **unmerged**. The additive cofire work remains on
+`exp/multibehavior-cofire` (`59d3373`); virtual-KV slots remain on `exp/virtual-kv-slots`
+(`7ab3e45`), now tagged **`exp-virtual-kv-slots-v1`**. `onb/virtual_kv.py` is **not**
+on `main`.
+
+### Previous table — additive cofire (`decorrelate_deltas`, `λ` sweep)
+
+| condition (`eps`, `λ`) | single contract | pair contract | triple contract | required-trait recall | PII leaks | idle drift |
+|---|---:|---:|---:|---:|---:|---:|
+| `0.25`, `0.85` | `12/12` | `0/12` | `0/4` | **`29%`** | `0` | **`0.0000%`** |
+| `0.10`, `0.00` | `12/12` | `0/12` | `0/4` | **`52%`** | `0` | **`0.0000%`** |
+| `0.10`, `0.85` | `12/12` | `0/12` | `0/4` | **`48%`** | `0` | **`0.0000%`** |
+
+Gate routing was neutral-clean (`0/101` false fires) and co-fired the expected set `24/28`,
+but no pair or triple produced all requested markers. Outputs at `eps=0.10` were coherent;
+`eps=0.25` was often malformed. `λ=0.85` was slightly worse than `λ=0.0`.
+
+### This table — gated virtual-KV slots (`onb/virtual_kv.py`, archived)
+
+Each writer owns 2 canonical `[2,256]` bus slots plus per-layer K/V projections; active
+writers append separate slots to host attention (no residual summing). Inactive writers append
+nothing, so idle drift is exactly **`0.0000%`**. The best row uses all-layer-trained slots
+restricted to the last 12 layers at inference.
+
+| configuration | singles | pairs | triples | leaks |
+|---|---:|---:|---:|---:|
+| all 28 layers | `0/12` | `0/12` | `0/4` | `0` |
+| **last 12 layers at inference** | **`9/12`** | **`0/12`** | **`0/4`** | **`0`** |
+| last 8 layers | `5/12` | `0/12` | `0/4` | `0` |
+| train only last 12 | `0/12` | `0/12` | `0/4` | **`8/28`** |
+
+Best single-behaviour breakdown: verification `4/4`, security `3/4`, executive `2/4`.
+No pair/triple satisfies all requested traits. All-layer slots overfit and degenerate;
+training only late layers is unsafe (credential leaks). The result is **partial, not solved**:
+separate virtual-KV writers preserve individual behaviours but do not blend independently
+trained policies reliably. Cost: `29 min` / `~$0.46`; ledger `$20.82/$30`; tests `240 passed`.
