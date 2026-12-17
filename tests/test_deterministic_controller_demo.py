@@ -182,7 +182,7 @@ def test_db_only_injects_fact_without_a_writer():
     assert result["db_fact"] == "tenant=org00; key=K-MUT-77"
     assert db.calls == [("rotate_key", "User: rotate org00.")]
     assert runtime.appended
-    assert result["output"] == "21"
+    assert result["output"] == "tenant=org00; key=K-MUT-77"
 
 
 def test_idle_runs_without_db_or_writer():

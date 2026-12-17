@@ -347,6 +347,18 @@ def run_controlled(
     writer_trace: List[Optional[str]] = []
 
     try:
+        if plan.mode == "SYMBOLIC_DB" and db_fact:
+            return {
+                "mode": plan.mode,
+                "detected": sorted(active),
+                "policy": policy,
+                "intent": ops_intent,
+                "log": prompt_for_log,
+                "output": db_fact,
+                "writers": [None],
+                "db_fact": db_fact,
+            }
+
         for phase_idx, (writer_name, max_toks) in enumerate(phases):
             phase_generated = []
             if phase_idx > 0 and plan.phase_transition_cue:
@@ -385,6 +397,11 @@ def run_controlled(
                 pkv = runtime.step(next_tok, pkv)
                 next_tok = runtime.last_token(
                     phase_generated, repetition_penalty)
+
+                if plan.mode == "SECURITY_OVERRIDE" and len(phase_generated) >= 12:
+                    text = tokenizer.decode(phase_generated, skip_special_tokens=True)
+                    if len(re.findall(r"[.!?](?:\s|$)", text)) >= 2:
+                        break
 
                 if (plan.mode == "PHASE_SCHEDULE" and phase_idx == 0
                         and len(generated) >= 20
