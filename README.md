@@ -215,9 +215,9 @@ python scripts/deterministic_controller_eval.py \
 
 The controller adds an opt-in `ONBRuntime.write_latch` so at most one cartridge contributes a
 delta per token. Full Modal report: `/out/controller_summary.json`; evidence is logged in
-`EXPERIMENTS.md`. The exploratory `exp/workspace-loop`, `exp/split-rw-bus`,
-`exp/multibehavior-cofire`, and virtual-KV-slot (`onb/virtual_kv.py`) branches remain unmerged
-as documented negative/bounded references.
+`EXPERIMENTS.md`. The bounded/negative `exp/split-rw-bus`, `exp/multibehavior-cofire`, and
+virtual-KV-slot (`onb/virtual_kv.py`) branches remain archived and unmerged. No new merge of
+`exp/workspace-loop` was made; its commits were already in `main` before this controller merge.
 
 ## Installation
 
