@@ -2,7 +2,7 @@
 
 **A 256d plugin ABI (`ONB-Canon-v1`) plus an N-reader / 1-writer deterministic controller for frozen LLMs.** ONB keeps the backbone frozen and mounts portable `.nmod` cartridges that read intent in one prefill and write only when routed: **0.0000% idle PPL drift** (`0.00e+00` logit diff), **inline prefill sensors**, and **fast same-family width transfer** (`0.5B → 1.5B`).
 
-**Spec `ONB-0.1.0` · Runtime `v0.5.0`**
+**Spec `ONB-0.1.0` · Runtime `v0.6.0`**
 
 [Hugging Face model: `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
 
@@ -97,7 +97,7 @@ python examples/cad_copilot/run_cad_eval.py \
 
 ## Verified Results
 
-### Table A — guardrail + deterministic controller (`v0.5.0` runtime)
+### Table A — guardrail + deterministic controller (`v0.6.0` runtime)
 
 | Layer | Check | Verified |
 | :--- | :--- | :--- |

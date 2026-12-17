@@ -1,13 +1,36 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0] - 2026-12-17
 
 ### Added
-- **Hardened stack example** (`examples/onb_hardened_stack.py`): learned refusal/redaction-tone
-  behaviour cartridge replacing the bracket route, 12 mounted cartridges (11 distractors),
-  24 long multi-turn prompts, 1,185-token neutral stress. Mounted behaviour **24/24** safe vs
-  **6/24** bare; **0** PII leaks; **0** cart/sensor false fires; **0.0000%** PPL drift; SQLite
-  exact **83.3%**. Not yet merged to `main`.
+- **Deterministic one-writer controller** (`examples/deterministic_controller_demo.py`,
+  `scripts/deterministic_controller_eval.py`): one prefill, phase-local writer latch, and
+  `SECURITY_OVERRIDE > PHASE_SCHEDULE > SYMBOLIC_DB > IDLE_PASSTHROUGH`. All five cases passed,
+  including the three-trigger conflict where security is the only active writer.
+- **Hardened 12-cartridge guardrail** (`examples/onb_hardened_stack.py`): learned
+  refusal/redaction-tone cartridge plus 11 distractors. Mounted behaviour **`24/24`** safe vs
+  **`6/24`** bare; **`0/101`** held-neutral + **`0/1`** 1,185-token neutral false fires;
+  **`0.0000%`** PPL drift.
+- **Cross-family sensors-only path** (`examples/onb_cross_family_sensors_only.py`): Qwen
+  `0.5B -> SmolLM2-1.7B` phrase-span gates and readout with **`100/100`** sensor accuracy,
+  **`24/24`** cofire, SQLite exact **`100%`**, **`0`** leaks, and **`0.0000%`** drift. Generative
+  writers remain **`0%`**.
+- **CAD Copilot** (`examples/cad_copilot/`): six parametric part families, SQLite catalog and live
+  rules, `build123d` B-rep validation, `cad_intent` **`60/60`**, `cad_safety` **`44/45`**,
+  **`14/15`** raw writer outputs, **`0/500`** held-out false fires per writer, **`6/6`** valid
+  `.step`/`.stl` exports, and a live `min_wall_mm 2.0 -> 4.0` block.
+- **Published CAD bundle loader** (`--from-hf`) for
+  `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b`, plus the `[cad]` extra
+  (`build123d`, `huggingface_hub`).
+- **Hero demo + README rewrite**: 24.5 s Bare Qwen2.5-1.5B vs ONB CAD comparison
+  (`docs/media/demo_cad_copilot.{gif,mp4}`), three verified result tables, and bounded negative
+  results linked to `EXPERIMENTS.md`.
+
+### Changed
+- Version bumped to `0.6.0`.
+
+### Packaging
+- PyPI release `open-neural-bus==0.6.0` (wheel + sdist).
 
 ## [0.5.0] - 2026-12-16
 
