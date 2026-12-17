@@ -48,7 +48,15 @@ _DIM_RE = re.compile(
     re.I,
 )
 _FASTENER_RE = re.compile(r"\bM\s*([3-8])\b", re.I)
-_HOLE_COUNT_RE = re.compile(r"\b(\d+)\s*(?:x\s*)?(?:M\s*[3-8]\s+)?(?:holes?|bolts?)\b", re.I)
+_COUNT_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+}
+_COUNT_WORD_RE = "|".join(_COUNT_WORDS)
+_HOLE_COUNT_RE = re.compile(
+    rf"\b(\d+|{_COUNT_WORD_RE})\s*(?:x\s*)?(?:M\s*[3-8]\s+)?(?:holes?|bolts?)\b",
+    re.I,
+)
 _PATTERN_RE = re.compile(
     r"\b(\d+)\s*[x\u00d7]\s*(\d+)\s*(?:holes?|bolts?|pattern)\b", re.I
 )
@@ -132,7 +140,10 @@ def extract_fastener(text: str) -> Optional[str]:
 
 def extract_hole_count(text: str) -> Optional[int]:
     match = _HOLE_COUNT_RE.search(text)
-    return int(match.group(1)) if match else None
+    if not match:
+        return None
+    raw = match.group(1).lower()
+    return _COUNT_WORDS.get(raw) if raw in _COUNT_WORDS else int(raw)
 
 
 def extract_hole_pattern(text: str) -> Optional[str]:
@@ -298,3 +309,61 @@ def parse_parameters(
 ) -> dict[str, Any]:
     """Convenience wrapper returning only the merged parameter mapping."""
     return parse_request(text, catalog=catalog).params
+
+
+def parse_delta_parameters(
+    text: str,
+    family: str,
+    base_params: Optional[Mapping[str, Any]] = None,
+    catalog: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    """Merge dimension/fastener edits in ``text`` onto a copy of ``base_params``.
+
+    Used by multi-turn sessions where follow-up turns often omit the part family
+    (for example ``"Now make the wall 4mm and switch to M6 holes"``).  Only
+    labels present in the family's parameter map are changed; unspecified
+    parameters remain untouched.
+    """
+    if not isinstance(text, str):
+        raise ParamParseError("EMPTY_PROMPT", "CAD prompt is empty")
+    params = _defaults_for_family(family, catalog)
+    if base_params is not None:
+        params.update(dict(base_params))
+
+    dims = extract_dimensions(text)
+    fastener = extract_fastener(text)
+    hole_count = extract_hole_count(text)
+    pattern = extract_hole_pattern(text) if family == "mounting_plate" else None
+
+    chain = extract_dimension_chain(text)
+    chain_span = None
+    if chain is not None:
+        values, chain_start, chain_end = chain
+        chain_span = (chain_start, chain_end)
+        for label, value in zip(GENERIC_KEYS[family], values):
+            if label in params:
+                params[label] = value
+
+    for token in dims:
+        if chain_span and chain_span[0] <= token.start < chain_span[1]:
+            continue
+        before = text[max(0, token.start - 24):token.start].lower()
+        after = text[token.end:min(len(text), token.end + 24)].lower()
+        label = _label_for_dimension(family, before, after)
+        if label in params:
+            params[label] = token.value_mm
+
+    if fastener:
+        params["fastener_size"] = fastener
+    if hole_count is not None:
+        if family == "l_bracket":
+            params["hole_count"] = hole_count
+        elif family == "flange_collar":
+            params["bolt_count"] = hole_count
+        elif family == "mounting_plate" and pattern is None:
+            cols = max(1, math.ceil(math.sqrt(hole_count)))
+            rows = max(1, math.ceil(hole_count / cols))
+            params["hole_pattern"] = f"{cols}x{rows}"
+    if pattern is not None:
+        params["hole_pattern"] = pattern
+    return params

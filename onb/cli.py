@@ -168,6 +168,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--upstream-model", default=None,
                        help="Optional upstream model name override")
 
+    p_forge = sub.add_parser(
+        "forge",
+        help="Compile a validated YAML spec into a clean root-relative ONB bundle",
+    )
+    p_forge.add_argument("spec", help="Path to forge YAML spec")
+    p_forge.add_argument("--out", default=None,
+                         help="Output bundle directory (default dist/<name>)")
+    p_forge.add_argument("--dry-run", action="store_true",
+                         help="Validate and write a tiny offline mock bundle")
+    p_forge.add_argument("--teacher", default=None, metavar="URL",
+                         help="Optional OpenAI-compatible teacher URL for expansion")
+    p_forge.add_argument("--no-teacher", action="store_true",
+                         help="Disable teacher expansion (default)")
+    p_forge.add_argument("--model", default=None, help="Host model override")
+    p_forge.add_argument("--profile", default=None,
+                         help="Existing host_profile.pt or profile directory")
+    p_forge.add_argument("--device",
+                         default="cuda:0" if torch.cuda.is_available() else "cpu")
+    p_forge.add_argument("--rank", type=int, default=32)
+    p_forge.add_argument("--sensor-steps", type=int, default=300)
+    p_forge.add_argument("--teacher-model", default="teacher")
+    p_forge.add_argument("--teacher-count", type=int, default=45)
+
     return parser
 
 
@@ -376,6 +399,36 @@ def main() -> None:
             upstream_api_key_env=args.upstream_api_key_env,
             upstream_model=args.upstream_model,
         )
+
+    elif args.cmd == "forge":
+        from .forge import main as forge_main
+
+        argv = [args.spec]
+        if args.out:
+            argv += ["--out", args.out]
+        if args.dry_run:
+            argv.append("--dry-run")
+        if args.teacher:
+            argv += ["--teacher", args.teacher]
+        if args.no_teacher:
+            argv.append("--no-teacher")
+        if args.model:
+            argv += ["--model", args.model]
+        if args.profile:
+            argv += ["--profile", args.profile]
+        if args.device:
+            argv += ["--device", args.device]
+        if args.rank is not None:
+            argv += ["--rank", str(args.rank)]
+        if args.sensor_steps is not None:
+            argv += ["--sensor-steps", str(args.sensor_steps)]
+        if args.teacher_model:
+            argv += ["--teacher-model", args.teacher_model]
+        if args.teacher_count is not None:
+            argv += ["--teacher-count", str(args.teacher_count)]
+        rc = forge_main(argv)
+        if rc:
+            raise SystemExit(rc)
 
 
 if __name__ == "__main__":
