@@ -102,6 +102,7 @@ class GatedVirtualKV:
         self.n_slots = int(n_slots)
         layers = get_hidden_layers(model)
         self.layer_indices = list(range(len(layers))) if layer_indices is None else list(layer_indices)
+        self._layer_to_local = {h: i for i, h in enumerate(self.layer_indices)}
         self._attention = []
         for layer_idx in self.layer_indices:
             layer = layers[layer_idx]
@@ -168,9 +169,12 @@ class GatedVirtualKV:
               device: torch.device) -> Optional[Tuple[torch.Tensor, torch.Tensor]]:
         if not self.active or layer_idx not in self.active_layers:
             return None
+        local = self._layer_to_local.get(layer_idx)
+        if local is None:
+            return None
         keys, values = [], []
         for mid in sorted(self.active):
-            k, v = self.writers[mid].slots(layer_idx, batch, dtype, device)
+            k, v = self.writers[mid].slots(local, batch, dtype, device)
             keys.append(k)
             values.append(v)
         return torch.cat(keys, dim=2), torch.cat(values, dim=2)
