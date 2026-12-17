@@ -23,6 +23,7 @@ from .portable_interface import (
     Router,
 )
 from .subspaces import HostProfile, calibrate_host, load_host_profile, save_host_profile
+from .virtual_kv import GatedVirtualKV, VirtualKVCache, VirtualKVWriter
 from .trainer import (
     adapt_cartridge,
     adapt_cartridge_anchor_only,
@@ -43,6 +44,7 @@ __all__ = [
     "CanonBundle",
     "Cartridge",
     "ExpertBank",
+    "GatedVirtualKV",
     "HostConfig",
     "HostInterface",
     "HostProfile",
@@ -54,6 +56,8 @@ __all__ = [
     "PortableMoEConfig",
     "PortableMoELM",
     "Router",
+    "VirtualKVCache",
+    "VirtualKVWriter",
     "adapt_cartridge",
     "align_cartridge_unembedding",
     "adapt_cartridge_anchor_only",
