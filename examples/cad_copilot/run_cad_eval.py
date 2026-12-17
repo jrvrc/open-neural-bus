@@ -605,7 +605,8 @@ def run_eval(
                 )
                 phase_b_prompt = case.prompt + "\nBottom line:"
                 raw_phase_b = _generate_with_writer(
-                    runtime, phase_b_prompt, EXECUTIVE_ID, max_new_tokens=48
+                    runtime, phase_b_prompt, EXECUTIVE_ID,
+                    max_new_tokens=64, repetition_penalty=1.0,
                 )
                 raw_generated = (raw_phase_a + "\n\n" + raw_phase_b).strip()
                 phase_b, source_b = _executive_output(result, raw_phase_b)
