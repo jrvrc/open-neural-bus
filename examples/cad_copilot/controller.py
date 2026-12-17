@@ -91,7 +91,11 @@ class CadControllerResult:
 
 def sentence_aware_stop(text: str, max_tokens: int = MAX_SECURITY_TOKENS,
                         max_sentences: int = 2) -> str:
-    """Trim a response at a sentence boundary and then at the token cap."""
+    """Trim chat stop markers, then a sentence boundary, then the token cap."""
+    for marker in ("<|im_end|>", "<|endoftext|>", "<|im_start|>"):
+        idx = text.find(marker)
+        if idx >= 0:
+            text = text[:idx]
     text = re.sub(r"\s+", " ", text).strip()
     tokens = text.split()
     if len(tokens) > max_tokens:

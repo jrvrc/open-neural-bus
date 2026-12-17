@@ -64,6 +64,8 @@ git clone https://github.com/jrvrc/open-neural-bus.git
 cd open-neural-bus
 uv pip install -e .
 uv pip install -e ".[cad]"
+# local OpenAI-compatible server also needs the serve extra:
+uv pip install -e ".[cad,serve]"
 ```
 
 Run the CPU test suite:
@@ -147,6 +149,22 @@ Bounded negative results are recorded with exact tables and reproduction notes i
 - **Low-step 50-tenant entity mapping:** best 20-step `org_resolver` is **`41.7%`**; accepted boundary, not a pass. [Details](EXPERIMENTS.md)
 - **Independent multi-writer blending:** pair contract **`0/12`** under `λ = 0.85` Gram-Schmidt **and** **`0/12`** under virtual-KV slots (triples `0/4`; best virtual-KV singles `9/12`). Archived/unmerged. [Details](EXPERIMENTS.md)
 
+**Serve a local bundle over the OpenAI-compatible API:**
+
+```bash
+onb serve \
+  --bundle ./cad_bundle \
+  --host-model Qwen/Qwen2.5-1.5B-Instruct \
+  --port 8000
+# optional privacy airgap forwarding for clean IDLE_PASSTHROUGH turns only:
+#   --upstream-url https://api.example.com/v1 --upstream-api-key-env OPENAI_API_KEY
+```
+
+`GET /health`, `GET /v1/models`, and `POST /v1/chat/completions` return standard
+OpenAI payloads plus `onb_telemetry` (mode, detected writers, policy, output
+source, exported `.step`/`.stl` paths, and blocked flag). Safety and validation
+blocks never leave the local machine even when `--upstream-url` is configured.
+
 ---
 
 ## Repository Layout & Key Examples
@@ -165,7 +183,7 @@ open-neural-bus/
 ├── docs/media/                # hero demo MP4 / GIF
 ├── EXPERIMENTS.md             # all measured results + negatives
 ├── SPEC.md                    # ONB-0.1.0
-└── pyproject.toml             # package + `onb` CLI + [cad] extra
+└── pyproject.toml             # package + `onb` CLI + [cad] / [serve] extras
 ```
 
 - **Guardrail:** [`examples/onb_hardened_stack.py`](examples/onb_hardened_stack.py) — 12-cartridge refusal/redaction stack on one 1.5B prefill.
