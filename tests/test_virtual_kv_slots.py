@@ -70,6 +70,30 @@ def test_inactive_writers_are_bit_identical():
     ctrl.detach()
 
 
+def test_active_layer_restriction_skips_other_layers():
+    ctrl = GatedVirtualKV(_Model(), k_bus=256, n_slots=2)
+    ctrl.add_writer("a")
+    ctrl.set_active({"a"})
+    ctrl.set_active_layers({1})
+    assert ctrl.n_active_slots(0) == 0
+    assert ctrl.n_active_slots(1) == 2
+    assert ctrl.slots(0, 1, torch.float32, torch.device("cpu")) is None
+    keys, _ = ctrl.slots(1, 1, torch.float32, torch.device("cpu"))
+    assert keys.shape[2] == 2
+
+
+def test_layer_subset_maps_host_indices_to_local_writer_layers():
+    ctrl = GatedVirtualKV(_Model(n_layers=3), k_bus=256, n_slots=2,
+                          layer_indices=[1, 2])
+    ctrl.add_writer("a")
+    ctrl.set_active({"a"})
+    assert ctrl.layer_indices == [1, 2]
+    assert ctrl.n_layers == 2
+    assert ctrl.n_active_slots(0) == 0
+    assert ctrl.n_active_slots(1) == 2
+    assert ctrl.slots(1, 1, torch.float32, torch.device("cpu"))[0].shape[2] == 2
+
+
 def test_extend_attention_mask_marks_slots_visible():
     mask = torch.zeros(1, 1, 3, 3)
     mask[0, 0].fill_(float("-inf"))

@@ -30,6 +30,7 @@ from examples.onb_multibehavior_cofire import (
     EXEC, SECURITY, VERIFY, held_prompts, leaked, traits, train_rows,
 )
 from onb import calibrate_host, load_canon
+from onb.arch import get_hidden_layers
 from onb.virtual_kv import GatedVirtualKV, VirtualKVCache
 
 BEHAVIOUR_IDS = (SECURITY, EXEC, VERIFY)
@@ -188,6 +189,7 @@ def main() -> None:
     ap.add_argument("--batch-size", type=int, default=4)
     ap.add_argument("--lr", type=float, default=1e-2)
     ap.add_argument("--n-slots", type=int, default=2)
+    ap.add_argument("--layer-start", type=int, default=0)
     ap.add_argument("--k-bus", type=int, default=256)
     ap.add_argument("--max-new-tokens", type=int, default=32)
     ap.add_argument("--eval-only", action="store_true")
@@ -211,12 +213,18 @@ def main() -> None:
                               k_bus=args.k_bus, n_slots=6, reference_anchors=canon.anchors,
                               probes=canon.probes, canon_id=canon.canon_id)
 
-    controller = GatedVirtualKV(model, k_bus=args.k_bus, n_slots=args.n_slots)
+    n_host_layers = len(get_hidden_layers(model))
+    if not 0 <= args.layer_start < n_host_layers:
+        raise ValueError(f"--layer-start must be in [0, {n_host_layers})")
+    slot_layers = list(range(args.layer_start, n_host_layers))
+    controller = GatedVirtualKV(model, k_bus=args.k_bus, n_slots=args.n_slots,
+                                layer_indices=slot_layers)
     for mid in BEHAVIOUR_IDS:
         controller.add_writer(mid, device=model.device)
     controller.install()
-    print(f"[vkv] layers={controller.n_layers} kv_heads={controller.kv_heads} "
-          f"head_dim={controller.head_dim} slots={args.n_slots} bus={args.k_bus}", flush=True)
+    print(f"[vkv] layers={controller.n_layers} start={args.layer_start} "
+          f"kv_heads={controller.kv_heads} head_dim={controller.head_dim} "
+          f"slots={args.n_slots} bus={args.k_bus}", flush=True)
 
     rows = held_prompts()
     gate_active = None
@@ -284,6 +292,7 @@ def main() -> None:
         "k_bus": args.k_bus,
         "n_slots": args.n_slots,
         "n_layers": controller.n_layers,
+        "layer_start": args.layer_start,
         "kv_heads": controller.kv_heads,
         "head_dim": controller.head_dim,
         "train": train_report,
