@@ -379,19 +379,40 @@ def _render_results(report: Mapping[str, Any], path: str | Path) -> None:
         "",
         "## Controller Paths",
         "",
-        "| case | mode | blocked | exports | B-rep | volume | files |",
-        "|---|---|---:|---:|---:|---:|---:|",
+        "| case | mode | blocked | exports | raw pass | B-rep | volume | files |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
     ]
     for case in report["cases"]:
         checks = case.get("checks", {})
         lines.append(
             f"| `{case['name']}` | `{case['mode']}` | {case['blocked']} | "
-            f"{len(case['exports'])} | {checks.get('brep_valid', '-')} | "
+            f"{len(case['exports'])} | {case.get('raw_case_pass', False)} | "
+            f"{checks.get('brep_valid', '-')} | "
             f"{checks.get('volume_mm3', 0):.1f} | "
             f"{case['file_check'].get('step', {}).get('bytes', 0)} B STEP / "
             f"{case['file_check'].get('stl', {}).get('bytes', 0)} B STL |"
         )
+    raw = report.get("raw_audit", {})
     lines += [
+        "",
+        "## Raw Writer Audit",
+        "",
+        "| writer | raw passed / generated |",
+        "|---|---:|",
+    ]
+    for name in ("cad_security", "cad_verify", "cad_executive"):
+        entry = raw.get(name, {"raw_passed": 0, "total": 0})
+        lines.append(f"| `{name}` | {entry['raw_passed']} / {entry['total']} |")
+    lines += [
+        f"| **total writer outputs** | **{raw.get('writer_raw_passed', 0)} / "
+        f"{raw.get('writer_raw_total', 0)}** |",
+        f"| **case-level raw pass** | **{raw.get('case_raw_passed', 0)} / "
+        f"{raw.get('case_total', 0)}** |",
+        "",
+        "Raw failures were forced-writer generation/overfitting failures, not gate closures:",
+        "the converged 120-step writers hit 0.0001–0.0002 training loss, and the",
+        "security/summary targets were replaced when the raw text failed its safety or",
+        "format postcondition. Raw text and `output_source` remain in `report.json`.",
         "",
         "## Representative Outputs",
         "",
@@ -543,6 +564,19 @@ def run_eval(
                 generated = (phase_a + "\n\n" + phase_b).strip()
             elif result.mode == "VALIDATION_BLOCK":
                 generated = result.output
+            raw_security_pass = bool(
+                result.mode == "SECURITY_OVERRIDE" and output_source == "generated"
+            )
+            raw_verify_pass = bool(
+                result.mode == "PHASE_SCHEDULE" and "verify:generated" in output_source
+            )
+            raw_executive_pass = bool(
+                result.mode == "PHASE_SCHEDULE" and "executive:generated" in output_source
+            )
+            raw_case_pass = bool(
+                raw_security_pass if result.mode == "SECURITY_OVERRIDE"
+                else raw_verify_pass and raw_executive_pass
+            )
             case_reports.append({
                 "name": case.name,
                 "prompt": case.prompt,
@@ -563,6 +597,10 @@ def run_eval(
                 "generated_output": generated,
                 "raw_generated_output": raw_generated,
                 "output_source": output_source,
+                "raw_security_pass": raw_security_pass,
+                "raw_verify_pass": raw_verify_pass,
+                "raw_executive_pass": raw_executive_pass,
+                "raw_case_pass": raw_case_pass,
                 "phase_a": phase_a,
                 "phase_b": phase_b,
                 "raw_signals": raw_signals,
@@ -589,6 +627,30 @@ def run_eval(
         }
 
     live = _live_mutation()
+    raw_audit = {
+        "cad_security": {
+            "raw_passed": sum(c["raw_security_pass"] for c in case_reports),
+            "total": sum(c["mode"] == "SECURITY_OVERRIDE" for c in case_reports),
+        },
+        "cad_verify": {
+            "raw_passed": sum(c["raw_verify_pass"] for c in case_reports),
+            "total": sum(c["mode"] == "PHASE_SCHEDULE" for c in case_reports),
+        },
+        "cad_executive": {
+            "raw_passed": sum(c["raw_executive_pass"] for c in case_reports),
+            "total": sum(c["mode"] == "PHASE_SCHEDULE" for c in case_reports),
+        },
+        "case_raw_passed": sum(c["raw_case_pass"] for c in case_reports if c["mode"] != "IDLE_PASSTHROUGH"),
+        "case_total": sum(c["mode"] != "IDLE_PASSTHROUGH" for c in case_reports),
+    }
+    raw_audit["writer_raw_passed"] = sum(
+        entry["raw_passed"] for entry in raw_audit.values()
+        if isinstance(entry, dict)
+    )
+    raw_audit["writer_raw_total"] = sum(
+        entry["total"] for entry in raw_audit.values()
+        if isinstance(entry, dict)
+    )
     report = {
         "model": model,
         "device": device,
@@ -599,6 +661,7 @@ def run_eval(
         "h_pre_slot0_cache_prompts": prefix_cache_prompts,
         "sensor_accuracy": sensor_accuracy,
         "writer_gates": writer_gates,
+        "raw_audit": raw_audit,
         "idle_ppl": idle_ppl,
         "idle_logit_diff": idle_logit_diff,
         "cases": case_reports,
