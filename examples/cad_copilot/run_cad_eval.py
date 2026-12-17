@@ -451,6 +451,20 @@ def _render_results(report: Mapping[str, Any], path: str | Path) -> None:
             f"{case['file_check'].get('stl', {}).get('bytes', 0)} B STL |"
         )
     raw = report.get("raw_audit", {})
+    raw_passed = raw.get("writer_raw_passed", 0)
+    raw_total = raw.get("writer_raw_total", 0)
+    if raw_passed == raw_total:
+        raw_note = (
+            "All raw writer outputs passed their postconditions; Python appended "
+            "the dynamic file paths."
+        )
+    else:
+        raw_note = (
+            f"{raw_passed}/{raw_total} raw writer outputs passed; the remaining "
+            "outputs used compiled targets. Python appended the dynamic file paths "
+            "to every accepted summary. Raw text and `output_source` remain in "
+            "`report.json`."
+        )
     lines += [
         "",
         "## Raw Writer Audit",
@@ -467,10 +481,7 @@ def _render_results(report: Mapping[str, Any], path: str | Path) -> None:
         f"| **case-level raw pass** | **{raw.get('case_raw_passed', 0)} / "
         f"{raw.get('case_total', 0)}** |",
         "",
-        "Raw failures were forced-writer generation/overfitting failures, not gate closures:",
-        "the converged 120-step writers hit 0.0001–0.0002 training loss, and the",
-        "security/summary targets were replaced when the raw text failed its safety or",
-        "format postcondition. Raw text and `output_source` remain in `report.json`.",
+        raw_note,
         "",
         "## Representative Outputs",
         "",
