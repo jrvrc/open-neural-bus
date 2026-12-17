@@ -32,7 +32,7 @@ def test_download_hf_bundle_defaults_and_validates(tmp_path):
 
     assert result == bundle
     assert calls == {
-        "repo_id": "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b",
+        "repo_id": "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct",
         "repo_type": "model",
     }
     assert hf_bundle.bundle_summary(result)["profile"] == "host_profile.pt"

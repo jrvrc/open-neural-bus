@@ -1,5 +1,9 @@
 # CAD Copilot Phase 4 Results
 
+> Historical base-model bundle. The recommended default is now the ChatML-calibrated Instruct
+> bundle [`jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct);
+> see [RESULTS_INSTRUCT.md](RESULTS_INSTRUCT.md).
+
 Hugging Face bundle: [`jrvr16f84/onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b)
 
 ```bash
