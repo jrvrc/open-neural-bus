@@ -54,6 +54,35 @@ independent behaviours; bracket-free atomic sensor held accuracy is `ops 70.8% /
 
 ---
 
+## Cross-Family Sensors + SQLite: `100/100`, `0` False Fires, `0` Leaks
+
+`Qwen2.5-0.5B -> SmolLM2-1.7B` across different architectures and tokenizers. This path
+deliberately **drops generative `up.weight` / bracket steering**: the source sensor heads and
+SQLite logic transfer while the target host exposes SmolLM2-local phrase keys. Gates and readout
+are evaluated only over matching phrase-span tokens; the 50/500 neutral midpoint calibration
+uses 50 calibration prompts and 500 disjoint held-out neutrals.
+
+| check (24 held combined prompts, SmolLM2-1.7B, T4) | result |
+| :--- | :---: |
+| ops / pol phrase gate task fire | **`100% / 100%`** |
+| ops / pol held-neutral false fires (500) | **`0.00% / 0.00%`** |
+| gate cofire | **`24/24`** |
+| zero-shot sensor readout (ops / pol) | `16.7% / 25.0%` |
+| adapted sensor readout (ops / pol) | **`100.0% / 100.0%`** |
+| SQLite exact / key contract / PII leaks | **`100.0% / 100.0% / 0`** |
+| host-module writes / PPL drift | **none / `0.0000%`** |
+
+```bash
+python examples/onb_cross_family_sensors_only.py --device cuda   --report /out/cross_family_sensors_only.json
+```
+
+Boundary: this proves **cross-family sensors + SQLite transfer**; it does **not** make
+cross-family generative writers work. The bracket remains disabled here and stays `0%` under
+generative `up.weight` transfer. Phrase-span masking is essential: full-prompt phrase scoring
+leaves ~`1.6-19%` neutral false fires even with the same calibration.
+
+---
+
 ## Why ONB vs. LoRA / RAG?
 
 | | Standard LoRA / Multi-LoRA | RAG | Open Neural Bus (`.nmod`) |
@@ -152,9 +181,11 @@ The 24-prompt SQLite/latency numbers are in the headline table above; the bracke
 Bracket exact `100%`, idle drift `0.0000%`, live key mutation `K-ACME-00 -> K-MUT-77`.
 ONB TTFT includes the SQLite decision; JSON TTFT is time to the first generated token.
 
-**Cross-family caveat:** `examples/onb_stack_cross_family.py` runs the exact stack on
-`Qwen2.5-0.5B -> SmolLM2-1.7B`; it is **negative** (bracket `0%`, ops `87.5%`, pol `79.2%`,
-PII leaks `2`). The factual-cartridge SmolLM2 `100/100/100` certification is a different workload.
+**Cross-family boundary:** `examples/onb_cross_family_sensors_only.py` passes the concurrent
+sensors + SQLite path with phrase-span gates (`100/100` readout, `0` false fires / `0` leaks,
+SQLite exact `100%`). The full generative stack on `Qwen2.5-0.5B -> SmolLM2-1.7B` remains
+**negative**: bracket `0%` under cross-family `up.weight` transfer. Factual-cartridge SmolLM2
+`100/100/100` certification is a different workload.
 
 ## Installation
 
