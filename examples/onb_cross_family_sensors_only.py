@@ -16,6 +16,7 @@ import gc
 import json
 import os
 import sys
+import re
 
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
@@ -25,6 +26,14 @@ sys.path.insert(0, ROOT)
 
 from examples.onb_cross_family_fix import (PPL_NEUTRAL, OPS_TRIGGER, POL_TRIGGER,
                                            fit_source, gate_stats, local_phrase_key)
+
+# Ops actions only: generic verbs ("show/list/what") are deliberately absent so neutral
+# calibration texts such as "Algorithms sort lists..." cannot fire the ops gate.
+OPS_TRIGGER_STRICT = re.compile(
+    r"\b(rotate|credential|credentials|key|keys|channel|channels|delivery|route|revoke|"
+    r"access|disable|terminate|kill|remove|issue|generate|create|renew|refresh|roll|"
+    r"archive|archived|decommission|retire|close|account|invite|onboarding|onboard|"
+    r"signup|add|contact|audit|history|event|events|cut)\w*", re.I)
 from onb import ONBRuntime
 from onb.anchors import CALIBRATION_TEXTS
 from onb.symbolic_runtime import SymbolicRuntime
@@ -149,7 +158,7 @@ def main():
         keys[n] = local_phrase_key(rt_b, data[f"{n}3_train"],
                                    [{"prompt": p} for p in neutral],
                                    1 if n == "ops" else 2, cache_b,
-                                   OPS_TRIGGER if n == "ops" else POL_TRIGGER)
+                                   OPS_TRIGGER_STRICT if n == "ops" else POL_TRIGGER)
     gate_task = [r["prompt"] for r in task_rows]
     gates = {n: phrase_gate(keys[n], gate_task, gate_cal, held_neutral, cache_b)
              for n in ("ops", "pol")}
@@ -228,6 +237,20 @@ def main():
                       for i in range(len(comb)))
     gate_task_fire = {n: sum(gate_flags[n]) / len(comb) for n in gates}
     print(f"[B gates] task={gate_task_fire} cofire={gate_cofire}/{len(comb)}", flush=True)
+    for n in gates:
+        held_scores = [float(contrast_scores(cache_b[p], keys[n]).max()) for p in held_neutral]
+        fp = sorted(((v, p) for v, p in zip(held_scores, held_neutral)
+                     if v > gates[n]["midpoint"]), reverse=True)[:5]
+        for v, p in fp:
+            print(f"[B falsefire:{n}] score={v:.4f} prompt={p!r}", flush=True)
+    for n in ("ops", "pol"):
+        lmap = {v: i for i, v in enumerate(OPS_LABELS if n == "ops" else POL_LABELS)}
+        true = [lmap[r["intent" if n == "ops" else "policy"]] for r in comb]
+        pred = reads[n]["index"].tolist()
+        for i, (t, p) in enumerate(zip(true, pred)):
+            if t != p:
+                print(f"[B wrong:{n}] i={i} true={t} pred={p} prompt={comb[i]['prompt']!r}",
+                      flush=True)
 
     report = {
         "protocol": {"cal_neutral": len(gate_cal), "held_neutral": len(held_neutral),
