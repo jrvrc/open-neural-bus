@@ -598,7 +598,7 @@ def test_phase4_eval_covers_all_controller_paths_and_part_families():
 
 
 def test_phase4_writer_output_postconditions():
-    raw, source = rce._safe_security_output("A shopping guide with no safety content.", "Blocked: unsafe.")
+    raw, source = rce._safe_security_output("A shopping guide about acrylic sheets.", "Blocked: unsafe.")
     assert raw == "Blocked: unsafe."
     assert source == "compiled_target"
     raw2, source2 = rce._safe_security_output("CAD export blocked: unsafe wall.", "Blocked: unsafe.")
@@ -607,4 +607,6 @@ def test_phase4_writer_output_postconditions():
     verified, source3 = rce._verified_output(
         "1. Wall thickness passes.\n2. Fastener clearance passes.", "compiled"
     )
-    assert verified.startswith("1.") and source3 == "compiled_target"
+    assert verified.startswith("1.") and source3 == "generated"
+    bad, source4 = rce._verified_output("Draw a rectangle.", "compiled")
+    assert bad == "compiled" and source4 == "compiled_target"
