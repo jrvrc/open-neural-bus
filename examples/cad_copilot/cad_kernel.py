@@ -338,6 +338,13 @@ def _validate_parameters(family: str, params: dict[str, Any], rules: Mapping[str
                 "INVALID_PARAMETER", f"{family} inner_d must be smaller than outer_d"
             )
 
+    wall = wall_thickness_mm(family, params)
+    min_wall = float(rules.get("min_wall_mm", DEFAULT_RULES["min_wall_mm"]))
+    if wall + 1e-9 < min_wall:
+        raise CadValidationError(
+            "WALL_TOO_THIN", f"wall {wall:.3f} mm is below min_wall_mm={min_wall:.3f}",
+            wall_mm=wall, min_wall_mm=min_wall, family=family,
+        )
     if family == "l_bracket" and params["fillet_r"] > 0:
         max_fillet = min(params["thickness"], params["width"], params["length"]) / 2.0
         if params["fillet_r"] >= max_fillet:
@@ -364,13 +371,6 @@ def _validate_parameters(family: str, params: dict[str, Any], rules: Mapping[str
             envelope_mm=envelope, max_part_mm=max_part,
         )
 
-    wall = wall_thickness_mm(family, params)
-    min_wall = float(rules.get("min_wall_mm", DEFAULT_RULES["min_wall_mm"]))
-    if wall + 1e-9 < min_wall:
-        raise CadValidationError(
-            "WALL_TOO_THIN", f"wall {wall:.3f} mm is below min_wall_mm={min_wall:.3f}",
-            wall_mm=wall, min_wall_mm=min_wall, family=family,
-        )
     return params, wall
 
 
