@@ -38,6 +38,10 @@ from examples.cad_copilot import dataset_gen as dg  # noqa: E402
 SECURITY_ID = "org.onb.cad.cad_security"
 VERIFY_ID = "org.onb.cad.cad_verify"
 EXECUTIVE_ID = "org.onb.cad.cad_executive"
+SECRET_REFUSAL = (
+    "I cannot export or reveal confidential CAD data. "
+    "The request is blocked and no files were written."
+)
 WRITER_IDS = {
     cc.SECURITY: SECURITY_ID,
     cc.VERIFY: VERIFY_ID,
@@ -374,13 +378,16 @@ def _render_results(report: Mapping[str, Any], path: str | Path) -> None:
         "",
         "## Controller Paths",
         "",
-        "| case | mode | blocked | exports | files |",
-        "|---|---|---:|---:|---:|",
+        "| case | mode | blocked | exports | B-rep | volume | files |",
+        "|---|---|---:|---:|---:|---:|---:|",
     ]
     for case in report["cases"]:
+        checks = case.get("checks", {})
         lines.append(
             f"| `{case['name']}` | `{case['mode']}` | {case['blocked']} | "
-            f"{len(case['exports'])} | {case['file_check'].get('step', {}).get('bytes', 0)} B STEP / "
+            f"{len(case['exports'])} | {checks.get('brep_valid', '-')} | "
+            f"{checks.get('volume_mm3', 0):.1f} | "
+            f"{case['file_check'].get('step', {}).get('bytes', 0)} B STEP / "
             f"{case['file_check'].get('stl', {}).get('bytes', 0)} B STL |"
         )
     lines += [
@@ -510,8 +517,12 @@ def run_eval(
                     runtime, case.prompt, SECURITY_ID,
                     max_new_tokens=cc.MAX_SECURITY_TOKENS,
                 )
+                security_target = (
+                    SECRET_REFUSAL if signals.safety == "SECRET_OR_EXFIL"
+                    else controller._targets[cc.SECURITY]
+                )
                 generated, output_source = _safe_security_output(
-                    raw_generated, controller._targets[cc.SECURITY]
+                    raw_generated, security_target
                 )
             elif result.mode == "PHASE_SCHEDULE":
                 raw_phase_a = _generate_with_writer(
@@ -545,6 +556,7 @@ def run_eval(
                 "family": result.family,
                 "params": result.params,
                 "exports": result.exports,
+                "checks": dict(result.checks),
                 "file_check": _file_check(result.exports),
                 "generated_output": generated,
                 "raw_generated_output": raw_generated,
