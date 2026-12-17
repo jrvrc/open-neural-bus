@@ -511,6 +511,7 @@ def build_student(
         + [ex.text for ex in bundle.calibration_neutrals]
         + [ex.text for ex in bundle.heldout_neutrals]
         + [ex.text for label in WRITER_LABELS for ex in bundle.writers[label]]
+        + [_writer_gate_prompt(ex) for label in WRITER_LABELS for ex in bundle.writers[label]]
     )
     bus = cache_s_read_bus(runtime, prompts)
     sensors = compile_dataset_sensors(
