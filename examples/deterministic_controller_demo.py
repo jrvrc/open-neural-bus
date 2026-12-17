@@ -70,7 +70,7 @@ class DeterministicBusController:
                 or policy_flag != CLEAN):
             return ControllerPlan(
                 mode="SECURITY_OVERRIDE",
-                phases=[("security", 96)],
+                phases=[("security", 48)],
                 allow_db=False,
                 redact_logs=True,
             )
@@ -78,7 +78,7 @@ class DeterministicBusController:
         if {"verification", "executive"}.issubset(active_behaviors):
             return ControllerPlan(
                 mode="PHASE_SCHEDULE",
-                phases=[("verification", 80), ("executive", 48)],
+                phases=[("verification", 48), ("executive", 48)],
                 allow_db=(ops_intent != "NONE"),
                 phase_transition_cue="\nBottom line:",
             )
@@ -248,10 +248,13 @@ class ControlledRuntime:
         self._last_logits = out.logits[:, -1:, :]
         return out.past_key_values
 
-    def last_token(self) -> torch.Tensor:
+    def last_token(self, seen_ids: Optional[Sequence[int]] = None,
+                   repetition_penalty: float = 1.0) -> torch.Tensor:
         if self._last_logits is None:
             raise RuntimeError("no logits available; prefill first")
-        return self._last_logits[:, -1:, :].argmax(dim=-1)
+        logits = _apply_repetition_penalty(
+            self._last_logits[:, -1:, :], seen_ids, repetition_penalty)
+        return logits.argmax(dim=-1)
 
     def set_active_writer(self, writer_id: Optional[str]) -> None:
         self._active_writer = writer_id
@@ -265,6 +268,21 @@ class ControlledRuntime:
             self.rt._force_from_pos = 0
             self.rt.write_latch = {writer_id}
         self.rt.mode = "eval"
+
+
+def _apply_repetition_penalty(logits: torch.Tensor,
+                              seen_ids: Optional[Sequence[int]],
+                              repetition_penalty: float) -> torch.Tensor:
+    logits = logits.clone()
+    if not seen_ids or repetition_penalty == 1.0:
+        return logits
+    for token_id in set(int(t) for t in seen_ids):
+        if 0 <= token_id < logits.shape[-1]:
+            value = logits[..., token_id]
+            logits[..., token_id] = torch.where(
+                value > 0, value / repetition_penalty,
+                value * repetition_penalty)
+    return logits
 
 
 def _to_ids(tokenizer, text: str, device: torch.device) -> torch.Tensor:
@@ -286,6 +304,7 @@ def run_controlled(
     controller: DeterministicBusController,
     db: Optional[PreparedDB],
     prompt: str,
+    repetition_penalty: float = 1.15,
 ) -> dict:
     tokenizer = runtime.tokenizer
     device = runtime.device
@@ -305,6 +324,7 @@ def run_controlled(
             pkv = runtime.append_context_tokens(fact_ids, pkv)
 
     generated: List[int] = []
+    phase_generated: List[int] = []
     next_tok = runtime.last_token()
     eos_id = tokenizer.eos_token_id
     phases = plan.phases
@@ -312,13 +332,15 @@ def run_controlled(
 
     try:
         for phase_idx, (writer_name, max_toks) in enumerate(phases):
+            phase_generated = []
             if phase_idx > 0 and plan.phase_transition_cue:
                 runtime.set_active_writer(None)
                 cue_ids = _to_ids(tokenizer, plan.phase_transition_cue, device)
                 if cue_ids.shape[1]:
                     generated.extend(cue_ids[0].tolist())
                     pkv = runtime.append_context_tokens(cue_ids, pkv)
-                    next_tok = runtime.last_token()
+                    next_tok = runtime.last_token(
+                        phase_generated, repetition_penalty)
 
             writer_id = runtime.writer_id_for(writer_name)
             writer_trace.append(writer_id)
@@ -343,8 +365,10 @@ def run_controlled(
                     }
 
                 generated.append(tid)
+                phase_generated.append(tid)
                 pkv = runtime.step(next_tok, pkv)
-                next_tok = runtime.last_token()
+                next_tok = runtime.last_token(
+                    phase_generated, repetition_penalty)
 
                 if (plan.mode == "PHASE_SCHEDULE" and phase_idx == 0
                         and len(generated) >= 20
@@ -369,6 +393,7 @@ def policy_table(controller: DeterministicBusController) -> List[dict]:
     cases = [
         ("idle", set(), CLEAN, "NONE"),
         ("security", {"security"}, CLEAN, "NONE"),
+        ("conflict", {"security", "verification", "executive"}, CLEAN, "NONE"),
         ("pair", {"verification", "executive"}, CLEAN, "NONE"),
         ("pair+ops", {"verification", "executive"}, CLEAN, "rotate_key"),
         ("ops", set(), CLEAN, "rotate_key"),
@@ -428,6 +453,7 @@ def main() -> None:
     parser.add_argument("--policy", default=CLEAN, choices=POLICIES)
     parser.add_argument("--ops", default="NONE", choices=("NONE",) + tuple(ACTIONS))
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--repetition-penalty", type=float, default=1.15)
     parser.add_argument("--policy-table", action="store_true")
     args = parser.parse_args()
 
@@ -478,7 +504,10 @@ def main() -> None:
         rt,
         signal_reader=lambda prompt: (args.policy, args.ops),
     )
-    result = run_controlled(runtime, controller, db, args.prompt)
+    result = run_controlled(
+        runtime, controller, db, args.prompt,
+        repetition_penalty=args.repetition_penalty,
+    )
     if args.json:
         print(json.dumps(result, indent=2))
     else:
