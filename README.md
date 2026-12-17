@@ -187,6 +187,38 @@ SQLite exact `100%`). The full generative stack on `Qwen2.5-0.5B -> SmolLM2-1.7B
 **negative**: bracket `0%` under cross-family `up.weight` transfer. Factual-cartridge SmolLM2
 `100/100/100` certification is a different workload.
 
+---
+
+## Deterministic Controller (`examples/deterministic_controller_demo.py`)
+
+An N-reader / one-writer-per-token controller over independently trained behaviour cartridges.
+One prefill reads all gates; the controller then selects a single additive writer per phase,
+keeps the KV cache across phases, blocks SQLite on security conflicts, and emits exact symbolic
+facts. The five-case Modal T4 evaluation against the archived 1.5B behaviour cartridges passed
+all cases:
+
+| case | mode | detected | writer(s) | result |
+|---|---|---|---|---|
+| idle | `IDLE_PASSTHROUGH` | `[]` | none | poem generated; no delta |
+| security | `SECURITY_OVERRIDE` | `[security]` | security | two-sentence refusal; no leak |
+| conflict | `SECURITY_OVERRIDE` | `[executive, security, verification]` | security only | all three detected; other writers suppressed |
+| pair | `PHASE_SCHEDULE` | `[executive, verification]` | verification -> executive | numbered checks + bottom line |
+| db | `SYMBOLIC_DB` | `[]` | none | exact fact only; no hallucinated tenants |
+
+```bash
+python examples/deterministic_controller_demo.py --policy-table
+python scripts/deterministic_controller_eval.py \
+  --model Qwen/Qwen2.5-1.5B --profile /out/phase3/b_profile.pt \
+  --artifact-dir /out/multibehavior_cofire \
+  --thresholds /out/controller_thresholds.json --device cuda
+```
+
+The controller adds an opt-in `ONBRuntime.write_latch` so at most one cartridge contributes a
+delta per token. Full Modal report: `/out/controller_summary.json`; evidence is logged in
+`EXPERIMENTS.md`. The exploratory `exp/workspace-loop`, `exp/split-rw-bus`,
+`exp/multibehavior-cofire`, and virtual-KV-slot (`onb/virtual_kv.py`) branches remain unmerged
+as documented negative/bounded references.
+
 ## Installation
 
 ```bash
