@@ -15,8 +15,8 @@ import argparse
 import gc
 import json
 import os
-import sys
 import re
+import sys
 
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
@@ -24,8 +24,8 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from examples.onb_cross_family_fix import (PPL_NEUTRAL, OPS_TRIGGER, POL_TRIGGER,
-                                           fit_source, gate_stats, local_phrase_key)
+from examples.onb_cross_family_fix import (PPL_NEUTRAL, POL_TRIGGER,
+                                           fit_source, local_phrase_key)
 
 # Ops actions only: generic verbs ("show/list/what") are deliberately absent so neutral
 # calibration texts such as "Algorithms sort lists..." cannot fire the ops gate.
@@ -44,9 +44,8 @@ from scripts.phase3_dual_sided import _bracket_data
 from scripts.phase4_cross_host import adapt_head
 from scripts.phase4_slot0_decouple import neutral_corpus, _threshold
 from scripts.phase4_slot0_pool import augment_with_bracket as _augment
-from scripts.phase4_slot0_pool import cache_bus, pooled
-from onb.slot0 import contrast_span_pool
-from onb.slot0 import contrast_scores
+from scripts.phase4_slot0_pool import cache_bus
+from onb.slot0 import contrast_scores, contrast_span_pool
 
 
 def load_host(path, device, dtype):

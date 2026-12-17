@@ -26,3 +26,11 @@ def test_phrase_trigger_keeps_ops_action_not_tenant():
     kept = "".join(prompt[i] for i in idx)
     assert "Issue" in kept and "key" in kept
     assert "Meridian Bank" not in kept
+
+
+def test_strict_ops_phrase_has_no_email_false_trigger():
+    from examples.onb_cross_family_sensors_only import OPS_TRIGGER_STRICT, phrase_positions
+    prompt = "User: Summarize this email in one sentence.\nUser: Thanks.\nAssistant:"
+    assert phrase_positions(_CharTok(), prompt, 0, OPS_TRIGGER_STRICT) == []
+    action = "User: Decommission Fjord Energy.\nAssistant:"
+    assert phrase_positions(_CharTok(), action, 0, OPS_TRIGGER_STRICT)
