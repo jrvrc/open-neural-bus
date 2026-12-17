@@ -97,7 +97,7 @@ python examples/cad_copilot/run_cad_eval.py \
 
 ## Verified Results
 
-### Table A — `v0.3.0` guardrail + deterministic controller
+### Table A — guardrail + deterministic controller (`v0.5.0` runtime)
 
 | Layer | Check | Verified |
 | :--- | :--- | :--- |
