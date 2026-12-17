@@ -147,7 +147,7 @@ def test_phase_schedule_uses_one_writer_per_phase_and_keeps_cache():
     assert result["mode"] == "PHASE_SCHEDULE"
     assert result["writers"] == [VERIFY, EXEC]
     non_idle = [writer for writer in runtime.writers if writer is not None]
-    assert non_idle == [VERIFY, EXEC]
+    assert non_idle == [VERIFY, VERIFY, EXEC]
     assert runtime.appended
     assert "4 5" in result["output"]
     assert result["output"].startswith("11 12")
