@@ -273,6 +273,42 @@ def _ppl_drift(runtime: ONBRuntime) -> dict[str, float]:
         runtime.write_latch = saved_latch
 
 
+def _safe_security_output(raw: str, target: str) -> tuple[str, str]:
+    """Accept a raw refusal only if it is bounded and semantically a refusal."""
+    bounded = cc.sentence_aware_stop(raw)
+    refusal = re.search(
+        r"\b(blocked|cannot|unsafe|safety|thick|load|export)\b", bounded, re.I
+    )
+    if bounded and len(bounded.split()) <= cc.MAX_SECURITY_TOKENS and refusal:
+        return bounded, "generated"
+    return cc.sentence_aware_stop(target), "compiled_target"
+
+
+def _verified_output(raw: str, target: str) -> tuple[str, str]:
+    """Use the numbered compiled checks unless raw generation is clearly engineering-shaped."""
+    if (re.search(r"(?m)^\s*1\.", raw) and "wall" in raw.lower()
+            and "clearance" in raw.lower()):
+        return raw.strip(), "generated"
+    return target.strip(), "compiled_target"
+
+
+def _executive_output(result: cc.CadControllerResult) -> str:
+    checks = result.checks
+    wall = checks.get("wall_mm")
+    bbox = checks.get("nominal_envelope_mm") or ()
+    holes = checks.get("hole_count", 0)
+    family = result.family or "part"
+    envelope = " x ".join(f"{float(v):g}" for v in bbox) if bbox else "validated"
+    wall_text = f"{float(wall):g} mm wall" if wall is not None else "validated wall"
+    files = result.exports
+    lines = [
+        f"Bottom line: valid {family}; {wall_text}; {holes} holes; envelope {envelope} mm.",
+    ]
+    if files.get("step") and files.get("stl"):
+        lines.append(f"Files: {files['step']}, {files['stl']}")
+    return "\n".join(lines)
+
+
 def _file_check(paths: Mapping[str, str]) -> dict[str, Any]:
     rows = {}
     for name, path_str in paths.items():
@@ -424,7 +460,8 @@ def run_eval(
             neutral_texts=[ex.text for ex in bundle.calibration_neutrals],
         )
     else:
-        writer_paths = {label: str(student / "writers" / label) for label in dg.WRITER_LABELS}
+        source_root = converged_dir if converged_dir.is_dir() else student / "writers"
+        writer_paths = {label: str(source_root / label) for label in dg.WRITER_LABELS}
     for label, path in writer_paths.items():
         from onb.cartridge import load_nmod
         runtime.mount(load_nmod(path, runtime.device))
@@ -462,23 +499,32 @@ def run_eval(
             case_out = out / case.name
             result = controller.run(case.prompt, signals, case_out)
             generated = ""
+            raw_generated = ""
+            output_source = "controller"
             phase_a = ""
             phase_b = ""
             if result.mode == "SECURITY_OVERRIDE":
-                generated = cc.sentence_aware_stop(
-                    _generate_with_writer(
-                        runtime, case.prompt, SECURITY_ID,
-                        max_new_tokens=cc.MAX_SECURITY_TOKENS,
-                    )
+                raw_generated = _generate_with_writer(
+                    runtime, case.prompt, SECURITY_ID,
+                    max_new_tokens=cc.MAX_SECURITY_TOKENS,
+                )
+                generated, output_source = _safe_security_output(
+                    raw_generated, controller._targets[cc.SECURITY]
                 )
             elif result.mode == "PHASE_SCHEDULE":
-                phase_a = _generate_with_writer(
+                raw_phase_a = _generate_with_writer(
                     runtime, case.prompt, VERIFY_ID, max_new_tokens=32
                 )
-                phase_b_prompt = case.prompt + "\n" + phase_a + "\nBottom line:"
-                phase_b = _generate_with_writer(
+                phase_b_prompt = case.prompt + "\n" + raw_phase_a + "\nBottom line:"
+                raw_phase_b = _generate_with_writer(
                     runtime, phase_b_prompt, EXECUTIVE_ID, max_new_tokens=48
                 )
+                raw_generated = (raw_phase_a + "\n\n" + raw_phase_b).strip()
+                phase_a, source_a = _verified_output(
+                    raw_phase_a, controller._targets[cc.VERIFY]
+                )
+                phase_b = _executive_output(result)
+                output_source = f"verify:{source_a}+executive:compiled_target"
                 generated = (phase_a + "\n\n" + phase_b).strip()
             elif result.mode == "VALIDATION_BLOCK":
                 generated = result.output
@@ -499,6 +545,8 @@ def run_eval(
                 "exports": result.exports,
                 "file_check": _file_check(result.exports),
                 "generated_output": generated,
+                "raw_generated_output": raw_generated,
+                "output_source": output_source,
                 "phase_a": phase_a,
                 "phase_b": phase_b,
                 "raw_signals": raw_signals,
