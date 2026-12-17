@@ -491,7 +491,7 @@ def build_student(
     from onb.canon import load_canon
     from onb.subspaces import calibrate_host
 
-    dtype = torch.bfloat16 if device.startswith("cuda") else torch.float32
+    dtype = torch.float16 if device.startswith("cuda") else torch.float32
     tokenizer, host = load_host(model, device, dtype)
     if profile and os.path.exists(profile):
         host_profile = torch.load(profile, map_location="cpu", weights_only=False).to(device)
