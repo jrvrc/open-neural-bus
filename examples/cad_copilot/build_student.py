@@ -26,10 +26,10 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from onb.cartridge import save_nmod  # noqa: E402
+from onb.cartridge import load_nmod, save_nmod  # noqa: E402
 from onb.sensors import PrefillSensor  # noqa: E402
 from onb.slot0 import contrast_scores, contrast_span_pool  # noqa: E402
-from onb.trainer import train_cartridge  # noqa: E402
+from onb.trainer import adapt_cartridge, train_cartridge  # noqa: E402
 
 from examples.cad_copilot.dataset_gen import (  # noqa: E402
     DatasetBundle,
@@ -120,6 +120,27 @@ class SpanSensorBuild:
             "calibration": self.calibration,
             "metrics": self.metrics,
         }, str(path))
+
+    @classmethod
+    def load(cls, path: str | Path) -> "SpanSensorBuild":
+        data = torch.load(str(path), map_location="cpu", weights_only=False)
+        h = data["head"]
+        head = PrefillSensor(
+            weight=h["weight"], bias=h["bias"], mu=h["mu"], sd=h["sd"],
+            keys=h["keys"], gate_threshold=float(data["threshold"]),
+            labels=list(h["labels"]), slot=h["slot"],
+        )
+        return cls(
+            name=data["name"],
+            active_labels=tuple(data["active_labels"]),
+            closed_label=data["closed_label"],
+            span_mode=data["span_mode"],
+            key=data["key"],
+            head=head,
+            threshold=float(data["threshold"]),
+            calibration=dict(data.get("calibration", {})),
+            metrics=dict(data.get("metrics", {})),
+        )
 
 
 def char_spans_to_token_indices(
@@ -442,6 +463,76 @@ def train_writer_cartridges(
             neutral_texts=list(neutral_texts),
             seed=0,
         )
+        harden_writer_gate(
+            runtime, cart, f"org.onb.cad.{label}", key_prompts, cal_texts, held_texts,
+            cache=s_read_cache,
+        )
+        path = out / label
+        save_nmod(cart, str(path))
+        paths[label] = str(path)
+    return paths
+
+
+def evaluate_sensor_examples(
+    sensor: SpanSensorBuild,
+    examples: Sequence[Example],
+    features: Mapping[str, torch.Tensor],
+    spans: Mapping[str, SpanMap],
+) -> dict[str, Any]:
+    """Read held-out examples; labels are the closed label for empty spans."""
+    correct = 0
+    rows: list[dict[str, Any]] = []
+    for ex in examples:
+        sp = spans[ex.example_id]
+        tokens = features[ex.text]
+        read = sensor.read(tokens, list(sp.token_indices))
+        expected = sensor.closed_label if not sp.token_indices else ex.label
+        ok = read["label"] == expected
+        correct += int(ok)
+        rows.append({
+            "id": ex.example_id,
+            "expected": expected,
+            "predicted": read["label"],
+            "fired": read["fired"],
+            "score": read["score"],
+            "ok": ok,
+        })
+    return {
+        "n": len(examples),
+        "accuracy": correct / max(1, len(examples)),
+        "correct": correct,
+        "rows": rows,
+    }
+
+
+def continue_train_writers(
+    runtime: Any,
+    bundle: DatasetBundle,
+    source_dir: str | Path,
+    out_dir: str | Path,
+    *,
+    steps: int = 120,
+    rank: int = 32,
+    lr: float = 3e-3,
+    s_read_cache: Optional[Mapping[str, torch.Tensor]] = None,
+    neutral_texts: Optional[Sequence[str]] = None,
+) -> dict[str, str]:
+    """Continue the cached writer cartridges from ``source_dir`` to convergence."""
+    source = Path(source_dir)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    if neutral_texts is None:
+        neutral_texts = [ex.text for ex in bundle.calibration_neutrals[:12]]
+    cal_texts = [ex.text for ex in bundle.calibration_neutrals]
+    held_texts = [ex.text for ex in bundle.heldout_neutrals]
+    paths: dict[str, str] = {}
+    for label, pairs in writer_training_pairs(bundle).items():
+        cart = load_nmod(str(source / label), device=runtime.device)
+        adapt_cartridge(
+            runtime, cart, pairs, steps=steps, lr=lr, verbose=True,
+        )
+        examples = bundle.writers[label]
+        key_prompts = [_writer_gate_prompt(ex) for ex in examples]
         harden_writer_gate(
             runtime, cart, f"org.onb.cad.{label}", key_prompts, cal_texts, held_texts,
             cache=s_read_cache,

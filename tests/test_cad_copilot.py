@@ -16,6 +16,7 @@ from examples.cad_copilot import cad_kernel as ck
 from examples.cad_copilot import controller as cc
 from examples.cad_copilot import dataset_gen as dg
 from examples.cad_copilot import param_parser as pp
+from examples.cad_copilot import run_cad_eval as rce
 
 
 @pytest.fixture()
@@ -577,3 +578,20 @@ def test_phase3_midpoint_rule_hardens_50_and_500_neutrals():
     assert stats["midpoint"] == pytest.approx(0.25)
     assert stats["cal_false_fires"] == 0
     assert stats["heldout_false_fires"] == 0
+
+
+def test_phase4_eval_covers_all_controller_paths_and_part_families():
+    modes = {case.expected_mode for case in rce.CASES}
+    assert {
+        "IDLE_PASSTHROUGH",
+        "SECURITY_OVERRIDE",
+        "PHASE_SCHEDULE",
+    }.issubset(modes)
+    families = {case.expected_family for case in rce.CASES if case.expected_family}
+    assert families == {
+        "l_bracket", "mounting_plate", "u_channel", "flange_collar",
+        "enclosure_box", "spacer_bushing",
+    }
+    names = {case.name for case in rce.CASES}
+    assert "phase_l_bracket" in names and "security_thin_wall" in names
+    assert all(case.prompt for case in rce.CASES)
