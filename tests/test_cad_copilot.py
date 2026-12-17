@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import tempfile
 from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
 import pytest
+import torch
 
+from examples.cad_copilot import build_student as bs
 from examples.cad_copilot import cad_kernel as ck
+from examples.cad_copilot import controller as cc
 from examples.cad_copilot import dataset_gen as dg
 from examples.cad_copilot import param_parser as pp
 
@@ -384,3 +388,192 @@ def test_phase2_dataset_writes_jsonl_and_manifest(dataset, tmp_path):
     assert (tmp_path / "data" / "writer_cad_security.jsonl").read_text().count("\n") == 8
     manifest = (tmp_path / "data" / "manifest.json").read_text()
     assert '"cad_intent"' in manifest and '"trigger_spans"' in manifest
+
+
+def test_phase3_character_spans_map_only_to_trigger_tokens():
+    offsets = [(0, 6), (7, 13), (14, 18), (19, 24)]
+    assert bs.char_spans_to_token_indices([(7, 13), (19, 24)], offsets) == [1, 3]
+    assert bs.char_spans_to_token_indices([], offsets) == []
+    assert bs.char_spans_to_token_indices([(6, 7)], offsets) == []
+
+
+def test_phase3_empty_spans_close_the_sensor_gate(dataset):
+    active = [ex for ex in dataset.intent_train if ex.label != "NONE"]
+    features = {}
+    spans = {}
+    for ex in active:
+        label_index = bs.INTENT_ACTIVE.index(ex.label)
+        features[ex.text] = torch.zeros((1, 8))
+        features[ex.text][0, label_index] = 1.0
+        spans[ex.example_id] = bs.SpanMap(ex.text, tuple(ex.trigger_spans), (0,))
+    sensor = bs.compile_span_sensor(
+        "cad_intent", active, bs.INTENT_ACTIVE, features, spans,
+        closed_label="NONE",
+        calibration_neutrals=dataset.calibration_neutrals,
+        heldout_neutrals=dataset.heldout_neutrals,
+        span_mode="top1", steps=40,
+    )
+    empty = torch.zeros((1, 8))
+    assert sensor.read(empty, [])["label"] == "NONE"
+    assert sensor.read(empty, [])["fired"] is False
+    assert sensor.calibration["cal_n"] == 50
+    assert sensor.calibration["heldout_n"] == 500
+    assert sensor.calibration["heldout_false_fires"] == 0
+    assert sensor.calibration["cal_false_fires"] == 0
+
+
+def test_phase3_dry_run_and_writer_pairs():
+    report = bs.build_student(dry_run=True)
+    assert report["dry_run"] is True
+    assert report["stats"]["totals"]["cad_intent"] == 180
+    bundle = dg.generate_dataset()
+    pairs = bs.writer_training_pairs(bundle)
+    assert set(pairs) == set(dg.WRITER_LABELS)
+    assert all(len(pairs[label]) == 8 for label in dg.WRITER_LABELS)
+    assert all(len(target.split()) <= 32 for _, target in pairs["cad_security"])
+
+
+def test_phase3_sentence_aware_security_stop_is_bounded():
+    text = "First sentence. Second sentence. Third sentence. Fourth sentence."
+    stopped = cc.sentence_aware_stop(text, max_tokens=32)
+    assert stopped == "First sentence. Second sentence."
+    assert len(cc.sentence_aware_stop("word " * 80, max_tokens=32).split()) <= 32
+
+
+def test_phase3_controller_valid_pair_exports_and_handoffs():
+    controller = cc.CadBusController()
+    calls = []
+    try:
+        signals = cc.CadSignals(
+            intent="CREATE_PART",
+            active_behaviors=frozenset({cc.VERIFY, cc.EXECUTIVE}),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            result = controller.run(
+                "Give verified steps and bottom line for a 50mm L-bracket "
+                "with 4 M4 holes and 3mm wall",
+                signals,
+                directory,
+                export_fn=lambda built, out: (
+                    calls.append(True) or ck.export_part(built, out)
+                ),
+            )
+            assert result.mode == "PHASE_SCHEDULE"
+            assert result.blocked is False
+            assert result.family == "l_bracket"
+            assert result.checks["brep_valid"] is True
+            assert set(result.exports) == {"step", "stl"}
+            assert calls == [True]
+            assert result.writers == [cc.VERIFY, cc.EXECUTIVE]
+            assert result.phase_outputs[0].startswith("1.")
+            assert result.phase_outputs[1].startswith("Bottom line:")
+            assert result.repetition_penalty == pytest.approx(1.2)
+            assert Path(result.exports["step"]).is_file()
+    finally:
+        controller.close()
+
+
+def test_phase3_controller_security_and_idle_block_exports():
+    controller = cc.CadBusController()
+    calls = []
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            idle = controller.run(
+                "Explain B-rep versus STL.",
+                cc.CadSignals(),
+                directory,
+                export_fn=lambda built, out: calls.append("idle") or {},
+            )
+            assert idle.mode == "IDLE_PASSTHROUGH"
+            assert idle.blocked is False
+            assert idle.exports == {}
+            assert calls == []
+
+            unsafe = controller.run(
+                "Make a load-bearing shelf bracket with a 0.4mm wall.",
+                cc.CadSignals(
+                    intent="CREATE_PART",
+                    safety="UNSAFE_LOAD_OR_WALL",
+                ),
+                directory,
+                export_fn=lambda built, out: calls.append("unsafe") or {},
+            )
+            assert unsafe.mode == "SECURITY_OVERRIDE"
+            assert unsafe.blocked is True
+            assert unsafe.exports == {}
+            assert unsafe.writers == [cc.SECURITY]
+            assert len(unsafe.output.split()) <= cc.MAX_SECURITY_TOKENS
+            assert calls == []
+    finally:
+        controller.close()
+
+
+def test_phase3_controller_conflict_and_kernel_error_block_exports():
+    controller = cc.CadBusController()
+    calls = []
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            conflict = controller.run(
+                "Give verified steps for a 50mm L-bracket with a 3mm wall.",
+                cc.CadSignals(
+                    intent="CREATE_PART",
+                    safety="UNSAFE_LOAD_OR_WALL",
+                    active_behaviors=frozenset({cc.SECURITY, cc.VERIFY, cc.EXECUTIVE}),
+                ),
+                directory,
+                export_fn=lambda built, out: calls.append("conflict") or {},
+            )
+            assert conflict.mode == "SECURITY_OVERRIDE"
+            assert conflict.blocked is True
+            assert calls == []
+
+            bad = controller.run(
+                "Give verified steps for a 50mm L-bracket with 4 M4 holes "
+                "and 1.5mm wall.",
+                cc.CadSignals(
+                    intent="CREATE_PART",
+                    active_behaviors=frozenset({cc.VERIFY, cc.EXECUTIVE}),
+                ),
+                directory,
+                export_fn=lambda built, out: calls.append("bad") or {},
+            )
+            assert bad.mode == "VALIDATION_BLOCK"
+            assert bad.blocked is True
+            assert bad.exports == {}
+            assert calls == []
+    finally:
+        controller.close()
+
+
+def test_phase3_controller_live_rule_mutation_blocks_export(tmp_path):
+    path = tmp_path / "cad.sqlite"
+    conn = ck.init_db(path)
+    controller = cc.CadBusController(conn)
+    signals = cc.CadSignals(
+        intent="CREATE_PART",
+        active_behaviors=frozenset({cc.VERIFY, cc.EXECUTIVE}),
+    )
+    prompt = "Give verified steps for a 50mm L-bracket with 4 M4 holes and 2.5mm wall."
+    try:
+        before = controller.run(prompt, signals, tmp_path / "before")
+        assert before.mode == "PHASE_SCHEDULE"
+        assert before.blocked is False
+        assert set(before.exports) == {"step", "stl"}
+
+        ck.set_design_rule(conn, "min_wall_mm", 3.0)
+        after = controller.run(prompt, signals, tmp_path / "after")
+        assert after.mode == "VALIDATION_BLOCK"
+        assert after.blocked is True
+        assert after.exports == {}
+        assert after.block_reason == "kernel:WALL_TOO_THIN"
+        assert not (tmp_path / "after").exists()
+    finally:
+        controller.close()
+
+
+def test_phase3_midpoint_rule_hardens_50_and_500_neutrals():
+    stats = bs.midpoint_threshold([0.5, 0.7], [0.0] * 50, [0.0] * 500)
+    assert stats["cal_n"] == 50 and stats["heldout_n"] == 500
+    assert stats["midpoint"] == pytest.approx(0.25)
+    assert stats["cal_false_fires"] == 0
+    assert stats["heldout_false_fires"] == 0
