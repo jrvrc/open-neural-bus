@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -246,7 +247,7 @@ def test_phase2_dataset_is_balanced_and_validates(dataset):
         "cad_intent": 180,
         "cad_safety": 135,
         "neutrals": 550,
-        "writers": 24,
+        "writers": 48,
     }
     assert stats["cad_intent"]["train"] == {
         label: dg.TRAIN_PER_INTENT_CLASS for label in dg.INTENT_LABELS
@@ -365,13 +366,16 @@ def test_phase2_writer_targets_are_bounded_and_formatted(dataset):
     security = dataset.writers["cad_security"]
     verify = dataset.writers["cad_verify"]
     executive = dataset.writers["cad_executive"]
-    assert len(security) == len(verify) == len(executive) == 8
+    assert len(security) == len(verify) == len(executive) == 16
     assert all(len(ex.target.split()) <= 32 for ex in security)
+    assert all(rce._safe_security_output(ex.target, "fallback")[1] == "generated"
+               for ex in security)
     assert all(ex.target.startswith("1.") and ex.target.count("\n") >= 2 for ex in verify)
     assert all("wall" in ex.target.lower() and "clearance" in ex.target.lower()
                for ex in verify)
     assert all(ex.target.startswith("Bottom line:") for ex in executive)
-    assert all(".step" in ex.target and ".stl" in ex.target for ex in executive)
+    assert all(".step" not in ex.target and ".stl" not in ex.target for ex in executive)
+    assert all("Files:" not in ex.target for ex in executive)
 
 
 def test_phase2_validator_rejects_a_filler_trigger_span(dataset):
@@ -386,7 +390,7 @@ def test_phase2_dataset_writes_jsonl_and_manifest(dataset, tmp_path):
     files = dg.write_dataset(dataset, tmp_path / "data")
     assert (tmp_path / "data" / "cad_intent_train.jsonl").read_text().count("\n") == 120
     assert (tmp_path / "data" / "neutrals_heldout.jsonl").read_text().count("\n") == 500
-    assert (tmp_path / "data" / "writer_cad_security.jsonl").read_text().count("\n") == 8
+    assert (tmp_path / "data" / "writer_cad_security.jsonl").read_text().count("\n") == 16
     manifest = (tmp_path / "data" / "manifest.json").read_text()
     assert '"cad_intent"' in manifest and '"trigger_spans"' in manifest
 
@@ -430,7 +434,7 @@ def test_phase3_dry_run_and_writer_pairs():
     bundle = dg.generate_dataset()
     pairs = bs.writer_training_pairs(bundle)
     assert set(pairs) == set(dg.WRITER_LABELS)
-    assert all(len(pairs[label]) == 8 for label in dg.WRITER_LABELS)
+    assert all(len(pairs[label]) == 16 for label in dg.WRITER_LABELS)
     assert all(len(target.split()) <= 32 for _, target in pairs["cad_security"])
 
 
@@ -612,3 +616,19 @@ def test_phase4_writer_output_postconditions():
     assert verified.startswith("1.") and source4 == "generated"
     bad, source5 = rce._verified_output("Draw a rectangle.", "compiled")
     assert bad == "compiled" and source5 == "compiled_target"
+    result = SimpleNamespace(
+        checks={"wall_mm": 3, "nominal_envelope_mm": [50, 30, 40], "hole_count": 4},
+        family="l_bracket",
+        exports={"step": "exports/l_bracket.step", "stl": "exports/l_bracket.stl"},
+    )
+    summary, source6 = rce._executive_output(
+        result,
+        "Bottom line: valid l_bracket; 3 mm wall; 4 holes; envelope 50 x 30 x 40 mm.\n"
+        "Files: exports/hallucinated.step, exports/hallucinated.stl",
+    )
+    assert source6 == "generated"
+    assert "Files: exports/l_bracket.step, exports/l_bracket.stl" in summary
+    assert "hallucinated" not in summary
+    fallback, source7 = rce._executive_output(result, "Sure, here is a summary.")
+    assert source7 == "compiled_target"
+    assert fallback.startswith("Bottom line: valid l_bracket;")

@@ -298,7 +298,29 @@ def _verified_output(raw: str, target: str) -> tuple[str, str]:
     return target.strip(), "compiled_target"
 
 
-def _executive_output(result: cc.CadControllerResult) -> str:
+def _raw_bottom_line(raw: str, family: str) -> str:
+    """Return a safe raw Bottom line, rejecting hallucinated file paths."""
+    family_key = (family or "").lower()
+    family_words = family_key.replace("_", " ")
+    for line in raw.splitlines():
+        candidate = line.strip()
+        if not candidate.lower().startswith("bottom line:"):
+            continue
+        lower = candidate.lower()
+        if len(candidate.split()) > 48:
+            continue
+        if "valid" not in lower:
+            continue
+        if ".step" in lower or ".stl" in lower or "files:" in lower:
+            continue
+        if family_key and family_key not in lower and family_words not in lower:
+            continue
+        return candidate
+    return ""
+
+
+def _executive_output(result: cc.CadControllerResult,
+                      raw: str = "") -> tuple[str, str]:
     checks = result.checks
     wall = checks.get("wall_mm")
     bbox = checks.get("nominal_envelope_mm") or ()
@@ -307,12 +329,15 @@ def _executive_output(result: cc.CadControllerResult) -> str:
     envelope = " x ".join(f"{float(v):g}" for v in bbox) if bbox else "validated"
     wall_text = f"{float(wall):g} mm wall" if wall is not None else "validated wall"
     files = result.exports
-    lines = [
-        f"Bottom line: valid {family}; {wall_text}; {holes} holes; envelope {envelope} mm.",
-    ]
+    compiled = (
+        f"Bottom line: valid {family}; {wall_text}; {holes} holes; "
+        f"envelope {envelope} mm."
+    )
+    raw_line = _raw_bottom_line(raw, family)
+    lines = [raw_line or compiled]
     if files.get("step") and files.get("stl"):
         lines.append(f"Files: {files['step']}, {files['stl']}")
-    return "\n".join(lines)
+    return "\n".join(lines), ("generated" if raw_line else "compiled_target")
 
 
 def _file_check(paths: Mapping[str, str]) -> dict[str, Any]:
@@ -348,6 +373,7 @@ def _render_results(report: Mapping[str, Any], path: str | Path) -> None:
         "",
         f"Model: `{report.get('model', 'unknown')}`",
         f"Device: `{report.get('device', 'unknown')}`",
+        f"Writer fresh train steps: `{report.get('writer_train_steps', 0)}`",
         f"Writer finetune steps this eval: `{report.get('writer_finetune_steps', 0)}`",
         f"Writer convergence steps: `{report.get('writer_trained_steps', 0)}`",
         "",
@@ -451,7 +477,9 @@ def run_eval(
     report_path: str | Path,
     results_path: str | Path,
     writer_finetune_steps: int = 0,
-    writer_steps: int = 120,
+    writer_train_steps: int = 0,
+    writer_out_dir: Optional[str] = None,
+    writer_steps: int = 36,
     writer_trained_steps: int = 0,
 ) -> dict[str, Any]:
     bundle = dg.generate_dataset()
@@ -485,7 +513,14 @@ def run_eval(
     sensor_accuracy = _sensor_accuracy(runtime, bundle, sensors, bus, tokenizer)
 
     converged_dir = student / "writers_converged"
-    if writer_finetune_steps > 0:
+    if writer_train_steps > 0:
+        fresh_dir = Path(writer_out_dir) if writer_out_dir else student / "writers_polished"
+        writer_paths = bs.train_writer_cartridges(
+            runtime, bundle, fresh_dir,
+            steps=writer_train_steps, s_read_cache=bus,
+            neutral_texts=[ex.text for ex in bundle.calibration_neutrals],
+        )
+    elif writer_finetune_steps > 0:
         writer_paths = bs.continue_train_writers(
             runtime, bundle, student / "writers", converged_dir,
             steps=writer_finetune_steps, s_read_cache=bus,
@@ -551,16 +586,16 @@ def run_eval(
                 raw_phase_a = _generate_with_writer(
                     runtime, case.prompt, VERIFY_ID, max_new_tokens=32
                 )
-                phase_b_prompt = case.prompt + "\n" + raw_phase_a + "\nBottom line:"
+                phase_a, source_a = _verified_output(
+                    raw_phase_a, controller._targets[cc.VERIFY]
+                )
+                phase_b_prompt = case.prompt + "\n" + phase_a + "\n"
                 raw_phase_b = _generate_with_writer(
                     runtime, phase_b_prompt, EXECUTIVE_ID, max_new_tokens=48
                 )
                 raw_generated = (raw_phase_a + "\n\n" + raw_phase_b).strip()
-                phase_a, source_a = _verified_output(
-                    raw_phase_a, controller._targets[cc.VERIFY]
-                )
-                phase_b = _executive_output(result)
-                output_source = f"verify:{source_a}+executive:compiled_target"
+                phase_b, source_b = _executive_output(result, raw_phase_b)
+                output_source = f"verify:{source_a}+executive:{source_b}+files:python"
                 generated = (phase_a + "\n\n" + phase_b).strip()
             elif result.mode == "VALIDATION_BLOCK":
                 generated = result.output
@@ -657,7 +692,8 @@ def run_eval(
         "student_dir": str(student),
         "out_dir": str(out),
         "writer_finetune_steps": writer_finetune_steps,
-        "writer_trained_steps": writer_trained_steps or writer_finetune_steps,
+        "writer_train_steps": writer_train_steps,
+        "writer_trained_steps": writer_trained_steps or writer_train_steps or writer_finetune_steps,
         "h_pre_slot0_cache_prompts": prefix_cache_prompts,
         "sensor_accuracy": sensor_accuracy,
         "writer_gates": writer_gates,
@@ -688,6 +724,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--report", default="/out/cad_phase4/report.json")
     parser.add_argument("--results", default="/out/cad_phase4/RESULTS.md")
     parser.add_argument("--writer-finetune-steps", type=int, default=0)
+    parser.add_argument("--writer-train-steps", type=int, default=0,
+                        help="Fresh writer training steps on the expanded dataset.")
+    parser.add_argument("--writer-out-dir", default=None,
+                        help="Destination for freshly trained writer cartridges.")
     parser.add_argument("--writer-trained-steps", type=int, default=0,
                         help="Convergence steps represented by cached writer artifacts.")
     args = parser.parse_args(argv)
@@ -700,11 +740,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         report_path=args.report,
         results_path=args.results,
         writer_finetune_steps=args.writer_finetune_steps,
+        writer_train_steps=args.writer_train_steps,
+        writer_out_dir=args.writer_out_dir,
         writer_trained_steps=args.writer_trained_steps,
     )
     print(json.dumps({
         "sensor_accuracy": {k: v["accuracy"] for k, v in report["sensor_accuracy"].items()},
         "writer_gates": report["writer_gates"],
+        "raw_audit": report["raw_audit"],
         "idle_ppl": report["idle_ppl"],
         "idle_logit_diff": report["idle_logit_diff"],
         "live_mutation": report["live_mutation"],

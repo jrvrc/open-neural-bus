@@ -511,13 +511,13 @@ def continue_train_writers(
     source_dir: str | Path,
     out_dir: str | Path,
     *,
-    steps: int = 120,
+    steps: int = 36,
     rank: int = 32,
     lr: float = 3e-3,
     s_read_cache: Optional[Mapping[str, torch.Tensor]] = None,
     neutral_texts: Optional[Sequence[str]] = None,
 ) -> dict[str, str]:
-    """Continue the cached writer cartridges from ``source_dir`` to convergence."""
+    """Continue the cached writer cartridges for a short polish pass."""
     source = Path(source_dir)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -564,7 +564,7 @@ def build_student(
     profile: Optional[str] = None,
     device: str = "cpu",
     out_dir: str | Path = "examples/cad_copilot/student",
-    writer_steps: int = 80,
+    writer_steps: int = 36,
     sensor_steps: int = 300,
     dry_run: bool = False,
 ) -> dict[str, Any]:
@@ -642,7 +642,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--profile", default="/out/phase3/b_profile.pt")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--out", default="examples/cad_copilot/student")
-    parser.add_argument("--writer-steps", type=int, default=80)
+    parser.add_argument("--writer-steps", type=int, default=36)
     parser.add_argument("--sensor-steps", type=int, default=300)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
