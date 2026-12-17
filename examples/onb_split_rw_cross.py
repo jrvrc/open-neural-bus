@@ -87,10 +87,16 @@ def main():
     rt_a.mode = "off"
 
     h1_a = load_nmod(os.path.join(args.carts, "h1"), args.device)
-    base_h1 = eval_factual(rt_a, h1_a, h1_held)
-    adapt_grad(rt_a, h1_a, h1_facts, steps=40, lr=5e-3)
+    mid_rt = ONBRuntime(model_a, tok_a, prof_a.to(args.device), device=args.device,
+                        route_mode="prompt_max")
+    mid_rt.mode = "off"
+    base_h1 = eval_factual(mid_rt, h1_a, h1_held)
+    mid_rt.detach()
     split_h1 = eval_factual(rt_a, h1_a, h1_held)
-    print(f"[A h1] mid={base_h1*100:.1f}% split40={split_h1*100:.1f}%", flush=True)
+    adapt_grad(rt_a, h1_a, h1_facts, steps=100, lr=5e-3)
+    split_h1_100 = eval_factual(rt_a, h1_a, h1_held)
+    print(f"[A h1] mid={base_h1*100:.1f}% split0={split_h1*100:.1f}% "
+          f"split100={split_h1_100*100:.1f}%", flush=True)
     br_a = load_nmod(args.bracket, args.device)
     base_br = eval_bracket(rt_a, br_a, br_held_a, 32)["bracket_exact"]
     adapt_grad(rt_a, br_a, br_train_a, steps=40, lr=5e-3)
@@ -109,7 +115,9 @@ def main():
     print(f"[B write] S={tuple(basis_b.S.shape)} kernel={tuple(basis_b.Q_kernel.shape)}", flush=True)
     pull = solve_write_pullback(basis_a, basis_b, u_a, u_b, a_tr, b_tr)
     T = pull["T"]
-    print(f"[pullback] train={pull['train_residual']:.4f} held={pull['held_residual']:.4f}", flush=True)
+    all_pull = solve_write_pullback(basis_a, basis_b, u_a, u_b, a_anchor, b_anchor)
+    print(f"[pullback] train={pull['train_residual']:.4f} held={pull['held_residual']:.4f} "
+          f"all_held={all_pull['held_residual']:.4f}", flush=True)
     rt_b = ONBRuntime(model_b, tok_b, prof_b.to(args.device), device=args.device,
                       write_mode="pre_lm_head", write_basis=basis_b, route_mode="prompt_max")
     rt_b.mode = "off"
@@ -143,13 +151,15 @@ def main():
         "anchors": {"shared": len(a_ids), "train": n_train},
         "write": {"a_S": list(basis_a.S.shape), "b_S": list(basis_b.S.shape)},
         "pullback": {k: pull[k] if k == "T" else float(pull[k]) for k in pull},
-        "host_a": {"h1_mid": float(base_h1), "h1_split40": float(split_h1),
+        "pullback_all": {k: all_pull[k] if k == "T" else float(all_pull[k]) for k in all_pull},
+        "host_a": {"h1_mid": float(base_h1), "h1_split0": float(split_h1), "h1_split100": float(split_h1_100),
                    "bracket_mid": float(base_br), "bracket_split40": float(split_br)},
         "host_b": {"h1_pullback0": float(h1_zero), "h1_pullback5": float(h1_five),
                    "bracket_pullback0": float(br_zero), "bracket_pullback30": float(br_thirty)},
         "idle_drift": {"base_ppl": base_ppl, "mounted_ppl": mount_ppl, "drift": drift},
     }
     report["pullback"].pop("T", None)
+    report["pullback_all"].pop("T", None)
     os.makedirs(os.path.dirname(args.report) or ".", exist_ok=True)
     with open(args.report, "w") as fh:
         json.dump(report, fh, indent=2)
