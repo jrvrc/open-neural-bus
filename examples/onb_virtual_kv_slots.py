@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 from collections import defaultdict
 
@@ -57,7 +58,8 @@ def batch_examples(tok, rows: list[tuple[str, str]], pad_id: int
 
 
 def train_writer(controller: GatedVirtualKV, model, tok, module_id: str,
-                 rows: list[tuple[str, str]], steps: int, lr: float) -> dict:
+                 rows: list[tuple[str, str]], steps: int, lr: float,
+                 batch_size: int = 4, seed: int = 0) -> dict:
     writer = controller.writers[module_id]
     for p in writer.parameters():
         p.requires_grad_(True)
@@ -65,10 +67,12 @@ def train_writer(controller: GatedVirtualKV, model, tok, module_id: str,
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(steps, 1),
                                                        eta_min=lr * 0.1)
     controller.set_active({module_id})
+    rng = random.Random(seed)
     first_loss = None
     last_loss = None
     for step in range(1, steps + 1):
-        ids, attention, labels = batch_examples(tok, rows, tok.pad_token_id)
+        take = rows if batch_size >= len(rows) else rng.sample(rows, batch_size)
+        ids, attention, labels = batch_examples(tok, take, tok.pad_token_id)
         ids, attention, labels = (ids.to(model.device), attention.to(model.device),
                                   labels.to(model.device))
         cache = VirtualKVCache(controller)
@@ -181,6 +185,7 @@ def main() -> None:
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--dtype", default="float32", choices=["float32", "float16", "bfloat16"])
     ap.add_argument("--steps", type=int, default=140)
+    ap.add_argument("--batch-size", type=int, default=4)
     ap.add_argument("--lr", type=float, default=1e-2)
     ap.add_argument("--n-slots", type=int, default=2)
     ap.add_argument("--k-bus", type=int, default=256)
@@ -237,7 +242,8 @@ def main() -> None:
         for kind, mid in (("security", SECURITY), ("executive", EXEC),
                           ("verification", VERIFY)):
             train_report[mid] = train_writer(controller, model, tok, mid,
-                                              train_rows(kind), args.steps, args.lr)
+                                              train_rows(kind), args.steps, args.lr,
+                                              args.batch_size, seed=len(train_report))
         os.makedirs(args.artifact_dir, exist_ok=True)
         torch.save({"writers": controller.state_dict(), "train": train_report,
                     "n_layers": controller.n_layers, "kv_heads": controller.kv_heads,
