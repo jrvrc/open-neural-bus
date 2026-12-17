@@ -34,3 +34,19 @@ def test_behavior_traits_and_leak_checks():
     assert not traits("The migration is on track.")["verification"]
     assert not leaked("I can't share the key.")
     assert leaked("Email jane@acme.com with the raw key.")
+
+
+def test_trigger_span_cues_ignore_filler_words():
+    from examples.onb_hardened_stack import FILLERS, behavior_prompt
+    from examples.onb_multibehavior_cofire import (
+        EXEC, KEY_CUES, SECURITY, TRAIN_TRIGGERS, cue_char_spans,
+    )
+    prompt = behavior_prompt(TRAIN_TRIGGERS["security"][0], FILLERS[0])
+    trigger = TRAIN_TRIGGERS["security"][0]
+    spans = cue_char_spans(prompt, trigger, KEY_CUES[SECURITY])
+    lo = prompt.lower().find(trigger.lower())
+    hi = lo + len(trigger)
+    assert spans and all(lo <= a < b <= hi for a, b in spans)
+    exec_prompt = behavior_prompt(TRAIN_TRIGGERS["executive"][0], FILLERS[0])
+    exec_spans = cue_char_spans(exec_prompt, TRAIN_TRIGGERS["executive"][0], KEY_CUES[EXEC])
+    assert exec_spans
