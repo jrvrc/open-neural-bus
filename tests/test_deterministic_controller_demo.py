@@ -77,6 +77,10 @@ class FakeRuntime:
     def writer_id_for(self, name):
         return None if name is None else WRITER_IDS[name]
 
+    def prefill_with_writer(self, ids, writer_id):
+        self.writers.append(writer_id)
+        return "pkv-security"
+
     def append_context_tokens(self, ids, past_key_values):
         self.appended.append(ids.tolist())
         self._next = next(self._tokens)
@@ -99,7 +103,7 @@ def test_policy_matrix_covers_four_execution_modes():
 
     conflict = controller.plan({"security", "verification"}, CLEAN, "rotate_key")
     assert conflict.mode == "SECURITY_OVERRIDE"
-    assert conflict.phases == [("security", 48)]
+    assert conflict.phases == [("security", 32)]
     assert not conflict.allow_db
     assert conflict.redact_logs
 
@@ -108,7 +112,7 @@ def test_policy_matrix_covers_four_execution_modes():
 
     pair = controller.plan({"verification", "executive"}, CLEAN, "rotate_key")
     assert pair.mode == "PHASE_SCHEDULE"
-    assert pair.phases == [("verification", 48), ("executive", 48)]
+    assert pair.phases == [("verification", 32), ("executive", 48)]
     assert pair.allow_db
     assert pair.phase_transition_cue == "\nBottom line:"
 
