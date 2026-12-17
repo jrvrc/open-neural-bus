@@ -3147,3 +3147,32 @@ gate itself is token-max contrast with per-cartridge neutral-margin calibration.
 free sensor training is weaker on the base atomic held set (`ops=70.8%`, `pol=97.9%`) than the
 bracket-augmented demo; the long-stack readout recovers to `83.3/100%`. This is a hardened stack
 example, not a replacement for the factual-cartridge cross-family certification.
+
+## 2026-12-17 — Split R/W bus (`exp/split-rw-bus-v1`, commit `9962834`) — NEGATIVE / PARTIAL
+
+**Branch:** `exp/split-rw-bus` — **tagged** `exp-split-rw-bus-v1`; **not merged into `main`**.
+**Code:** opt-in `write_mode="pre_lm_head"` in `onb/host.py`, `onb/write_bus.py`.
+**Script:** `examples/onb_split_rw_cross.py`; T4, ~23 min, ~`$0.37`.
+
+The split write moves the cartridge's `up` output from the mid-layer bus to a host-local
+`S_write` immediately before `lm_head`; `S_read` and routing remain at slot 0. Host write bases
+were `896x256` (Qwen2.5-0.5B) and `2048x256` (SmolLM2-1.7B), built from 39,237 shared-token
+anchors; the closed-form pullback used 1,000 anchors.
+
+| check | result |
+|---|---:|
+| Host A h1, original mid write | **`100.0%`** |
+| Host A h1, split write, 0 / 100 steps | **`0.0% / 0.0%`** |
+| Host A bracket, split write 40 steps | **`77.5%`** (prior split run `92.5%`) |
+| pullback residual, train / held / all anchors | **`0.703 / 0.708 / 0.723`** |
+| Host B h1, pullback 0 / 5 steps | **`0.0% / 0.0%`** |
+| Host B bracket, pullback 0 / 30 steps | **`0.0% / 0.0%`** |
+| idle PPL drift, gates closed | **`0.0000%`** |
+
+**Interpretation.** The late write is mechanically live: closed gates are exactly drift-free and
+Host A bracket can be re-seated at the late bus. But it breaks Host A h1 parity, and the W_U
+pullback residual (`~0.70`) is too high for zero-shot SmolLM2 transfer. This rules out the simple
+“linear pre-lm_head write alone fixes it” claim. The next fallback is S_write immediately before
+the final decoder block (one nonlinear block), with h1 and bracket measured separately.
+
+**Budget:** ledger `~$19.52/$30`. No coverage/ABI claim changes on `main`.
