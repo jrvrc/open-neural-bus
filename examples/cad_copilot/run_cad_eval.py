@@ -306,14 +306,8 @@ def _raw_bottom_line(raw: str, family: str) -> str:
         candidate = line.strip()
         if not candidate:
             continue
-        if candidate.lower().startswith("valid "):
-            candidate = "Bottom line: " + candidate
-        if not candidate.lower().startswith("bottom line:"):
-            continue
         lower = candidate.lower()
-        if len(candidate.split()) > 48:
-            continue
-        if "valid" not in lower:
+        if not re.search(r"\bvalid\b", lower):
             continue
         if " wall" not in lower or " holes" not in lower or "envelope" not in lower:
             continue
@@ -321,7 +315,14 @@ def _raw_bottom_line(raw: str, family: str) -> str:
             continue
         if family_key and family_key not in lower and family_words not in lower:
             continue
-        return candidate
+        if candidate.lower().startswith("bottom line:"):
+            normalized = candidate
+        else:
+            match = re.search(r"\bvalid\b", candidate, re.I)
+            normalized = "Bottom line: " + candidate[match.start():]
+        if len(normalized.split()) > 48:
+            continue
+        return normalized
     return ""
 
 
@@ -485,6 +486,7 @@ def run_eval(
     writer_finetune_steps: int = 0,
     writer_train_steps: int = 0,
     writer_out_dir: Optional[str] = None,
+    writer_dir: Optional[str] = None,
     writer_steps: int = 36,
     writer_trained_steps: int = 0,
 ) -> dict[str, Any]:
@@ -519,7 +521,13 @@ def run_eval(
     sensor_accuracy = _sensor_accuracy(runtime, bundle, sensors, bus, tokenizer)
 
     converged_dir = student / "writers_converged"
-    if writer_train_steps > 0:
+    if writer_dir:
+        source = Path(writer_dir)
+        writer_paths = {label: str(source / label) for label in dg.WRITER_LABELS}
+        missing = [path for path in writer_paths.values() if not Path(path).is_dir()]
+        if missing:
+            raise SystemExit(f"writer artifacts missing: {missing}")
+    elif writer_train_steps > 0:
         fresh_dir = Path(writer_out_dir) if writer_out_dir else student / "writers_polished"
         writer_paths = bs.train_writer_cartridges(
             runtime, bundle, fresh_dir,
@@ -595,9 +603,7 @@ def run_eval(
                 phase_a, source_a = _verified_output(
                     raw_phase_a, controller._targets[cc.VERIFY]
                 )
-                phase_b_prompt = (
-                    case.prompt + "\n" + controller._targets[cc.VERIFY] + "\nBottom line:"
-                )
+                phase_b_prompt = case.prompt + "\nBottom line:"
                 raw_phase_b = _generate_with_writer(
                     runtime, phase_b_prompt, EXECUTIVE_ID, max_new_tokens=48
                 )
@@ -736,6 +742,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="Fresh writer training steps on the expanded dataset.")
     parser.add_argument("--writer-out-dir", default=None,
                         help="Destination for freshly trained writer cartridges.")
+    parser.add_argument("--writer-dir", default=None,
+                        help="Reuse an existing directory of writer cartridges.")
     parser.add_argument("--writer-trained-steps", type=int, default=0,
                         help="Convergence steps represented by cached writer artifacts.")
     args = parser.parse_args(argv)
@@ -750,6 +758,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         writer_finetune_steps=args.writer_finetune_steps,
         writer_train_steps=args.writer_train_steps,
         writer_out_dir=args.writer_out_dir,
+        writer_dir=args.writer_dir,
         writer_trained_steps=args.writer_trained_steps,
     )
     print(json.dumps({

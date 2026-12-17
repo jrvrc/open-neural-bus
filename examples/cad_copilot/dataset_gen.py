@@ -873,10 +873,7 @@ def _build_writers() -> dict[str, tuple[WriterExample, ...]]:
 
     executive: list[WriterExample] = []
     for i, (family, part) in enumerate(executive_specs):
-        text = (
-            f"Create {part}. Give verified steps and a bottom line.\n"
-            f"{verify_target}\nBottom line:"
-        )
+        text = f"Create {part}. Give verified steps and a bottom line.\nBottom line:"
         executive.append(WriterExample(
             example_id=f"writer_executive_{i:03d}",
             label="cad_executive",
