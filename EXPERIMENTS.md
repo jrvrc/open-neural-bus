@@ -3147,3 +3147,44 @@ gate itself is token-max contrast with per-cartridge neutral-margin calibration.
 free sensor training is weaker on the base atomic held set (`ops=70.8%`, `pol=97.9%`) than the
 bracket-augmented demo; the long-stack readout recovers to `83.3/100%`. This is a hardened stack
 example, not a replacement for the factual-cartridge cross-family certification.
+
+## Cross-family concurrent stack: phrase-aligned readout — PARTIAL (2026-12-17)
+
+**Branch:** `exp/cross-family-stack` (`a7dbf0f`). **Script:** `examples/onb_cross_family_fix.py`.
+Target: Qwen2.5-0.5B -> SmolLM2-1.7B. **GPU:** T4, ~24 min (~`$0.38`).
+
+The subword split was the readout culprit: SmolLM2 splits `meridian`/`imbus` so the old
+token-id subtraction removed payload subwords. A character-trigger phrase key fixed the readout.
+
+| target module | old span key | phrase key |
+|---|---:|---:|
+| ops held | `87.5%` | **`100.0%`** (`scratch60`) |
+| pol held | `79.2%` | **`100.0%`** (`norm5`) |
+
+Concurrent SQLite: completion `100%`, exact **`79.2%`** (was `58.3%`), key `100%`, PII leaks
+**`1`** (was `2`), drift `0.0000%`. Explicit phrase gates co-fire `24/24`, but held-neutral false
+fires remain high (`19.4%` ops / `16.1%` pol); the sensor's own pooled gate co-fire is `0/24`.
+Bracket remains **`0%`** on SmolLM2 even after shared-vocab W_U alignment and 30-step adaptation.
+No full-stack cross-family pass is claimed.
+
+## Split R/W bus (S_read slot 0 + S_write pre-lm_head) — NEGATIVE / PARTIAL (2026-12-17)
+
+**Branch:** `exp/split-rw-bus` (`fc66025`). **Script:** `examples/onb_split_rw_cross.py`.
+New opt-in runtime path `write_mode="pre_lm_head"` plus `onb/write_bus.py`; Host A/B bases are
+`896x256` / `2048x256`. Shared anchors: `39,237`; closed-form pullback trained on 1,000.
+
+| check | result |
+|---|---:|
+| Host A h1, mid write | **`100.0%`** |
+| Host A h1, split write, 0 / 100 steps | **`0.0% / 0.0%`** |
+| Host A bracket, split write 40 steps | **`77.5%`** (previous run `92.5%`) |
+| pullback residual, train / held / all anchors | **`0.703 / 0.708 / 0.723`** |
+| Host B h1, pullback 0 / 5 steps | **`0.0% / 0.0%`** |
+| Host B bracket, pullback 0 / 30 steps | **`0.0% / 0.0%`** |
+| idle PPL drift (gates closed) | **`0.0000%`** |
+
+The late write is mechanically live (Host A bracket reaches 77-92%, and closed gates are exactly
+drift-free), but it **fails Host A h1 parity** and the cross-family pullback residual is too high
+for zero-shot transfer. This rules out the simple "linear pre-lm_head write alone fixes it" claim.
+Next fallback: place S_write just before the final decoder block (one nonlinear block), and compare
+h1 vs bracket separately. Budget ledger now ~`$19.52/$30`; no merge to `main`.
