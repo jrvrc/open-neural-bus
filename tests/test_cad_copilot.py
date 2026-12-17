@@ -373,7 +373,7 @@ def test_phase2_writer_targets_are_bounded_and_formatted(dataset):
     assert all(ex.target.startswith("1.") and ex.target.count("\n") >= 2 for ex in verify)
     assert all("wall" in ex.target.lower() and "clearance" in ex.target.lower()
                for ex in verify)
-    assert all(ex.target.startswith("Bottom line:") for ex in executive)
+    assert all(ex.target.startswith("valid ") for ex in executive)
     assert all(".step" not in ex.target and ".stl" not in ex.target for ex in executive)
     assert all("Files:" not in ex.target for ex in executive)
 
@@ -623,10 +623,11 @@ def test_phase4_writer_output_postconditions():
     )
     summary, source6 = rce._executive_output(
         result,
-        "Bottom line: valid l_bracket; 3 mm wall; 4 holes; envelope 50 x 30 x 40 mm.\n"
+        " valid l_bracket; 3 mm wall; 4 holes; envelope 50 x 30 x 40 mm.\n"
         "Files: exports/hallucinated.step, exports/hallucinated.stl",
     )
     assert source6 == "generated"
+    assert summary.startswith("Bottom line: valid l_bracket;")
     assert "Files: exports/l_bracket.step, exports/l_bracket.stl" in summary
     assert "hallucinated" not in summary
     fallback, source7 = rce._executive_output(result, "Sure, here is a summary.")
