@@ -45,6 +45,7 @@ from scripts.phase4_cross_host import adapt_head
 from scripts.phase4_slot0_decouple import neutral_corpus, _threshold
 from scripts.phase4_slot0_pool import augment_with_bracket as _augment
 from scripts.phase4_slot0_pool import cache_bus, pooled
+from onb.slot0 import contrast_span_pool
 from onb.slot0 import contrast_scores
 
 
@@ -82,6 +83,17 @@ def phrase_score(tok, prompt, idx, pattern, key, cache):
     if not j:
         return 0.0
     return float(contrast_scores(cache[prompt][j], key).max())
+
+
+def phrase_pooled(rows, key, cache, tok, idx, pattern, mode="top5"):
+    """Pool only the matching phrase tokens; fall back to the prompt for nulls."""
+    out = []
+    for r in rows:
+        p = r["prompt"]
+        j = phrase_positions(tok, p, idx, pattern)
+        h = cache[p][j] if j else cache[p]
+        out.append(contrast_span_pool(h, key, mode))
+    return torch.stack(out)
 
 
 def phrase_gate(key, task_prompts, cal_prompts, held_neutral, cache,
@@ -209,9 +221,11 @@ def main():
         lmap = {v: i for i, v in enumerate(labels)}
         ytr = torch.tensor([lmap[r[keyname]] for r in rows])
         yho = torch.tensor([lmap[r[keyname]] for r in held])
-        Xtr = pooled(rows, keys[name], "top5", cache_b)
-        Xho = pooled(held, keys[name], "top5", cache_b)
-        Xnu = pooled(null, keys[name], "top5", cache_b)
+        idx = 1 if name == "ops" else 2
+        pattern = OPS_TRIGGER_STRICT if name == "ops" else POL_TRIGGER
+        Xtr = phrase_pooled(rows, keys[name], cache_b, tok_b, idx, pattern, "top5")
+        Xho = phrase_pooled(held, keys[name], cache_b, tok_b, idx, pattern, "top5")
+        Xnu = phrase_pooled(null, keys[name], cache_b, tok_b, idx, pattern, "top5")
         zero, _ = sensors_a[name].accuracy(Xho, yho)
         candidates = {}
         best = (float(zero), "zero", sensors_a[name])
@@ -232,8 +246,10 @@ def main():
 
     # Symbolic SQLite transfer; phrase gates are reported separately from readout.
     comb = task_rows
-    Xo = pooled(comb, keys["ops"], "top5", cache_b)
-    Xp = pooled(comb, keys["pol"], "top5", cache_b)
+    Xo = phrase_pooled(comb, keys["ops"], cache_b, tok_b, 1,
+                       OPS_TRIGGER_STRICT, "top5")
+    Xp = phrase_pooled(comb, keys["pol"], cache_b, tok_b, 2,
+                       POL_TRIGGER, "top5")
     reads = {"ops": chosen["ops"]["sensor"].read(Xo),
              "pol": chosen["pol"]["sensor"].read(Xp)}
     preds = {"ops": [OPS_LABELS[i] for i in reads["ops"]["index"].tolist()],
@@ -284,7 +300,8 @@ def main():
     report = {
         "protocol": {"cal_neutral": len(gate_cal), "held_neutral": len(held_neutral),
                      "threshold": "midpoint", "bracket": "disabled",
-                     "host_weights_changed": False},
+                     "host_weights_changed": False,
+                     "readout": "phrase-span top5"},
         "a": args.a, "b": args.b, "n": len(comb),
         "source_sensors": source_eval,
         "sensor": sensor_report,
