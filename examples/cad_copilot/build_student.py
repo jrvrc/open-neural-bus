@@ -235,7 +235,7 @@ def harden_writer_gate(
     key_bank = cartridge.keys.get(0)
     if key_bank is None:
         raise StudentBuildError(f"{module_id}: writer cartridge has no Slot-0 keys")
-    key_bank = F.normalize(key_bank.float(), dim=-1)
+    key_bank = F.normalize(key_bank.float().cpu(), dim=-1)
 
     def score(text: str) -> float:
         tokens = bus[text].float()
