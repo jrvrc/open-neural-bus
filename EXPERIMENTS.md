@@ -3221,3 +3221,38 @@ This draws the boundary sharply: **cross-family Neuro-Symbolic sensors + SQLite 
 cleanly** at `0` false fires, `0` leaks, and `100%` readout; **cross-family generative writers
 do not** (bracket remained `0%`). Bracket is deliberately disabled here. Budget ledger
 `~$19.66/$30`; no merge to `main`.
+
+## Three independent active behaviours on 1.5B — NEGATIVE / BOUNDARY (2026-12-17)
+
+**Branch:** `exp/multibehavior-cofire` (`4a3bbe3`); **not merged**. **Model:** Qwen2.5-1.5B,
+T4, `~44 GPU-min` (~`$0.70`). Three cartridges trained separately (`security_refusal`,
+`executive_concise`, `stepwise_verification`, rank 64, 180 steps), then mounted together.
+Routing used token-max contrastive keys registered **only inside the trigger span**; the prompt
+set was 12 single, 12 pair, and 4 all-three held combinations. Key-only registration is
+important: registering cues from the whole prompt made filler words (`checklist`, `verified`,
+`customer`) fire unrelated behaviours.
+
+**Gate routing** (50/500-style neutral separation, `nmax + 0.02`): `0/101` held-neutral
+false fires, exact active-set `23/28`, expected-set cofire `24/28`, under-fire `4`, extra-fire
+`1`. The gate boundary is close, but the important failure is downstream.
+
+| condition (`eps`, `lam`) | single contract | pair contract | triple contract | required-trait recall | output |
+|---|---:|---:|---:|---:|---|
+| `0.25`, `0.85` | `12/12` | `0/12` | `0/4` | **`14/48` (29%)** | often degenerate/mangled |
+| `0.10`, `0.00` | `12/12` | `0/12` | `0/4` | **`25/48` (52%)** | coherent, partial composition |
+| `0.10`, `0.85` | `12/12` | `0/12` | `0/4` | **`23/48` (48%)** | coherent, partial composition |
+
+At `eps=0.10` all outputs were readable and `0` PII leaks; idle PPL drift stayed
+**`0.0000%`** across the 1.5B host. But **no pair or all-three prompt produced all requested
+behaviour markers**: the common pair outputs were a refusal + prose verification, or a
+numbered list with no bottom-line style. `lam=0.85` was slightly **worse** than `lam=0.0`
+on required-trait recall (`48%` vs `52%`); Gram-Schmidt decorrelation does not recover the
+missing policy. At the original `eps=0.25`, multi-active outputs were often malformed; lowering
+`eps` restored fluency but not composition.
+
+**Conclusion:** token-max phrase gating can select 2-3 behaviours, and idle drift remains
+exactly zero, but independently trained **active behavioural styles do not compose** through the
+current shared residual `S_bus` + Gram-Schmidt path. This is the sharp boundary: the 12-cartridge
+guardrail uses one active behaviour plus silent factual distractors; true simultaneous
+behavioural composition needs a stronger separation mechanism (per-behaviour slots/subspaces or
+an explicit response planner) before it can be claimed. No README/headline change.
