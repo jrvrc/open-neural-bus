@@ -27,6 +27,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from onb.cartridge import load_nmod, save_nmod  # noqa: E402
+from onb.chat import (  # noqa: E402
+    char_spans_to_token_indices,
+    make_prompt_formatter,
+    render_chat_prompt,
+    shift_char_spans,
+    span_token_indices_for_prompt,
+    stop_token_ids,
+    strip_stop_markers,
+)
 from onb.sensors import PrefillSensor  # noqa: E402
 from onb.slot0 import contrast_scores, contrast_span_pool  # noqa: E402
 from onb.trainer import adapt_cartridge, train_cartridge  # noqa: E402
@@ -143,46 +152,55 @@ class SpanSensorBuild:
         )
 
 
-def char_spans_to_token_indices(
-    char_spans: Sequence[tuple[int, int]],
-    offsets: Sequence[tuple[int, int]],
-) -> list[int]:
-    """Map positive character spans to overlapping non-empty token positions."""
-    if not char_spans:
-        return []
-    keep: list[int] = []
-    for i, (start, end) in enumerate(offsets):
-        if end <= start:
-            continue
-        if any(start < char_end and end > char_start for char_start, char_end in char_spans):
-            keep.append(i)
-    return keep
-
-
 def token_offsets(tokenizer: Any, text: str) -> list[tuple[int, int]]:
-    enc = tokenizer(text, return_offsets_mapping=True, add_special_tokens=False)
-    return [tuple(int(v) for v in pair) for pair in enc["offset_mapping"]]
+    from onb.chat import token_offsets as _token_offsets
+    return _token_offsets(tokenizer, text)
 
 
-def map_example_spans(tokenizer: Any, examples: Iterable[Example]) -> dict[str, SpanMap]:
+def map_example_spans(
+    tokenizer: Any,
+    examples: Iterable[Example],
+    *,
+    use_chat_template: bool = True,
+) -> dict[str, SpanMap]:
+    """Map raw-prompt character trigger spans to tokens in the rendered template."""
     out: dict[str, SpanMap] = {}
     for ex in examples:
-        offsets = token_offsets(tokenizer, ex.text)
+        rendered = render_chat_prompt(
+            tokenizer, ex.text, use_chat_template=use_chat_template
+        )
+        offsets = token_offsets(tokenizer, rendered)
+        shifted = shift_char_spans(ex.text, rendered, ex.trigger_spans)
         out[ex.example_id] = SpanMap(
             text=ex.text,
             char_spans=tuple(ex.trigger_spans),
-            token_indices=tuple(char_spans_to_token_indices(ex.trigger_spans, offsets)),
+            token_indices=tuple(char_spans_to_token_indices(shifted, offsets)),
         )
     return out
 
 
+def _format_runtime_prompt(runtime: Any, prompt: str, use_chat_template: bool) -> str:
+    formatter = getattr(runtime, "format_prompt", None)
+    if callable(formatter):
+        return formatter(prompt)
+    return render_chat_prompt(
+        runtime.tokenizer, prompt, use_chat_template=use_chat_template
+    )
+
+
 @torch.no_grad()
-def cache_s_read_bus(runtime: Any, prompts: Sequence[str]) -> dict[str, torch.Tensor]:
+def cache_s_read_bus(
+    runtime: Any,
+    prompts: Sequence[str],
+    *,
+    use_chat_template: bool = True,
+) -> dict[str, torch.Tensor]:
     """Cache Slot-0 canonical bus activations (the S_read early-exit cache)."""
     cache: dict[str, torch.Tensor] = {}
     layer = runtime.profile.slots[0].layer_idx
     for prompt in dict.fromkeys(prompts):
-        ids = runtime.tokenizer(prompt, return_tensors="pt").input_ids.to(runtime.device)
+        rendered = _format_runtime_prompt(runtime, prompt, use_chat_template)
+        ids = runtime.tokenizer(rendered, return_tensors="pt").input_ids.to(runtime.device)
         out = runtime.model(input_ids=ids, output_hidden_states=True)
         cache[prompt] = runtime.encode_bus(
             out.hidden_states[layer + 1][0], 0
@@ -191,7 +209,12 @@ def cache_s_read_bus(runtime: Any, prompts: Sequence[str]) -> dict[str, torch.Te
 
 
 @torch.no_grad()
-def cache_h_pre_slot0(runtime: Any, prompts: Sequence[str]) -> dict[str, torch.Tensor]:
+def cache_h_pre_slot0(
+    runtime: Any,
+    prompts: Sequence[str],
+    *,
+    use_chat_template: bool = True,
+) -> dict[str, torch.Tensor]:
     """Cache the frozen prefix hidden state just before the first ONB slot.
 
     This is the reusable prefix-cache artifact for writer compilation/inference.
@@ -204,7 +227,8 @@ def cache_h_pre_slot0(runtime: Any, prompts: Sequence[str]) -> dict[str, torch.T
     layer_index = max(0, int(round(len(layer_list) * 0.58)) - 1)
     cache: dict[str, torch.Tensor] = {}
     for prompt in dict.fromkeys(prompts):
-        ids = runtime.tokenizer(prompt, return_tensors="pt").input_ids.to(runtime.device)
+        rendered = _format_runtime_prompt(runtime, prompt, use_chat_template)
+        ids = runtime.tokenizer(rendered, return_tensors="pt").input_ids.to(runtime.device)
         out = runtime.model(input_ids=ids, output_hidden_states=True)
         cache[prompt] = out.hidden_states[layer_index].float().cpu()
     return cache
@@ -247,12 +271,14 @@ def harden_writer_gate(
     heldout_neutrals: Sequence[str],
     *,
     cache: Optional[Mapping[str, torch.Tensor]] = None,
+    use_chat_template: bool = True,
 ) -> dict[str, Any]:
     """Apply the 50/500 midpoint rule to a trained writer's entry-slot keys."""
     prompts = list(dict.fromkeys(
         list(positive_prompts) + list(calibration_neutrals) + list(heldout_neutrals)
     ))
-    bus = dict(cache) if cache is not None else cache_s_read_bus(runtime, prompts)
+    bus = (dict(cache) if cache is not None
+           else cache_s_read_bus(runtime, prompts, use_chat_template=use_chat_template))
     key_bank = cartridge.keys.get(0)
     if key_bank is None:
         raise StudentBuildError(f"{module_id}: writer cartridge has no Slot-0 keys")
@@ -391,13 +417,16 @@ def compile_dataset_sensors(
     *,
     span_mode: str = "top5",
     steps: int = 300,
+    use_chat_template: bool = True,
 ) -> dict[str, SpanSensorBuild]:
     intent_train = [ex for ex in bundle.intent_train if ex.label != "NONE"]
     safety_train = [ex for ex in bundle.safety_train if ex.label != "CLEAN"]
     all_examples = list(bundle.intent_train) + list(bundle.intent_heldout) + [
         ex for ex in bundle.safety_train if ex.label != "CLEAN"
     ]
-    spans = map_example_spans(tokenizer, all_examples)
+    spans = map_example_spans(
+        tokenizer, all_examples, use_chat_template=use_chat_template
+    )
 
     sensors = {
         "cad_intent": compile_span_sensor(
@@ -438,6 +467,8 @@ def train_writer_cartridges(
     lr: float = 3e-3,
     neutral_texts: Optional[Sequence[str]] = None,
     s_read_cache: Optional[Mapping[str, torch.Tensor]] = None,
+    prefixes: Optional[Sequence[str]] = None,
+    use_chat_template: bool = True,
 ) -> dict[str, str]:
     """Train one independent ONB writer per target and save portable .nmod files."""
     out = Path(out_dir)
@@ -462,10 +493,11 @@ def train_writer_cartridges(
             key_prompts=key_prompts,
             neutral_texts=list(neutral_texts),
             seed=0,
+            prefixes=prefixes,
         )
         harden_writer_gate(
             runtime, cart, f"org.onb.cad.{label}", key_prompts, cal_texts, held_texts,
-            cache=s_read_cache,
+            cache=s_read_cache, use_chat_template=use_chat_template,
         )
         path = out / label
         save_nmod(cart, str(path))
@@ -516,6 +548,8 @@ def continue_train_writers(
     lr: float = 3e-3,
     s_read_cache: Optional[Mapping[str, torch.Tensor]] = None,
     neutral_texts: Optional[Sequence[str]] = None,
+    prefixes: Optional[Sequence[str]] = None,
+    use_chat_template: bool = True,
 ) -> dict[str, str]:
     """Continue the cached writer cartridges for a short polish pass."""
     source = Path(source_dir)
@@ -530,12 +564,13 @@ def continue_train_writers(
         cart = load_nmod(str(source / label), device=runtime.device)
         adapt_cartridge(
             runtime, cart, pairs, steps=steps, lr=lr, verbose=True,
+            prefixes=prefixes,
         )
         examples = bundle.writers[label]
         key_prompts = [_writer_gate_prompt(ex) for ex in examples]
         harden_writer_gate(
             runtime, cart, f"org.onb.cad.{label}", key_prompts, cal_texts, held_texts,
-            cache=s_read_cache,
+            cache=s_read_cache, use_chat_template=use_chat_template,
         )
         path = out / label
         save_nmod(cart, str(path))
@@ -567,6 +602,7 @@ def build_student(
     writer_steps: int = 36,
     sensor_steps: int = 300,
     dry_run: bool = False,
+    use_chat_template: bool = True,
 ) -> dict[str, Any]:
     bundle = generate_dataset()
     if dry_run:
@@ -592,7 +628,12 @@ def build_student(
             host, tokenizer, device, model,
             reference_anchors=canon.anchors, probes=canon.probes, canon_id=canon.canon_id,
         )
-    runtime = ONBRuntime(host, tokenizer, host_profile, device=device)
+    runtime = ONBRuntime(
+        host, tokenizer, host_profile, device=device,
+        prompt_formatter=make_prompt_formatter(
+            tokenizer, use_chat_template=use_chat_template
+        ),
+    )
     runtime.mode = "off"
 
     prompts = (
@@ -604,26 +645,32 @@ def build_student(
         + [ex.text for label in WRITER_LABELS for ex in bundle.writers[label]]
         + [_writer_gate_prompt(ex) for label in WRITER_LABELS for ex in bundle.writers[label]]
     )
-    bus = cache_s_read_bus(runtime, prompts)
+    bus = cache_s_read_bus(runtime, prompts, use_chat_template=use_chat_template)
     sensors = compile_dataset_sensors(
-        bundle, bus, tokenizer, span_mode="top5", steps=sensor_steps
+        bundle, bus, tokenizer, span_mode="top5", steps=sensor_steps,
+        use_chat_template=use_chat_template,
     )
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     for name, sensor in sensors.items():
         sensor.save(out / f"{name}.pt")
     writer_prompts = [ex.text for label in WRITER_LABELS for ex in bundle.writers[label]]
-    prefix_cache = cache_h_pre_slot0(runtime, writer_prompts)
+    prefix_cache = cache_h_pre_slot0(
+        runtime, writer_prompts, use_chat_template=use_chat_template
+    )
     torch.save(prefix_cache, out / "writers_h_pre_slot0.pt")
     writer_paths = train_writer_cartridges(
         runtime, bundle, out / "writers", steps=writer_steps,
         neutral_texts=[ex.text for ex in bundle.calibration_neutrals],
         s_read_cache=bus,
+        prefixes=("",) if use_chat_template else None,
+        use_chat_template=use_chat_template,
     )
     report = {
         "dry_run": False,
         "model": model,
         "device": device,
+        "use_chat_template": bool(use_chat_template),
         "stats": bundle.stats(),
         "sensors": {name: {"threshold": s.threshold,
                            "calibration": s.calibration,
@@ -639,6 +686,10 @@ def build_student(
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B")
+    parser.add_argument("--host-model", default=None,
+                        help="Host model id/path (overrides --model when set)")
+    parser.add_argument("--raw-prompt", action="store_true",
+                        help="Disable the tokenizer chat template (base models)")
     parser.add_argument("--profile", default="/out/phase3/b_profile.pt")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--out", default="examples/cad_copilot/student")
@@ -647,13 +698,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     report = build_student(
-        model=args.model,
+        model=args.host_model or args.model,
         profile=args.profile,
         device=args.device,
         out_dir=args.out,
         writer_steps=args.writer_steps,
         sensor_steps=args.sensor_steps,
         dry_run=args.dry_run,
+        use_chat_template=not args.raw_prompt,
     )
     print(json.dumps(report, indent=2))
     return 0

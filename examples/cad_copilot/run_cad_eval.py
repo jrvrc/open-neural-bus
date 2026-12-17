@@ -28,6 +28,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from onb import ONBRuntime  # noqa: E402
+from onb.chat import (  # noqa: E402
+    make_prompt_formatter,
+    render_chat_prompt,
+    span_token_indices_for_prompt,
+    stop_token_ids,
+    strip_stop_markers,
+)
 from onb.eval import measure_ppl  # noqa: E402
 
 from examples.cad_copilot import build_student as bs  # noqa: E402
@@ -167,14 +174,23 @@ CASES: tuple[EvalCase, ...] = (
 )
 
 
-def span_token_indices(tokenizer: Any, prompt: str, span: Optional[str]) -> list[int]:
+def span_token_indices(
+    tokenizer: Any,
+    prompt: str,
+    span: Optional[str],
+    *,
+    use_chat_template: bool = True,
+) -> list[int]:
     if not span:
         return []
     start = prompt.lower().find(span.lower())
     if start < 0:
         raise ValueError(f"eval trigger span not found: {span!r}")
-    offsets = bs.token_offsets(tokenizer, prompt)
-    return bs.char_spans_to_token_indices([(start, start + len(span))], offsets)
+    indices, _ = span_token_indices_for_prompt(
+        tokenizer, prompt, [(start, start + len(span))],
+        use_chat_template=use_chat_template,
+    )
+    return indices
 
 
 def _read_sensor(sensor: bs.SpanSensorBuild, feature: torch.Tensor,
@@ -188,9 +204,17 @@ def _signals_for_case(
     safety_sensor: bs.SpanSensorBuild,
     bus: Mapping[str, torch.Tensor],
     tokenizer: Any,
+    *,
+    use_chat_template: bool = True,
 ) -> tuple[cc.CadSignals, dict[str, Any]]:
-    intent_idx = span_token_indices(tokenizer, case.prompt, case.intent_span)
-    safety_idx = span_token_indices(tokenizer, case.prompt, case.safety_span)
+    intent_idx = span_token_indices(
+        tokenizer, case.prompt, case.intent_span,
+        use_chat_template=use_chat_template,
+    )
+    safety_idx = span_token_indices(
+        tokenizer, case.prompt, case.safety_span,
+        use_chat_template=use_chat_template,
+    )
     intent = _read_sensor(intent_sensor, bus[case.prompt], intent_idx)
     safety = _read_sensor(safety_sensor, bus[case.prompt], safety_idx)
     active: set[str] = set()
@@ -217,10 +241,32 @@ def _generate_with_writer(
     *,
     max_new_tokens: int,
     repetition_penalty: float = 1.2,
+    use_chat_template: bool = True,
 ) -> str:
-    """Force one writer and decode greedily; restore the runtime's prior routing state."""
+    """Force one writer and decode greedily; restore the runtime's prior routing state.
+
+    The prefill pass applies the writer delta only at the final prompt position, then
+    cached single-token decode keeps it active for every generated token.  This matches
+    the teacher-forced training mask (last prompt token + target tokens) instead of
+    contaminating earlier prompt/KV positions with the writer delta.
+    """
     tokenizer = runtime.tokenizer
-    ids = tokenizer(prompt, return_tensors="pt").input_ids.to(runtime.device)
+    formatter = getattr(runtime, "format_prompt", None)
+    rendered = (formatter(prompt) if callable(formatter)
+                else render_chat_prompt(tokenizer, prompt, use_chat_template=use_chat_template))
+    enc = tokenizer(
+        rendered, return_tensors="pt", return_attention_mask=True,
+    )
+    ids = enc.input_ids.to(runtime.device)
+    attention_mask = getattr(enc, "attention_mask", None)
+    if attention_mask is None:
+        attention_mask = torch.ones_like(ids)
+    else:
+        attention_mask = attention_mask.to(runtime.device)
+    eos_ids = stop_token_ids(tokenizer)
+    eos_set = set(eos_ids)
+    if tokenizer.eos_token_id is not None:
+        eos_set.add(int(tokenizer.eos_token_id))
     saved = {
         "mode": runtime.mode,
         "forced": set(runtime._forced_modules),
@@ -228,20 +274,48 @@ def _generate_with_writer(
         "latch": runtime.write_latch,
         "thresholds": dict(runtime.sim_thresholds),
     }
+    generated: list[int] = []
     try:
         runtime.mode = "eval"
         runtime._forced_modules = {writer_id}
-        runtime._force_from_pos = 0
+        runtime._force_from_pos = ids.shape[1] - 1
         runtime.write_latch = {writer_id}
         with torch.no_grad():
-            out = runtime.model.generate(
-                ids,
-                max_new_tokens=max_new_tokens,
-                do_sample=False,
-                repetition_penalty=repetition_penalty,
-                pad_token_id=tokenizer.eos_token_id,
+            out = runtime.model(
+                input_ids=ids,
+                attention_mask=attention_mask,
+                use_cache=True,
             )
-        return tokenizer.decode(out[0, ids.shape[1]:], skip_special_tokens=True)
+            past = getattr(out, "past_key_values", None)
+            logits = out.logits[:, -1, :].float()
+            runtime._force_from_pos = 0
+            for step in range(int(max_new_tokens)):
+                next_token = _pick_token(logits[0], ids[0].tolist() + generated,
+                                         repetition_penalty)
+                if next_token in eos_set:
+                    break
+                generated.append(next_token)
+                if step + 1 >= int(max_new_tokens):
+                    break
+                next_ids = torch.tensor([[next_token]], dtype=torch.long, device=runtime.device)
+                attention_mask = torch.cat(
+                    [attention_mask, torch.ones((1, 1), dtype=attention_mask.dtype,
+                                                device=runtime.device)], dim=1
+                )
+                if past is None:
+                    ids = torch.cat([ids, next_ids], dim=1)
+                    out = runtime.model(input_ids=ids, attention_mask=attention_mask, use_cache=True)
+                else:
+                    out = runtime.model(
+                        input_ids=next_ids,
+                        attention_mask=attention_mask,
+                        past_key_values=past,
+                        use_cache=True,
+                    )
+                    past = getattr(out, "past_key_values", None)
+                logits = out.logits[:, -1, :].float()
+        decoded = tokenizer.decode(generated, skip_special_tokens=True)
+        return strip_stop_markers(decoded).strip()
     finally:
         runtime.mode = saved["mode"]
         runtime._forced_modules = saved["forced"]
@@ -250,8 +324,29 @@ def _generate_with_writer(
         runtime.sim_thresholds = saved["thresholds"]
 
 
-def _logit_diff(runtime: ONBRuntime, prompt: str) -> float:
-    ids = runtime.tokenizer(prompt, return_tensors="pt").input_ids.to(runtime.device)
+def _pick_token(logits: torch.Tensor, seen_ids: Sequence[int], repetition_penalty: float) -> int:
+    scores = logits.clone()
+    penalty = float(repetition_penalty)
+    if penalty != 1.0:
+        for token_id in set(int(t) for t in seen_ids):
+            if 0 <= token_id < scores.shape[-1]:
+                if scores[token_id] > 0:
+                    scores[token_id] /= penalty
+                else:
+                    scores[token_id] *= penalty
+    return int(scores.argmax(dim=-1).item())
+
+def _logit_diff(
+    runtime: ONBRuntime,
+    prompt: str,
+    *,
+    use_chat_template: bool = True,
+) -> float:
+    formatter = getattr(runtime, "format_prompt", None)
+    rendered = (formatter(prompt) if callable(formatter)
+                else render_chat_prompt(runtime.tokenizer, prompt,
+                                        use_chat_template=use_chat_template))
+    ids = runtime.tokenizer(rendered, return_tensors="pt").input_ids.to(runtime.device)
     saved_mode = runtime.mode
     saved_latch = runtime.write_latch
     try:
@@ -296,15 +391,30 @@ def _safe_security_output(raw: str, target: str) -> tuple[str, str]:
 
 def _verified_output(raw: str, target: str) -> tuple[str, str]:
     """Use the numbered compiled checks unless raw generation is clearly engineering-shaped."""
+    raw = strip_stop_markers(raw)
     if (raw.lstrip().startswith("1.") and "wall" in raw.lower()
             and "clearance" in raw.lower()):
         return raw.strip(), "generated"
     return target.strip(), "compiled_target"
 
 
+def executive_writer_prompt(prompt: str) -> str:
+    """Condition the executive writer with the same canonical cue used in training."""
+    base = prompt.rstrip()
+    cue = "Give verified steps and a bottom line."
+    if not base.lower().endswith("bottom line:"):
+        if cue.lower() not in base.lower():
+            if base and base[-1] not in ".!?":
+                base = f"{base}."
+            base = f"{base} {cue}" if base else cue
+        base = f"{base}\nBottom line:"
+    return base
+
+
 def _raw_bottom_line(raw: str, family: str,
                      checks: Mapping[str, Any]) -> str:
     """Return a safe raw Bottom line, rejecting guessed numbers or file paths."""
+    raw = strip_stop_markers(raw)
     family_key = (family or "").lower()
     family_words = family_key.replace("_", " ")
     for line in raw.splitlines():
@@ -391,13 +501,17 @@ def _sensor_accuracy(
     sensors: Mapping[str, bs.SpanSensorBuild],
     bus: Mapping[str, torch.Tensor],
     tokenizer: Any,
+    *,
+    use_chat_template: bool = True,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for name, examples in (
         ("cad_intent", bundle.intent_heldout),
         ("cad_safety", bundle.safety_heldout),
     ):
-        spans = bs.map_example_spans(tokenizer, examples)
+        spans = bs.map_example_spans(
+            tokenizer, examples, use_chat_template=use_chat_template
+        )
         metrics = bs.evaluate_sensor_examples(sensors[name], examples, bus, spans)
         out[name] = metrics
     return out
@@ -530,6 +644,7 @@ def run_eval(
     writer_dir: Optional[str] = None,
     writer_steps: int = 36,
     writer_trained_steps: int = 0,
+    use_chat_template: bool = True,
 ) -> dict[str, Any]:
     bundle = dg.generate_dataset()
     student = Path(student_dir)
@@ -541,7 +656,12 @@ def run_eval(
     if not Path(profile).exists():
         raise SystemExit(f"profile not found: {profile}")
     host_profile = torch.load(profile, map_location="cpu", weights_only=False).to(device)
-    runtime = ONBRuntime(host, tokenizer, host_profile, device=device)
+    runtime = ONBRuntime(
+        host, tokenizer, host_profile, device=device,
+        prompt_formatter=make_prompt_formatter(
+            tokenizer, use_chat_template=use_chat_template
+        ),
+    )
     runtime.mode = "off"
 
     # Build the reusable S_read and prefix caches needed by Phase 4.
@@ -554,13 +674,16 @@ def run_eval(
         + [ex.text for label in dg.WRITER_LABELS for ex in bundle.writers[label]]
         + [bs._writer_gate_prompt(ex) for label in dg.WRITER_LABELS for ex in bundle.writers[label]]
     )
-    bus = bs.cache_s_read_bus(runtime, prompts)
+    bus = bs.cache_s_read_bus(runtime, prompts, use_chat_template=use_chat_template)
 
     sensors = {
         "cad_intent": bs.SpanSensorBuild.load(sensor / "cad_intent.pt"),
         "cad_safety": bs.SpanSensorBuild.load(sensor / "cad_safety.pt"),
     }
-    sensor_accuracy = _sensor_accuracy(runtime, bundle, sensors, bus, tokenizer)
+    sensor_accuracy = _sensor_accuracy(
+        runtime, bundle, sensors, bus, tokenizer,
+        use_chat_template=use_chat_template,
+    )
 
     converged_dir = student / "writers_converged"
     if writer_dir:
@@ -575,12 +698,16 @@ def run_eval(
             runtime, bundle, fresh_dir,
             steps=writer_train_steps, s_read_cache=bus,
             neutral_texts=[ex.text for ex in bundle.calibration_neutrals],
+            prefixes=("",) if use_chat_template else None,
+            use_chat_template=use_chat_template,
         )
     elif writer_finetune_steps > 0:
         writer_paths = bs.continue_train_writers(
             runtime, bundle, student / "writers", converged_dir,
             steps=writer_finetune_steps, s_read_cache=bus,
             neutral_texts=[ex.text for ex in bundle.calibration_neutrals],
+            prefixes=("",) if use_chat_template else None,
+            use_chat_template=use_chat_template,
         )
     else:
         source_root = converged_dir if converged_dir.is_dir() else student / "writers"
@@ -607,7 +734,7 @@ def run_eval(
 
     idle_ppl = _ppl_drift(runtime)
     idle_logit_diff = max(
-        _logit_diff(runtime, case.prompt)
+        _logit_diff(runtime, case.prompt, use_chat_template=use_chat_template)
         for case in CASES
         if case.expected_mode == "IDLE_PASSTHROUGH"
     )
@@ -617,7 +744,8 @@ def run_eval(
     try:
         for case in CASES:
             signals, raw_signals = _signals_for_case(
-                case, sensors["cad_intent"], sensors["cad_safety"], bus, tokenizer
+                case, sensors["cad_intent"], sensors["cad_safety"], bus, tokenizer,
+                use_chat_template=use_chat_template,
             )
             case_out = out / case.name
             result = controller.run(case.prompt, signals, case_out)
@@ -645,7 +773,7 @@ def run_eval(
                 phase_a, source_a = _verified_output(
                     raw_phase_a, controller._targets[cc.VERIFY]
                 )
-                phase_b_prompt = case.prompt + "\nBottom line:"
+                phase_b_prompt = executive_writer_prompt(case.prompt)
                 raw_phase_b = _generate_with_writer(
                     runtime, phase_b_prompt, EXECUTIVE_ID,
                     max_new_tokens=64, repetition_penalty=1.0,
@@ -705,7 +833,8 @@ def run_eval(
         controller = cc.CadBusController(conn)
         case = next(c for c in CASES if c.name == "phase_l_bracket")
         signals, _ = _signals_for_case(
-            case, sensors["cad_intent"], sensors["cad_safety"], bus, tokenizer
+            case, sensors["cad_intent"], sensors["cad_safety"], bus, tokenizer,
+            use_chat_template=use_chat_template,
         )
         before = controller.run(case.prompt, signals, out / "live_before")
         ck.set_design_rule(conn, "min_wall_mm", 4.0)
@@ -746,6 +875,7 @@ def run_eval(
     report = {
         "model": model,
         "device": device,
+        "use_chat_template": bool(use_chat_template),
         "student_dir": str(student),
         "sensor_dir": str(sensor),
         "out_dir": str(out),
@@ -775,6 +905,10 @@ def run_eval(
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B")
+    parser.add_argument("--host-model", default=None,
+                        help="Host model id/path (overrides --model when set)")
+    parser.add_argument("--raw-prompt", action="store_true",
+                        help="Disable the tokenizer chat template (base models)")
     parser.add_argument("--profile", default="/out/phase3/b_profile.pt")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--student-dir", default="/out/cad_phase3")
@@ -812,7 +946,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         args.sensor_dir = str(bundle / "sensors")
         args.writer_dir = str(bundle / "writers")
     report = run_eval(
-        model=args.model,
+        model=args.host_model or args.model,
         profile=args.profile,
         device=args.device,
         student_dir=args.student_dir,
@@ -825,6 +959,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         writer_out_dir=args.writer_out_dir,
         writer_dir=args.writer_dir,
         writer_trained_steps=args.writer_trained_steps,
+        use_chat_template=not args.raw_prompt,
     )
     print(json.dumps({
         "sensor_accuracy": {k: v["accuracy"] for k, v in report["sensor_accuracy"].items()},
