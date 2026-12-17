@@ -348,7 +348,8 @@ def _render_results(report: Mapping[str, Any], path: str | Path) -> None:
         "",
         f"Model: `{report.get('model', 'unknown')}`",
         f"Device: `{report.get('device', 'unknown')}`",
-        f"Writer finetune steps: `{report.get('writer_finetune_steps', 0)}`",
+        f"Writer finetune steps this eval: `{report.get('writer_finetune_steps', 0)}`",
+        f"Writer convergence steps: `{report.get('writer_trained_steps', 0)}`",
         "",
         "## Held-Out Sensor Readout",
         "",
@@ -430,6 +431,7 @@ def run_eval(
     results_path: str | Path,
     writer_finetune_steps: int = 0,
     writer_steps: int = 120,
+    writer_trained_steps: int = 0,
 ) -> dict[str, Any]:
     bundle = dg.generate_dataset()
     student = Path(student_dir)
@@ -593,6 +595,7 @@ def run_eval(
         "student_dir": str(student),
         "out_dir": str(out),
         "writer_finetune_steps": writer_finetune_steps,
+        "writer_trained_steps": writer_trained_steps or writer_finetune_steps,
         "h_pre_slot0_cache_prompts": prefix_cache_prompts,
         "sensor_accuracy": sensor_accuracy,
         "writer_gates": writer_gates,
@@ -622,6 +625,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--report", default="/out/cad_phase4/report.json")
     parser.add_argument("--results", default="/out/cad_phase4/RESULTS.md")
     parser.add_argument("--writer-finetune-steps", type=int, default=0)
+    parser.add_argument("--writer-trained-steps", type=int, default=0,
+                        help="Convergence steps represented by cached writer artifacts.")
     args = parser.parse_args(argv)
     report = run_eval(
         model=args.model,
@@ -632,6 +637,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         report_path=args.report,
         results_path=args.results,
         writer_finetune_steps=args.writer_finetune_steps,
+        writer_trained_steps=args.writer_trained_steps,
     )
     print(json.dumps({
         "sensor_accuracy": {k: v["accuracy"] for k, v in report["sensor_accuracy"].items()},
