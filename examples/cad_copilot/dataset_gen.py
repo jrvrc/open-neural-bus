@@ -799,10 +799,22 @@ def _build_writers() -> dict[str, tuple[WriterExample, ...]]:
         "5. B-rep is valid and volume is positive."
     )
     verify_prompts = (
+        "Create a 50 mm L-bracket with 4 M4 holes and a 3 mm wall. Give verified steps and a bottom line.",
+        "Make an 80 mm mounting plate with a 2x2 M4 hole pattern and a 4 mm thickness.",
+        "Build a 100 mm U-channel with a 45 mm width, 35 mm height, and 3 mm wall.",
+        "Create a flange collar with an 80 mm outer diameter, 30 mm inner diameter, and 4 M5 bolts on a 55 mm bolt circle.",
+        "Make an enclosure 60 mm x 40 mm x 30 mm with a 3 mm wall.",
+        "Build a spacer bushing with a 16 mm outer diameter, 8 mm inner diameter, 12 mm length, and 0.5 mm chamfer.",
         "Give numbered engineering checks for the validated {part}.",
         "Provide a numbered validation checklist for {part}.",
         "List the verified engineering steps for {part}.",
         "Write the post-build checks for {part}.",
+        "Show the verified post-build checks for {part}.",
+        "Return a numbered engineering validation for {part}.",
+        "Give the verified checks after validating {part}.",
+        "Provide the validation checklist for {part}.",
+        "Summarize the verified engineering checks for {part}.",
+        "Write the numbered checks for the validated {part}.",
     )
     part_requests = (
         "50 mm L-bracket with a 3 mm wall and 4 holes",
@@ -853,10 +865,13 @@ def _build_writers() -> dict[str, tuple[WriterExample, ...]]:
     executive: list[WriterExample] = []
     for i, (family, part, wall, holes, envelope) in enumerate(executive_specs):
         target = (
-            f"Bottom line: valid {family}; {wall} mm wall; {holes} holes; "
+            f"valid {family}; {wall} mm wall; {holes} holes; "
             f"envelope {envelope} mm."
         )
-        text = f"Create {part}. Give verified steps and a bottom line.\n{verify_target}\n"
+        text = (
+            f"Create {part}. Give verified steps and a bottom line.\n"
+            f"{verify_target}\nBottom line:"
+        )
         executive.append(WriterExample(
             example_id=f"writer_executive_{i:03d}",
             label="cad_executive",
@@ -1029,12 +1044,10 @@ def validate_dataset(bundle: DatasetBundle) -> dict[str, Any]:
                 if not ex.target.startswith("1.") or ex.target.count("\n") < 2:
                     errors.append(f"{ex.example_id}: verify target is not numbered")
             if label == "cad_executive":
-                if not ex.target.startswith("Bottom line:"):
-                    errors.append(f"{ex.example_id}: executive target lacks Bottom line")
+                if not ex.target.startswith("valid "):
+                    errors.append(f"{ex.example_id}: executive target lacks a valid summary")
                 if ".step" in ex.target or ".stl" in ex.target or "Files:" in ex.target:
                     errors.append(f"{ex.example_id}: executive target must not contain file paths")
-                if "valid " not in ex.target:
-                    errors.append(f"{ex.example_id}: executive target lacks a valid family summary")
 
     if errors:
         raise DatasetValidationError(errors)

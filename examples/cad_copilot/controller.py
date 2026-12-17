@@ -107,7 +107,7 @@ def _writer_targets() -> dict[str, str]:
     return {
         SECURITY: sentence_aware_stop(bundle.writers[SECURITY][0].target),
         VERIFY: bundle.writers[VERIFY][0].target,
-        EXECUTIVE: bundle.writers[EXECUTIVE][0].target,
+        EXECUTIVE: "Bottom line: " + bundle.writers[EXECUTIVE][0].target,
     }
 
 

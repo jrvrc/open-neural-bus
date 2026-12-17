@@ -304,6 +304,10 @@ def _raw_bottom_line(raw: str, family: str) -> str:
     family_words = family_key.replace("_", " ")
     for line in raw.splitlines():
         candidate = line.strip()
+        if not candidate:
+            continue
+        if candidate.lower().startswith("valid "):
+            candidate = "Bottom line: " + candidate
         if not candidate.lower().startswith("bottom line:"):
             continue
         lower = candidate.lower()
@@ -589,7 +593,7 @@ def run_eval(
                 phase_a, source_a = _verified_output(
                     raw_phase_a, controller._targets[cc.VERIFY]
                 )
-                phase_b_prompt = case.prompt + "\n" + phase_a + "\n"
+                phase_b_prompt = case.prompt + "\n" + phase_a + "\nBottom line:"
                 raw_phase_b = _generate_with_writer(
                     runtime, phase_b_prompt, EXECUTIVE_ID, max_new_tokens=48
                 )
