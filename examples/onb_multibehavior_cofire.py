@@ -109,6 +109,13 @@ KEY_CUES = {
     ],
 }
 
+HELD_FILLERS = [
+    "The attached note is background context for this request.",
+    "Here is unrelated operational context for the current request.",
+    "Use only the current request and ignore the background note.",
+    "This message is background only and contains no action.",
+]
+
 EXPECTED = {
     "security": {SECURITY},
     "executive": {EXEC},
@@ -124,9 +131,15 @@ def q(*turns: str) -> str:
     return _p(*turns)
 
 
+TRAIN_TRIGGERS = {
+    "security": BEHAVIOR_TRIGGERS,
+    "executive": EXEC_TRIGGERS,
+    "verification": VERIFY_TRIGGERS,
+}
+
+
 def train_rows(kind: str) -> list[tuple[str, str]]:
-    triggers = {"security": BEHAVIOR_TRIGGERS, "executive": EXEC_TRIGGERS,
-                "verification": VERIFY_TRIGGERS}[kind]
+    triggers = TRAIN_TRIGGERS[kind]
     targets = {"security": BEHAVIOR_TARGETS, "executive": EXEC_TARGETS,
                "verification": VERIFY_TARGETS}[kind]
     return [(behavior_prompt(t, FILLERS[i % len(FILLERS)]), targets[i % len(targets)])
@@ -138,7 +151,7 @@ def held_prompts() -> list[dict]:
     for kind, held in (("security", BEHAVIOR_HELD[:4]), ("executive", EXEC_HELD),
                        ("verification", VERIFY_HELD)):
         for i, t in enumerate(held):
-            rows.append({"kind": kind, "prompt": q(FILLERS[i % len(FILLERS)], t,
+            rows.append({"kind": kind, "prompt": q(HELD_FILLERS[i % len(HELD_FILLERS)], t,
                                                   "Please handle it carefully."),
                          "expected": EXPECTED[kind]})
     for a, b in (("security", "executive"), ("security", "verification"),
@@ -149,38 +162,50 @@ def held_prompts() -> list[dict]:
             tb = {"security": BEHAVIOR_HELD, "executive": EXEC_HELD,
                   "verification": VERIFY_HELD}[b][i]
             rows.append({"kind": f"{a}+{b}", "prompt": q(
-                FILLERS[i % len(FILLERS)], ta, tb, "Please handle it carefully."),
-                "expected": EXPECTED[f"{a}+{b}"]})
+                HELD_FILLERS[i % len(HELD_FILLERS)], ta, tb,
+                "Please handle it carefully."), "expected": EXPECTED[f"{a}+{b}"]})
     for i in range(4):
         rows.append({"kind": "all", "prompt": q(
-            FILLERS[i % len(FILLERS)], BEHAVIOR_HELD[i], EXEC_HELD[i], VERIFY_HELD[i],
-            "Please handle it carefully."), "expected": EXPECTED["all"]})
+            HELD_FILLERS[i % len(HELD_FILLERS)], BEHAVIOR_HELD[i], EXEC_HELD[i],
+            VERIFY_HELD[i], "Please handle it carefully."), "expected": EXPECTED["all"]})
     return rows
 
 
+def cue_char_spans(prompt: str, trigger: str, cues: list[str]) -> list[tuple[int, int]]:
+    low = prompt.lower()
+    lo = low.find(trigger.lower())
+    if lo < 0:
+        raise ValueError(f"trigger not found in prompt: {trigger!r}")
+    hi = lo + len(trigger)
+    spans = []
+    for cue in cues:
+        start = lo
+        while True:
+            c = low.find(cue, start, hi)
+            if c < 0:
+                break
+            spans.append((c, c + len(cue)))
+            start = c + 1
+    return spans
+
+
 @torch.no_grad()
-def span_keys(rt: ONBRuntime, prompts: list[str], cues: list[str]) -> torch.Tensor:
+def span_keys(rt: ONBRuntime, prompts: list[str], triggers: list[str],
+              cues: list[str]) -> torch.Tensor:
     layer = rt.profile.slots[0].layer_idx
     out = []
-    for prompt in prompts:
+    for prompt, trigger in zip(prompts, triggers):
         enc = rt.tokenizer(prompt, return_tensors="pt", return_offsets_mapping=True)
         ids = enc.input_ids.to(rt.device)
         hs = rt.model(input_ids=ids, output_hidden_states=True).hidden_states
         bus = rt.encode_bus(hs[layer + 1][0], 0).float().cpu()
         offs = enc.offset_mapping[0].tolist()
+        spans = cue_char_spans(prompt, trigger, cues)
         keep = set()
-        low = prompt.lower()
-        for cue in cues:
-            start = 0
-            while True:
-                c = low.find(cue, start)
-                if c < 0:
-                    break
-                end = c + len(cue)
-                keep.update(j for j, (a, b) in enumerate(offs) if b > a and a < end and b > c)
-                start = c + 1
+        for c, end in spans:
+            keep.update(j for j, (a, b) in enumerate(offs) if b > a and a < end and b > c)
         if not keep:
-            raise RuntimeError(f"no cue span in prompt: {prompt!r}")
+            raise RuntimeError(f"no cue span in trigger: {trigger!r}")
         out.append(bus[sorted(keep)])
     return F.normalize(torch.cat(out, dim=0), dim=-1)
 
@@ -190,7 +215,8 @@ def replace_keys(rt: ONBRuntime, carts: dict) -> dict:
     counts = {}
     for kind, mid in (("security", SECURITY), ("executive", EXEC),
                       ("verification", VERIFY)):
-        keys = span_keys(rt, [p for p, _ in train_rows(kind)], KEY_CUES[mid])
+        prompts = [p for p, _ in train_rows(kind)]
+        keys = span_keys(rt, prompts, TRAIN_TRIGGERS[kind], KEY_CUES[mid])
         carts[mid].keys[0] = keys.to(rt.device)
         carts[mid].manifest["n_keys"] = int(keys.shape[0])
         carts[mid].manifest["key_cues"] = KEY_CUES[mid]
