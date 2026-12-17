@@ -59,21 +59,33 @@ class TrainingVariant:
         return self.target_ids.numel() == 1
 
 
-def _build_training_variants(runtime: ONBRuntime, dataset: List[Tuple[str, str]]) -> List[TrainingVariant]:
+def _format_prompt(runtime: ONBRuntime, prompt: str) -> str:
+    formatter = getattr(runtime, "format_prompt", None)
+    return formatter(prompt) if callable(formatter) else prompt
+
+
+def _build_training_variants(
+    runtime: ONBRuntime,
+    dataset: List[Tuple[str, str]],
+    prefixes: Optional[Sequence[str]] = None,
+) -> List[TrainingVariant]:
     """Tokenizes targets verbatim (single- or multi-token).
 
     Targets MUST be written as they appear **in context** -- include the leading space for a word
     that follows a prompt (``" France"``, not ``"France"``). Otherwise training fits the
     prefix/subword token instead of the token the model emits at inference.
     """
+    pool = PREFIX_POOL if prefixes is None else prefixes
     variants: List[TrainingVariant] = []
     for prompt, target in dataset:
         t_ids = runtime.tokenizer.encode(target, add_special_tokens=False)
         if not t_ids:
             raise ValueError(f"Target '{target}' tokenizes to an empty sequence.")
         p_variants = [
-            runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
-            for pref in PREFIX_POOL
+            runtime.tokenizer(
+                _format_prompt(runtime, pref + prompt), return_tensors="pt"
+            ).input_ids.to(runtime.device)
+            for pref in pool
         ]
         variants.append(
             TrainingVariant(
@@ -144,6 +156,7 @@ def train_cartridge(
     contrastive_margin: float = 0.0,
     neutral_texts: Optional[Sequence[str]] = None,
     key_slots: Optional[Sequence[int]] = None,
+    prefixes: Optional[Sequence[str]] = None,
 ) -> Cartridge:
     """Trains a host-agnostic .nmod cartridge inside the canonical K_bus space.
 
@@ -177,7 +190,7 @@ def train_cartridge(
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=3e-4)
 
-    variants = _build_training_variants(runtime, dataset)
+    variants = _build_training_variants(runtime, dataset, prefixes=prefixes)
     rng = random.Random(seed)
 
     for step in range(1, steps + 1):
@@ -229,6 +242,7 @@ def adapt_cartridge(
     steps: int = 30,
     lr: float = 5e-3,
     verbose: bool = True,
+    prefixes: Optional[Sequence[str]] = None,
 ) -> Cartridge:
     """1-shot cross-host re-seating: keys and `down.weight` stay frozen, only `up.weight` adapts."""
     runtime.mount(cartridge)
@@ -239,7 +253,7 @@ def adapt_cartridge(
     opt = torch.optim.AdamW(up_params, lr=lr, weight_decay=0.0)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.1)
 
-    variants = _build_training_variants(runtime, dataset)
+    variants = _build_training_variants(runtime, dataset, prefixes=prefixes)
     for step in range(1, steps + 1):
         opt.zero_grad()
         total_loss = 0.0
@@ -295,7 +309,9 @@ def collect_teacher_topk(
         runtime.mode = "train"
         for prompt in prompts:
             for pref in prefixes:
-                p_ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+                p_ids = runtime.tokenizer(
+                    _format_prompt(runtime, pref + prompt), return_tensors="pt"
+                ).input_ids.to(runtime.device)
                 logits = runtime.model(input_ids=p_ids).logits[0, -1, :].float()
                 k = min(int(top_k), logits.numel())
                 vals, idx = torch.topk(logits, k)
@@ -482,7 +498,9 @@ def collect_prompt_teacher_targets(runtime: ONBRuntime, prompts: Sequence[str]) 
     try:
         runtime.mode = "train"
         for prompt in prompts:
-            enc = runtime.tokenizer(prompt, return_tensors="pt").to(runtime.device)
+            enc = runtime.tokenizer(
+                _format_prompt(runtime, prompt), return_tensors="pt"
+            ).to(runtime.device)
             logits = runtime.model(**enc).logits[:, -1, :]
             targets.append(int(logits.argmax(dim=-1).item()))
     finally:
@@ -644,7 +662,9 @@ def register_cartridge_keys(
         handle = get_hidden_layers(runtime.model)[layer].register_forward_hook(cap_hook)
         for prompt in prompts:
             for pref in prefixes:
-                ids = runtime.tokenizer(pref + prompt, return_tensors="pt").input_ids.to(runtime.device)
+                ids = runtime.tokenizer(
+                    _format_prompt(runtime, pref + prompt), return_tensors="pt"
+                ).input_ids.to(runtime.device)
                 runtime.model(input_ids=ids)
         handle.remove()
 
@@ -673,7 +693,9 @@ def register_cartridge_keys(
         n_handle = get_hidden_layers(runtime.model)[entry_layer].register_forward_hook(cap_neutral)
         try:
             for txt in neutral_texts:
-                enc = runtime.tokenizer(txt, return_tensors="pt").to(runtime.device)
+                enc = runtime.tokenizer(
+                    _format_prompt(runtime, txt), return_tensors="pt"
+                ).to(runtime.device)
                 runtime.model(**enc)
         finally:
             n_handle.remove()
@@ -731,7 +753,9 @@ def adapt_cascade_cartridge(
             opt.zero_grad()
             total = 0.0
             for prompt, target_text in chosen:
-                enc = runtime.tokenizer(prompt, return_tensors="pt").to(runtime.device)
+                enc = runtime.tokenizer(
+                    _format_prompt(runtime, prompt), return_tensors="pt"
+                ).to(runtime.device)
                 logits = runtime.model(**enc).logits[0, -1, :]
                 tid = runtime.tokenizer.encode(target_text, add_special_tokens=False)[0]
                 total = total + F.cross_entropy(logits, torch.tensor(tid, device=runtime.device))

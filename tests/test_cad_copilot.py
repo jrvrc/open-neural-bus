@@ -68,6 +68,24 @@ def test_every_family_is_a_valid_brep_and_exports_step_and_stl(conn, tmp_path, f
     assert not list(out.glob("*.tmp"))
 
 
+def test_l_bracket_has_four_through_clearance_holes(conn):
+    import build123d as b3d
+
+    built = ck.build_from_db(conn, "l_bracket", {
+        "width": 50.0, "thickness": 3.0, "hole_count": 4, "fastener_size": "M4",
+    })
+    assert built.checks["hole_count"] == 4
+    holes = []
+    for face in built.shape.faces():
+        if face.geom_type != b3d.GeomType.CYLINDER:
+            continue
+        box = face.bounding_box()
+        size = (box.max.X - box.min.X, box.max.Y - box.min.Y, box.max.Z - box.min.Z)
+        if all(abs(a - b) < 1e-6 for a, b in zip(size, (4.5, 4.5, 3.0))):
+            holes.append(face)
+    assert len(holes) == 4
+
+
 def test_parsed_prompt_builds_and_exports(conn, tmp_path):
     parsed = pp.parse_request(
         "Give verified steps and bottom line for a 50mm L-bracket "
@@ -639,3 +657,177 @@ def test_phase4_writer_output_postconditions():
     )
     assert source8 == "compiled_target"
     assert wrong.startswith("Bottom line: valid l_bracket; 3 mm wall; 4 holes;")
+
+
+def test_executive_writer_prompt_adds_canonical_cue_once():
+    cue = "Give verified steps and a bottom line."
+    bare = rce.executive_writer_prompt("Make an 80 mm mounting plate.")
+    assert bare.endswith(f" {cue}\nBottom line:")
+    assert bare.count(cue) == 1
+    cued = rce.executive_writer_prompt(
+        "Create a 50 mm L-bracket. Give verified steps and a bottom line."
+    )
+    assert cued.endswith("\nBottom line:")
+    assert cued.count(cue) == 1
+    assert rce.executive_writer_prompt(bare) == bare
+
+
+class _FakeChatTokenizer:
+    """Offline ChatML tokenizer with whitespace token offsets."""
+
+    chat_template = "chatml"
+    eos_token = "<|endoftext|>"
+    eos_token_id = 151643
+    pad_token = "<|endoftext|>"
+    unk_token_id = 0
+
+    def __init__(self):
+        self.vocab = {
+            "<|endoftext|>": 151643,
+            "<|im_end|>": 151645,
+            "<|im_start|>": 151644,
+        }
+
+    def get_vocab(self):
+        return dict(self.vocab)
+
+    def convert_tokens_to_ids(self, token):
+        return self.vocab.get(token, self.unk_token_id)
+
+    def apply_chat_template(self, messages, tokenize=False,
+                            add_generation_prompt=True):
+        assert tokenize is False
+        parts = []
+        for message in messages:
+            if message["role"] == "system":
+                parts.append(
+                    f"<|im_start|>system\n{message['content']}<|im_end|>\n"
+                )
+        for message in messages:
+            if message["role"] == "user":
+                parts.append(
+                    f"<|im_start|>user\n{message['content']}<|im_end|>\n"
+                )
+        if add_generation_prompt:
+            parts.append("<|im_start|>assistant\n")
+        return "".join(parts)
+
+    def _spans(self, text):
+        import re
+
+        return [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+
+    def __call__(self, text, return_offsets_mapping=False,
+                 add_special_tokens=False, return_tensors=None):
+        spans = self._spans(text)
+        if return_offsets_mapping:
+            return {"offset_mapping": spans, "input_ids": list(range(len(spans)))}
+        if return_tensors is not None:
+            return SimpleNamespace(
+                input_ids=torch.arange(len(spans), dtype=torch.long).unsqueeze(0)
+            )
+        return {"input_ids": list(range(len(spans))), "offset_mapping": spans}
+
+    def encode(self, text, add_special_tokens=False):
+        return list(range(len(self._spans(text))))
+
+
+def test_chatml_trigger_span_alignment_matches_raw_and_template_tokens():
+    from onb.chat import span_token_indices_for_prompt, token_offsets
+
+    tokenizer = _FakeChatTokenizer()
+    prompt = "Please create a 50 mm L-bracket."
+    trigger = "create"
+    start = prompt.index(trigger)
+    char_span = (start, start + len(trigger))
+
+    raw_indices, raw_text = span_token_indices_for_prompt(
+        tokenizer, prompt, [char_span], use_chat_template=False
+    )
+    chat_indices, chat_text = span_token_indices_for_prompt(
+        tokenizer, prompt, [char_span], use_chat_template=True
+    )
+    assert raw_text == prompt
+    assert "<|im_start|>user\n" in chat_text
+    assert raw_indices == [1]
+    assert chat_indices and chat_indices != raw_indices
+    assert chat_indices[0] != 0  # never the <|im_start|>user template token
+
+    raw_offsets = token_offsets(tokenizer, raw_text)
+    chat_offsets = token_offsets(tokenizer, chat_text)
+    raw_token_text = [
+        raw_text[s:e] for s, e in (raw_offsets[i] for i in raw_indices)
+    ]
+    chat_token_text = [
+        chat_text[s:e] for s, e in (chat_offsets[i] for i in chat_indices)
+    ]
+    assert raw_token_text == chat_token_text == ["create"]
+
+    examples = [dg.Example(
+        example_id="align",
+        task="cad_intent",
+        label="CREATE_PART",
+        text=prompt,
+        trigger_spans=(char_span,),
+        split="train",
+    )]
+    raw_map = bs.map_example_spans(
+        tokenizer, examples, use_chat_template=False
+    )["align"]
+    chat_map = bs.map_example_spans(
+        tokenizer, examples, use_chat_template=True
+    )["align"]
+    assert raw_map.token_indices == (1,)
+    assert chat_map.token_indices == (2,)
+    raw_trigger = raw_text[raw_offsets[1][0]:raw_offsets[1][1]]
+    chat_trigger = chat_text[chat_offsets[2][0]:chat_offsets[2][1]]
+    assert raw_trigger == chat_trigger == "create"
+
+    doc = dg.Example(
+        example_id="doc",
+        task="neutral",
+        label="NONE",
+        text="What is the difference between STEP and STL?",
+        trigger_spans=(),
+        split="heldout",
+    )
+    doc_map = bs.map_example_spans(
+        tokenizer, [doc], use_chat_template=True
+    )["doc"]
+    assert doc_map.token_indices == ()
+
+
+def test_chatml_and_im_end_stop_token_handling():
+    from onb.chat import stop_token_ids, strip_stop_markers
+
+    tokenizer = _FakeChatTokenizer()
+    assert stop_token_ids(tokenizer) == [151643, 151645]
+    assert strip_stop_markers("answer<|im_end|> junk") == "answer"
+    assert strip_stop_markers("answer<|endoftext|>junk") == "answer"
+
+    assert cc.sentence_aware_stop(
+        "CAD export blocked: unsafe wall.<|im_end|> trailing junk"
+    ) == "CAD export blocked: unsafe wall."
+    raw, source = rce._safe_security_output(
+        "CAD export blocked: unsafe wall.<|im_end|> trailing",
+        "Blocked: unsafe wall.",
+    )
+    assert raw == "CAD export blocked: unsafe wall."
+    assert source == "generated"
+    verify, source_v = rce._verified_output(
+        "1. Wall thickness passes.\n2. Fastener clearance passes.<|im_end|>",
+        "compiled",
+    )
+    assert verify.startswith("1.") and source_v == "generated"
+    result = SimpleNamespace(
+        checks={"wall_mm": 3, "nominal_envelope_mm": [50, 30, 40], "hole_count": 4},
+        family="l_bracket",
+        exports={"step": "exports/l_bracket.step", "stl": "exports/l_bracket.stl"},
+    )
+    executive, source_e = rce._executive_output(
+        result,
+        "Bottom line: valid l_bracket; 3 mm wall; 4 holes; "
+        "envelope 50 x 30 x 40 mm.<|im_end|>",
+    )
+    assert source_e == "generated"
+    assert "Files: exports/l_bracket.step, exports/l_bracket.stl" in executive
