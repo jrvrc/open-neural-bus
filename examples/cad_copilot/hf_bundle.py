@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
-DEFAULT_HF_REPO = "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b"
+DEFAULT_HF_REPO = "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"
 DEFAULT_REPO_TYPE = "model"
 
 REQUIRED_FILES = (

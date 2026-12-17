@@ -4,7 +4,7 @@
 
 **Spec `ONB-0.1.0` · Runtime `v0.6.0`**
 
-[Hugging Face model: `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
+[Hugging Face model: `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
 
 [Spec](SPEC.md) · [Whitepaper](WHITEPAPER.md) · [Apache-2.0](LICENSE)
 
@@ -77,17 +77,22 @@ pytest
 
 **Download and run the published CAD Copilot bundle** (from the repo root):
 
+The recommended default is the ChatML-calibrated `Qwen/Qwen2.5-1.5B-Instruct` bundle:
+
 ```python
 from huggingface_hub import snapshot_download
 
-# repo_type defaults to "model"
-bundle = snapshot_download("jrvr16f84/onb-cad-copilot-qwen2.5-1.5b")
+# Recommended default: Instruct + ChatML
+bundle = snapshot_download("jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct")
 print(bundle)
+
+# Alternative: legacy base-model bundle (kept for reproducibility)
+legacy = snapshot_download("jrvr16f84/onb-cad-copilot-qwen2.5-1.5b")
 ```
 
 ```bash
 python examples/cad_copilot/run_cad_eval.py \
-  --from-hf jrvr16f84/onb-cad-copilot-qwen2.5-1.5b \
+  --from-hf jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct \
   --writer-trained-steps 40 \
   --device cuda \
   --out-dir ./cad_out \
@@ -173,7 +178,7 @@ Follow-up edits such as `Now make the wall 4 mm` merge onto the active part; idl
 
 All five deterministic controller cases passed.
 
-### Table B — CAD Copilot (`Qwen2.5-1.5B`, T4)
+### Table B — CAD Copilot (`Qwen/Qwen2.5-1.5B-Instruct`, ChatML, T4)
 
 | Check | Verified |
 | :--- | :--- |
@@ -181,7 +186,7 @@ All five deterministic controller cases passed.
 | `cad_safety` held-out accuracy | **`44/45 = 97.78%`** |
 | raw writer outputs accepted | **`14/15`** (`security 3/3`, `verify 6/6`, `executive 5/6`) |
 | neutral false fires | **`0/50`** calibration + **`0/500`** held-out, per writer |
-| idle drift | `22.8185 → 22.8185`; **`0.0000%`** |
+| idle drift | `26.2160 → 26.2160`; **`0.0000%`** |
 | build123d exports | **`6/6`** families; valid `.step` + `.stl` |
 | live rule mutation | `min_wall_mm 2.0 → 4.0`; 3 mm bracket blocked; **`0` exports** |
 
@@ -208,13 +213,15 @@ Bounded negative results are recorded with exact tables and reproduction notes i
 - **Low-step 50-tenant entity mapping:** best 20-step `org_resolver` is **`41.7%`**; accepted boundary, not a pass. [Details](EXPERIMENTS.md)
 - **Independent multi-writer blending:** pair contract **`0/12`** under `λ = 0.85` Gram-Schmidt **and** **`0/12`** under virtual-KV slots (triples `0/4`; best virtual-KV singles `9/12`). Archived/unmerged. [Details](EXPERIMENTS.md)
 
-**Serve a local bundle over the OpenAI-compatible API:**
+**Serve the recommended bundle over the OpenAI-compatible API:**
 
 ```bash
 onb serve \
-  --bundle ./cad_bundle \
-  --host-model Qwen/Qwen2.5-1.5B-Instruct \
+  --bundle jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct \
   --port 8000
+# The bundle's host_profile.pt supplies Qwen/Qwen2.5-1.5B-Instruct and ChatML.
+# Use --bundle ./cad_bundle for a local directory, or override --host-model.
+# Legacy base-model bundle: --bundle jrvr16f84/onb-cad-copilot-qwen2.5-1.5b
 # optional privacy airgap forwarding for clean IDLE_PASSTHROUGH turns only:
 #   --upstream-url https://api.example.com/v1 --upstream-api-key-env OPENAI_API_KEY
 ```

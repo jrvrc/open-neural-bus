@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- **ChatML-calibrated CAD Copilot default**: published
+  `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct` with an Instruct host profile,
+  `cad_intent` / `cad_safety` sensors, three 40-step `.nmod` writers, the SQLite catalog,
+  and a sanitized evaluation report. `--from-hf` now defaults to this bundle.
+
+### Changed
+- CAD evaluation and student-compilation defaults now target
+  `Qwen/Qwen2.5-1.5B-Instruct`; the README and CAD results point at the Instruct bundle.
+
 ## [0.6.0] - 2026-12-17
 
 ### Added
