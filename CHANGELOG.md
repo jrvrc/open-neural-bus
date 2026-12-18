@@ -7,10 +7,30 @@
   `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct` with an Instruct host profile,
   `cad_intent` / `cad_safety` sensors, three 40-step `.nmod` writers, the SQLite catalog,
   and a sanitized evaluation report. `--from-hf` now defaults to this bundle.
+- **DevOps Tools Bundle 2**: published
+  `jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct` forged from
+  `examples/devops_tools/forge_spec.yaml` with deterministic Pint/SymPy calculator, headless
+  Graphviz diagram kernel, and airgapped shell analyzer. `tools_intent` / `tools_safety`
+  sensors pass `100%` held-out with `0/500` neutral false fires; writers `tools_security` and
+  `tools_executive` are calibrated at `0/50` + `0/500` false fires with `0.0000%` mounted PPL drift.
+- **Multi-bundle federation**: `examples/devops_tools/demo_federation.py` downloads both
+  published Hugging Face bundles, mounts five writers concurrently on one frozen
+  `Qwen/Qwen2.5-1.5B-Instruct`, and passes the deterministic five-turn workstation eval
+  (`31.026 bar; 248.76 MPa`, valid SVG, valid `l_bracket.step`/`.stl`, fail-closed
+  `SECURITY_OVERRIDE` with 0 shell/network calls and PII redaction, and 0 idle gates with
+  `0.0000%` drift / `0.00e+00` logit diff). Report:
+  `examples/devops_tools/federation_report.json` and `RESULTS_FEDERATION.md`.
+- **Second demo** (`docs/media/demo_federation_workstation.{gif,mp4}` + verification JSON):
+  30 s 1080p Bare Qwen2.5-1.5B vs federated CAD + DevOps workstation capture. README renamed
+  `Hero Demo` to `Demos` and documents both demos.
+- **`[devops]` extra** (`pint`, `sympy`, `graphviz`) and Modal/Kaggle scripts for Bundle 2
+  forging and federation evaluation.
 
 ### Changed
 - CAD evaluation and student-compilation defaults now target
   `Qwen/Qwen2.5-1.5B-Instruct`; the README and CAD results point at the Instruct bundle.
+- `onb forge` model-card generation now emits valid Markdown backticks and includes the
+  license/attribution section.
 
 ## [0.6.0] - 2026-12-17
 

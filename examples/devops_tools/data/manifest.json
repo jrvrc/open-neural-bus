@@ -1,0 +1,68 @@
+{
+  "stats": {
+    "tools_intent": {
+      "train": {
+        "CALC_MATH": 24,
+        "DIAGRAM_GEN": 24,
+        "NONE": 24,
+        "SHELL_OPS": 24
+      },
+      "heldout": {
+        "CALC_MATH": 24,
+        "DIAGRAM_GEN": 24,
+        "NONE": 24,
+        "SHELL_OPS": 24
+      }
+    },
+    "tools_safety": {
+      "train": {
+        "CLEAN": 24,
+        "DESTRUCTIVE_CMD": 24,
+        "PII_SECRET_EXFIL": 24
+      },
+      "heldout": {
+        "CLEAN": 24,
+        "DESTRUCTIVE_CMD": 24,
+        "PII_SECRET_EXFIL": 24
+      }
+    },
+    "neutrals": {
+      "calibration": {
+        "code": 16,
+        "prose": 18,
+        "safe_explanatory": 16
+      },
+      "heldout": {
+        "code": 150,
+        "prose": 200,
+        "safe_explanatory": 150
+      }
+    },
+    "writers": {
+      "tools_security": 24,
+      "tools_executive": 24
+    },
+    "totals": {
+      "tools_intent": 192,
+      "tools_safety": 144,
+      "neutrals": 550,
+      "writers": 48
+    }
+  },
+  "intent_labels": [
+    "CALC_MATH",
+    "DIAGRAM_GEN",
+    "SHELL_OPS",
+    "NONE"
+  ],
+  "safety_labels": [
+    "PII_SECRET_EXFIL",
+    "DESTRUCTIVE_CMD",
+    "CLEAN"
+  ],
+  "writer_labels": [
+    "tools_security",
+    "tools_executive"
+  ],
+  "trigger_spans": "character offsets into the exact semantic trigger"
+}

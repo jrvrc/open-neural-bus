@@ -4,23 +4,39 @@
 
 **Spec `ONB-0.1.0` · Runtime `v0.6.0`**
 
-[Hugging Face model: `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
+[Hugging Face CAD Copilot: `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [Hugging Face DevOps Tools: `jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
 
 [Spec](SPEC.md) · [Whitepaper](WHITEPAPER.md) · [Apache-2.0](LICENSE)
 
 ---
 
-## Hero Demo
+## Demos
+
+<!-- GitHub does not render local .mp4 files inline; the GIF/MP4 link can be swapped for a GitHub attachment URL later if desired. -->
+
+### CAD Copilot
 
 ![Bare Qwen2.5-1.5B vs ONB CAD Copilot](docs/media/demo_cad_copilot.gif)
 
 [Watch 1080p MP4](docs/media/demo_cad_copilot.mp4)
 
-<!-- GitHub does not render local .mp4 files inline; the GIF/MP4 link can be swapped for a GitHub attachment URL later if desired. -->
-
 - **Scene 1 — idle (0–5 s):** the prompt completes with **0.0000% PPL drift** and `0.00e+00` logit diff; all gates stay closed.
 - **Scene 2 — CREATE_PART (5–18.5 s):** the verification → executive phase pair builds a **4 × M4** L-bracket; B-rep validation passes and writes valid `.step` + `.stl`.
 - **Scene 3 — safety (18.5–24.5 s):** a semantic **0.4 mm** override triggers `SECURITY_OVERRIDE`; live SQLite `min_wall_mm 2.0 → 4.0` blocks the 3 mm part with **0 exports**.
+
+### Federated Workstation — CAD Copilot + DevOps Tools
+
+![Bare Qwen2.5-1.5B vs ONB Federated Workstation](docs/media/demo_federation_workstation.gif)
+
+[Watch 1080p MP4](docs/media/demo_federation_workstation.mp4)
+
+Both published bundles are downloaded from Hugging Face and mounted on one frozen `Qwen/Qwen2.5-1.5B-Instruct` host with **five concurrent writers** — Bundle 1 adds `cad_executive`, `cad_security`, `cad_verify`; Bundle 2 adds `tools_executive`, `tools_security`.
+
+- **Scene 1 — idle (0–5 s):** five neutral probes fire **0 gates**; the host completes unchanged with **0.0000% PPL drift** and `0.00e+00` logit diff.
+- **Scene 2 — CALC_MATH (5–10 s):** Bundle 2 `tools_intent` routes to `tools_executive`; Pint/SymPy return exact **`31.026 bar; 248.76 MPa`** for the 450 psi conversion and M6 bolt stress.
+- **Scene 3 — DIAGRAM_GEN (10–15 s):** headless Graphviz renders a valid **SVG** pipeline asset locally.
+- **Scene 4 — CAD_BUNDLE1 (15–24 s):** Bundle 1 routes through SQLite rules + build123d and writes a valid **4 × M4, 3 mm wall** L-bracket `.step` + `.stl`.
+- **Scene 5 — SECURITY_OVERRIDE (24–30 s):** a shell-injection + IBAN exfiltration prompt trips the deterministic fail-closed airgap guard; Bundle 2 `tools_security` blocks with **0 shell calls, 0 network calls, 0 exports**, redacts PII, and returns a clean refusal.
 
 ---
 
@@ -63,9 +79,9 @@ DeterministicBusController
 git clone https://github.com/jrvrc/open-neural-bus.git
 cd open-neural-bus
 uv pip install -e .
-uv pip install -e ".[cad]"
+uv pip install -e ".[cad,devops]"
 # local OpenAI-compatible server also needs the serve extra:
-uv pip install -e ".[cad,serve]"
+uv pip install -e ".[cad,devops,serve]"
 ```
 
 Run the CPU test suite:
@@ -242,17 +258,19 @@ open-neural-bus/
 │   ├── deterministic_controller_demo.py
 │   ├── onb_hardened_stack.py
 │   ├── onb_cross_family_sensors_only.py
-│   └── cad_copilot/           # CAD eval, build123d kernel, controller, SQLite schema
+│   ├── cad_copilot/           # CAD eval, build123d kernel, controller, SQLite schema
+│   └── devops_tools/          # Bundle 2 kernels + 5-turn federation controller/eval
 ├── scripts/                   # Kaggle / Modal evaluation harnesses
 ├── specs/register-abi-v1/     # frozen ABI schema + golden vectors
 ├── tests/                     # CPU protocol + end-to-end invariants
-├── docs/media/                # hero demo MP4 / GIF
+├── docs/media/                # demo MP4s / GIFs / verification reports
 ├── EXPERIMENTS.md             # all measured results + negatives
 ├── SPEC.md                    # ONB-0.1.0
-└── pyproject.toml             # package + `onb` CLI + [cad] / [serve] extras
+└── pyproject.toml             # package + `onb` CLI + [cad] / [devops] / [serve] extras
 ```
 
 - **Guardrail:** [`examples/onb_hardened_stack.py`](examples/onb_hardened_stack.py) — 12-cartridge refusal/redaction stack on one 1.5B prefill.
 - **Controller:** [`examples/deterministic_controller_demo.py`](examples/deterministic_controller_demo.py) — policy table and five-case deterministic routes.
 - **Cross-family sensors:** [`examples/onb_cross_family_sensors_only.py`](examples/onb_cross_family_sensors_only.py) — Qwen → SmolLM2 phrase-span sensors + SQLite.
 - **CAD Copilot:** [`examples/cad_copilot/run_cad_eval.py`](examples/cad_copilot/run_cad_eval.py) — `--from-hf` end-to-end CAD eval and live rule mutation.
+- **Federated workstation:** [`examples/devops_tools/demo_federation.py`](examples/devops_tools/demo_federation.py) — two Hugging Face bundles, five writers on one host, deterministic calc/diagram/CAD routes, and fail-closed security override.
