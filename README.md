@@ -10,6 +10,12 @@
 
 ---
 
+### How ONB Differs from Existing Approaches
+
+* **Not a Multi-LoRA Server (LoRAX, S-LoRA, vLLM):** Those scale request-level serving of standard, model-locked LoRAs. ONB defines a model-agnostic binary interface where `.nmod` cartridges self-route per token and re-seat across different host architectures.
+* **Not a Closed-Set MoE Router (X-LoRA, LoRA-Flow):** Those require retraining gating layers whenever you add or swap an expert. ONB uses open-set cosine keys in a canonical 256-dimensional bus (`ONB-Canon-v1`) for zero-retrain plug-and-play loading.
+* **Not Destructive Weight Merging (LoRAHub, TIES, DARE):** ONB keeps the host frozen, isolates cartridge updates from the protected structural subspace ($S_{\text{kernel}}$), and mathematically decorrelates co-firing cartridges via Gram–Schmidt orthogonalization.
+
 ## Demos
 
 <!-- GitHub does not render local .mp4 files inline; the GIF/MP4 link can be swapped for a GitHub attachment URL later if desired. -->
