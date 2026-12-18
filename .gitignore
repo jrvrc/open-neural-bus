@@ -6,3 +6,4 @@ __pycache__/
 .venv/
 dist/
 .modal_budget.json
+examples/robotics_copilot/bundle/
