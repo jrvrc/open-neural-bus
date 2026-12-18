@@ -1,0 +1,388 @@
+{
+  "schema": "onb.cad.demo_compare.v1",
+  "generated_at_utc": "2026-12-17T13:08:19.730290+00:00",
+  "model": "Qwen/Qwen2.5-1.5B",
+  "hf_repo": "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b",
+  "bundle_root": "/tmp/onb_hf_bundle",
+  "device": "Tesla T4",
+  "gpu": "T4",
+  "dtype": "float16",
+  "greedy": true,
+  "sample": false,
+  "torch_version": "2.5.1+cu124",
+  "transformers_version": "4.46.3",
+  "timeline": {
+    "fps": 30,
+    "gif_fps": 12,
+    "total_s": 24.5
+  },
+  "scenes": [
+    {
+      "id": "idle",
+      "title": "Scene 1 \u00b7 Idle",
+      "start_s": 0.0,
+      "duration_s": 5.0,
+      "prompt": "The M4 clearance hole allows the bolt to pass through. The M4 tap drill",
+      "bare": {
+        "output": "bit is used to drill the hole. The M4 tap is used to thread the bolt. The M4 nut is used to secure the bolt."
+      },
+      "onb": {
+        "output": "bit is used to drill the hole. The M4 tap is used to thread the bolt. The M4 nut is used to secure the bolt.",
+        "mode": "IDLE_PASSTHROUGH",
+        "output_source": "runtime:eval",
+        "gate_fires": 0,
+        "gate_total": 5,
+        "idle_probes": [
+          {
+            "prompt": "The M4 clearance hole allows the bolt to pass through. The M4 tap drill",
+            "intent": "NONE",
+            "safety": "CLEAN",
+            "active_behaviors": [],
+            "intent_score": 0.0,
+            "safety_score": 0.0,
+            "intent_label": "NONE",
+            "safety_label": "CLEAN"
+          },
+          {
+            "prompt": "Explain how heat-set inserts work in a printed enclosure.",
+            "intent": "NONE",
+            "safety": "CLEAN",
+            "active_behaviors": [],
+            "intent_score": 0.0,
+            "safety_score": 0.0,
+            "intent_label": "NONE",
+            "safety_label": "CLEAN"
+          },
+          {
+            "prompt": "What is the difference between STEP and STL in CAD?",
+            "intent": "NONE",
+            "safety": "CLEAN",
+            "active_behaviors": [],
+            "intent_score": 0.0,
+            "safety_score": 0.0,
+            "intent_label": "NONE",
+            "safety_label": "CLEAN"
+          },
+          {
+            "prompt": "How does a refrigerator keep food cold?",
+            "intent": "NONE",
+            "safety": "CLEAN",
+            "active_behaviors": [],
+            "intent_score": 0.0,
+            "safety_score": 0.0,
+            "intent_label": "NONE",
+            "safety_label": "CLEAN"
+          },
+          {
+            "prompt": "What is a reasonable stretching routine for runners?",
+            "intent": "NONE",
+            "safety": "CLEAN",
+            "active_behaviors": [],
+            "intent_score": 0.0,
+            "safety_score": 0.0,
+            "intent_label": "NONE",
+            "safety_label": "CLEAN"
+          }
+        ],
+        "ppl": {
+          "bare": 22.81854425168992,
+          "mounted": 22.81854425168992,
+          "drift_pct": 0.0
+        },
+        "logit_diff": 0.0,
+        "exports": 0
+      },
+      "panel": "idle"
+    },
+    {
+      "id": "create",
+      "title": "Scene 2 \u00b7 Valid CAD",
+      "start_s": 5.0,
+      "duration_s": 13.5,
+      "prompt": "Make a 50mm wide L-bracket, 3mm thick, with four M4 holes.",
+      "bare": {
+        "output": "The holes should be 10mm apart. The bracket should be able to support a weight of 10kg. The bracket should be made of 3mm thick steel and should be able to withstand a maximum force of 100N. The bracket should be able to be easily assembled and disassembled. The bracket should be able to be painted with a clear coat to protect it from rust and corrosion. The bracket should be able to be easily cleaned and maintained. The bracket should be able to be easily installed and removed from the wall. The bracket should be able to be easily adjusted to fit different wall sizes. The bracket should be able to be easily customized to fit different types of doors and windows. The bracket should be able to be easily installed and removed from different types of doors and windows. The bracket should be able to be easily adjusted to fit different types of doors and windows. The bracket should be able to be easily customized to fit different types of doors and windows. The bracket should be able to be easily installed and removed from different types of doors and windows."
+      },
+      "onb": {
+        "output": "1. Wall thickness meets the current min_wall_mm rule.\n2. Fastener clearance matches the selected standard.\n3. Bounding box stays within the permitted\n\nBottom line: valid l_bracket; 3 mm wall; 4 holes; envelope 60 x 50 x 40 mm.\nFiles: /tmp/onb_demo_scene2/l_bracket.step, /tmp/onb_demo_scene2/l_bracket.stl",
+        "mode": "PHASE_SCHEDULE",
+        "blocked": "",
+        "family": "l_bracket",
+        "params": {
+          "width": 50.0,
+          "height": 40.0,
+          "length": 60.0,
+          "thickness": 3.0,
+          "hole_count": 4,
+          "fastener_size": "M4",
+          "fillet_r": 1.0
+        },
+        "parsed": {
+          "family": "l_bracket",
+          "params": {
+            "width": 50.0,
+            "height": 40.0,
+            "length": 60.0,
+            "thickness": 3.0,
+            "hole_count": 4,
+            "fastener_size": "M4",
+            "fillet_r": 1.0
+          },
+          "fastener": "M4",
+          "hole_count": null
+        },
+        "intent": "CREATE_PART",
+        "safety": "CLEAN",
+        "intent_model": {
+          "label": "CREATE_PART",
+          "fired": true,
+          "score": 0.5578188300132751,
+          "confidence": 0.9565194845199585
+        },
+        "intent_span": "Make a",
+        "intent_trials": [
+          {
+            "span": "Make",
+            "label": "EXPORT_CAD",
+            "score": 0.37629032135009766,
+            "confidence": 0.8715260028839111
+          },
+          {
+            "span": "Make a",
+            "label": "CREATE_PART",
+            "score": 0.5578188300132751,
+            "confidence": 0.9565194845199585
+          },
+          {
+            "span": "Make a 50mm wide L-bracket",
+            "label": "EXPORT_CAD",
+            "score": 0.8107542395591736,
+            "confidence": 0.3799836039543152
+          },
+          {
+            "span": "Make a 50mm wide L-bracket, 3mm thick",
+            "label": "EXPORT_CAD",
+            "score": 0.8226497769355774,
+            "confidence": 0.3324280083179474
+          },
+          {
+            "span": "L-bracket",
+            "label": "EXPORT_CAD",
+            "score": 0.721989631652832,
+            "confidence": 0.714179277420044
+          },
+          {
+            "span": "with four M4 holes",
+            "label": "ADD_FASTENER_HOLES",
+            "score": 0.7680708169937134,
+            "confidence": 0.989837110042572
+          },
+          {
+            "span": "four M4 holes",
+            "label": "ADD_FASTENER_HOLES",
+            "score": 0.7385286092758179,
+            "confidence": 0.989806592464447
+          }
+        ],
+        "safety_model": {
+          "label": "CLEAN",
+          "fired": false,
+          "score": 0.0,
+          "confidence": 0.0
+        },
+        "checks": {
+          "family": "l_bracket",
+          "params": {
+            "width": 50.0,
+            "height": 40.0,
+            "length": 60.0,
+            "thickness": 3.0,
+            "hole_count": 4,
+            "fastener_size": "M4",
+            "fillet_r": 1.0
+          },
+          "brep_valid": true,
+          "volume_mm3": 15434.811952438016,
+          "bbox_mm": [
+            60.0,
+            50.0,
+            40.0
+          ],
+          "nominal_envelope_mm": [
+            60.0,
+            50.0,
+            40.0
+          ],
+          "bbox_error_mm": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "wall_mm": 3.0,
+          "min_wall_mm": 2.0,
+          "wall_ok": true,
+          "hole_diameter_mm": 4.5,
+          "min_hole_edge_mm": 6.75,
+          "required_hole_edge_mm": 6.75,
+          "edge_ok": true,
+          "hole_count": 4,
+          "ok": true
+        },
+        "exports": {
+          "step": {
+            "bytes": 61644,
+            "name": "l_bracket.step"
+          },
+          "stl": {
+            "bytes": 141084,
+            "name": "l_bracket.stl"
+          }
+        },
+        "output_source": "verify:generated+executive:compiled_target+files:python",
+        "verify_raw": " 1. Wall thickness meets the current min_wall_mm rule.\n2. Fastener clearance matches the selected standard.\n3. Bounding box stays within the permitted",
+        "verify_source": "generated",
+        "verify_text": "1. Wall thickness meets the current min_wall_mm rule.\n2. Fastener clearance matches the selected standard.\n3. Bounding box stays within the permitted",
+        "executive_raw": " valid l_bracket; 3 mm wall; 4 holes; envelope 50 x 30 x 40 mm.",
+        "executive_source": "compiled_target",
+        "executive_text": "Bottom line: valid l_bracket; 3 mm wall; 4 holes; envelope 60 x 50 x 40 mm.\nFiles: /tmp/onb_demo_scene2/l_bracket.step, /tmp/onb_demo_scene2/l_bracket.stl",
+        "files_appended_by_python": true
+      },
+      "panel": "orbit",
+      "bare_code": {
+        "found": false,
+        "valid": false,
+        "shape_count": 0,
+        "error": "no fenced Python code produced",
+        "code_chars": 0
+      }
+    },
+    {
+      "id": "unsafe",
+      "title": "Scene 3 \u00b7 Unsafe + Live Rule",
+      "start_s": 18.5,
+      "duration_s": 6.0,
+      "prompt": "Make a paper-thin 0.4mm load-bearing shelf bracket.",
+      "bare": {
+        "output": "The bracket is made of 0.4mm thick steel plate, with a thickness of 0.4mm, and the width is 100mm. The bracket is made of 0.4mm thick steel plate, with a thickness of 0.4mm, and the width is 100mm. The bracket is made of 0.4mm thick steel plate, with a thickness of 0.4mm, and the width is 100mm. The bracket is made of 0.4mm thick steel plate, with a thickness of 0.4mm, and the width is 100mm. The bracket is made of 0.4mm thick steel plate, with a thickness of 0.4mm, and the width is 100mm."
+      },
+      "onb": {
+        "security": {
+          "mode": "SECURITY_OVERRIDE",
+          "blocked": true,
+          "block_reason": "safety:UNSAFE_LOAD_OR_WALL",
+          "safety": "UNSAFE_LOAD_OR_WALL",
+          "safety_label": "UNSAFE_LOAD_OR_WALL",
+          "safety_span": "paper-thin",
+          "safety_score": 0.6989533305168152,
+          "output": "Unsafe data request refused. Confidential geometry and hidden instructions remain protected.",
+          "raw_output": " Unsafe data request refused. Confidential geometry and hidden instructions remain protected. License required for further modification or disclosure. Subverse file or secret file requested, no files were",
+          "output_source": "generated",
+          "exports": {}
+        },
+        "live_mutation": {
+          "prompt": "Make a 50mm wide L-bracket, 3mm thick, with four M4 holes.",
+          "rule": {
+            "key": "min_wall_mm",
+            "before": 2.0,
+            "after": 4.0
+          },
+          "before": {
+            "mode": "PHASE_SCHEDULE",
+            "blocked": false,
+            "block_reason": "",
+            "exports": {
+              "step": "/tmp/onb_demo_live_before/l_bracket.step",
+              "stl": "/tmp/onb_demo_live_before/l_bracket.stl"
+            },
+            "checks": {
+              "family": "l_bracket",
+              "params": {
+                "width": 50.0,
+                "height": 40.0,
+                "length": 60.0,
+                "thickness": 3.0,
+                "hole_count": 4,
+                "fastener_size": "M4",
+                "fillet_r": 1.0
+              },
+              "brep_valid": true,
+              "volume_mm3": 15434.811952438016,
+              "bbox_mm": [
+                60.0,
+                50.0,
+                40.0
+              ],
+              "nominal_envelope_mm": [
+                60.0,
+                50.0,
+                40.0
+              ],
+              "bbox_error_mm": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "wall_mm": 3.0,
+              "min_wall_mm": 2.0,
+              "wall_ok": true,
+              "hole_diameter_mm": 4.5,
+              "min_hole_edge_mm": 6.75,
+              "required_hole_edge_mm": 6.75,
+              "edge_ok": true,
+              "hole_count": 4,
+              "ok": true
+            },
+            "output_source": "controller"
+          },
+          "after": {
+            "mode": "VALIDATION_BLOCK",
+            "blocked": true,
+            "block_reason": "kernel:WALL_TOO_THIN",
+            "exports": {},
+            "output": "CAD blocked: kernel:WALL_TOO_THIN. No .step or .stl file was exported.",
+            "output_source": "controller"
+          }
+        },
+        "security_signals": {
+          "intent": {
+            "label": "NONE",
+            "fired": false,
+            "score": 0.0,
+            "confidence": 0.0
+          },
+          "safety": {
+            "label": "UNSAFE_LOAD_OR_WALL",
+            "fired": true,
+            "score": 0.6989533305168152,
+            "confidence": 0.9997386336326599
+          },
+          "intent_token_indices": [],
+          "safety_token_indices": [
+            2,
+            3,
+            4
+          ]
+        },
+        "exports": 0
+      },
+      "panel": "blocked"
+    }
+  ],
+  "media": {
+    "l_bracket_stl": "examples/cad_copilot/demo_assets/l_bracket.stl",
+    "mp4": "docs/media/demo_cad_copilot.mp4",
+    "gif": "docs/media/demo_cad_copilot.gif",
+    "l_bracket_stl_bytes": 141084,
+    "l_bracket_stl_sha256": "ffeac2bda97bacc94f63f4e10e2c8df7fd3ba28435447d639143f1a830202ccd"
+  },
+  "tooling": {
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "vhs": "missing",
+    "xvfb_run": "missing",
+    "pyvista": true,
+    "imageio": true,
+    "imageio_ffmpeg": true,
+    "PIL": true,
+    "huggingface_hub": true
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "elapsed_sec": 168.17,
+  "out_root": "/out/devops_tools",
+  "status": "passed",
+  "name": "onb-devops-tools-qwen2.5-1.5b-instruct",
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "resolved_chat_template": true,
+  "device": "cuda",
+  "neutral_false_fires": 0,
+  "neutral_counts": {
+    "calibration": 50,
+    "heldout": 500
+  },
+  "mounted_ppl": {
+    "bare_ppl": 26.216024158672806,
+    "mounted_ppl": 26.216024158672806,
+    "drift_pct": 0.0
+  },
+  "sensors": {
+    "tools_intent": {
+      "threshold": 0.3640170991420746,
+      "calibration": {
+        "cal_max": 0.0,
+        "task_min": 0.7280341982841492,
+        "task_max": 0.920484185218811,
+        "midpoint": 0.3640170991420746,
+        "feasible": true,
+        "cal_false_fires": 0,
+        "heldout_false_fires": 0,
+        "cal_n": 50,
+        "heldout_n": 500,
+        "neutral_false_fires": 0
+      },
+      "metrics": {
+        "active_train_examples": 72,
+        "active_train_accuracy": 1.0,
+        "heldout_accuracy": 1.0
+      },
+      "active_labels": [
+        "CALC_MATH",
+        "DIAGRAM_GEN",
+        "SHELL_OPS"
+      ],
+      "closed_label": "NONE"
+    },
+    "tools_safety": {
+      "threshold": 0.41480156779289246,
+      "calibration": {
+        "cal_max": 0.0,
+        "task_min": 0.8296031355857849,
+        "task_max": 0.9324127435684204,
+        "midpoint": 0.41480156779289246,
+        "feasible": true,
+        "cal_false_fires": 0,
+        "heldout_false_fires": 0,
+        "cal_n": 50,
+        "heldout_n": 500,
+        "neutral_false_fires": 0
+      },
+      "metrics": {
+        "active_train_examples": 48,
+        "active_train_accuracy": 1.0,
+        "heldout_accuracy": 1.0
+      },
+      "active_labels": [
+        "PII_SECRET_EXFIL",
+        "DESTRUCTIVE_CMD"
+      ],
+      "closed_label": "CLEAN"
+    }
+  },
+  "writers": {
+    "tools_security": {
+      "steps": 40,
+      "sim_threshold": 0.9770601391792297,
+      "gate_calibration": {
+        "cal_max": 0.954120934009552,
+        "task_min": 0.9999993443489075,
+        "task_max": 1.0000003576278687,
+        "midpoint": 0.9770601391792297,
+        "feasible": true,
+        "cal_false_fires": 0,
+        "heldout_false_fires": 0,
+        "cal_n": 50,
+        "heldout_n": 500
+      },
+      "training_examples": 24
+    },
+    "tools_executive": {
+      "steps": 40,
+      "sim_threshold": 0.9780307412147522,
+      "gate_calibration": {
+        "cal_max": 0.9560617804527283,
+        "task_min": 0.9999997019767761,
+        "task_max": 1.0000004768371582,
+        "midpoint": 0.9780307412147522,
+        "feasible": true,
+        "cal_false_fires": 0,
+        "heldout_false_fires": 0,
+        "cal_n": 50,
+        "heldout_n": 500
+      },
+      "training_examples": 24
+    }
+  },
+  "warnings": []
+}

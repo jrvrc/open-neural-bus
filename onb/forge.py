@@ -1916,9 +1916,14 @@ def _model_card(spec: ForgeSpec, report: Mapping[str, Any]) -> str:
         "",
         "## Controller",
         "",
-        f"- Priority: `{', '.join(spec.controller.priority) or 'default'}",
-        f"- Phase schedule: `{list(spec.controller.phase_schedule)}",
+        f"- Priority: `{', '.join(spec.controller.priority) or 'default'}`",
+        f"- Phase schedule: `{list(spec.controller.phase_schedule)}`",
         f"- Symbolic hook: `{spec.controller.symbolic_hook}`",
+        "",
+        "## License",
+        "",
+        "Apache-2.0. See the [open-neural-bus repository]"
+        "(https://github.com/jrvrc/open-neural-bus).",
         "",
     ]
     if report.get("dry_run"):

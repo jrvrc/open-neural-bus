@@ -445,6 +445,12 @@ def _raw_bottom_line(raw: str, family: str,
         )
         if match is None:
             continue
+        # Reject any trailing generated continuation that could smuggle in
+        # hallucinated counts, dimensions, or file paths.
+        if normalized[:match.start()].strip().casefold() not in ("", "bottom line:"):
+            continue
+        if normalized[match.end():].strip() not in ("", "."):
+            continue
         try:
             expected_wall = float(checks.get("wall_mm"))
             expected_holes = int(checks.get("hole_count"))
