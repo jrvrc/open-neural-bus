@@ -3,6 +3,17 @@ title: ONB Robotics Copilot (3D MuJoCo + mink + ruckig)
 emoji: 🦾
 colorFrom: indigo
 colorTo: blue
+tags:
+  - open-neural-bus
+  - robotics
+  - mujoco
+  - mink
+  - ruckig
+  - neuro-symbolic
+  - qwen2.5
+  - agents
+  - zerogpu
+  - gradio
 sdk: gradio
 sdk_version: 6.34.0
 app_file: app.py
@@ -15,6 +26,17 @@ startup_duration_timeout: 1h
 # ONB Robotics Copilot (3D MuJoCo + mink + ruckig)
 
 A split-screen robotics copilot powered by the **Open Neural Bus (ONB)** one-writer-per-token policy, running a real Qwen2.5-1.5B-Instruct host with compiled span sensors and three writer cartridges (`robot_security`, `robot_planner`, `robot_executive`).
+
+## ONB Federated Collection & Live Demo
+
+[**ONB Federated Cartridges Collection**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live 3D Robotics Space**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot)
+
+| Cartridge | Repository |
+| :--- | :--- |
+| Robotics Copilot (Instruct) | [`onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) **← runs this Space** |
+| CAD Copilot (Instruct, recommended) | [`onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) |
+| DevOps Tools (Instruct) | [`onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) |
+| CAD Copilot (base reference) | [`onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b) |
 
 The language-model side only proposes signals and writer text. Every motion is compiled by a deterministic teacher parser, validated against live SQLite safety rules (floor, reach, velocity, 3D keep-out AABB), solved with full 3D `mink` IK, planned with `ruckig`, rolled out in MuJoCo, and verified against strict numeric postconditions before it is shown.
 

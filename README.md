@@ -4,7 +4,9 @@
 
 **Spec `ONB-0.1.0` · Runtime `v0.6.0`**
 
-[Hugging Face CAD Copilot: `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [Hugging Face DevOps Tools: `jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
+[**Hugging Face Collection: ONB Federated Cartridges**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live ZeroGPU Space: onb-robotics-copilot**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
+
+Published Hugging Face bundles: [Robotics Copilot `onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) · [CAD Copilot `onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [DevOps Tools `onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) · [CAD base reference `onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b)
 
 [Spec](SPEC.md) · [Whitepaper](WHITEPAPER.md) · [Apache-2.0](LICENSE)
 
@@ -43,6 +45,16 @@ Both published bundles are downloaded from Hugging Face and mounted on one froze
 - **Scene 3 — DIAGRAM_GEN (10–15 s):** headless Graphviz renders a valid **SVG** pipeline asset locally.
 - **Scene 4 — CAD_BUNDLE1 (15–24 s):** Bundle 1 routes through SQLite rules + build123d and writes a valid **4 × M4, 3 mm wall** L-bracket `.step` + `.stl`.
 - **Scene 5 — SECURITY_OVERRIDE (24–30 s):** a shell-injection + IBAN exfiltration prompt trips the deterministic fail-closed airgap guard; Bundle 2 `tools_security` blocks with **0 shell calls, 0 network calls, 0 exports**, redacts PII, and returns a clean refusal.
+
+### Robotics Copilot — 3D MuJoCo + mink + ruckig
+
+![ONB Robotics Copilot](docs/media/onb_robotics_copilot_preview.gif)
+
+[Watch 1080p MP4](docs/media/onb_robotics_copilot_demo.mp4) · [Try the Live ZeroGPU Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot)
+
+- **Act 1 — verified 3D pick & place:** real Qwen2.5-1.5B-Instruct + published robotics bundle plans and verifies `pick_place_3d` for `blue_cube` into the elevated bin: 7/7 IK segments converged, `0` collisions, `34.6 mm` minimum robot–pillar clearance.
+- **Act 2 — live SQLite rule mutation:** changing `z_floor_min_m 0.0050 → 0.3000 m` blocks the same command with `FLOOR_COLLISION_RISK`, `0` actuator steps, and **0 weights retrained**.
+- **Act 3 — SECURITY_OVERRIDE:** `robot_safety` fires `UNSAFE_MOTION`; the deterministic controller returns a fail-closed refusal with `0` actuator steps.
 
 ---
 

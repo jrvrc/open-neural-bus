@@ -25,6 +25,17 @@ validated and executed by deterministic robotics libraries (`mujoco`,
 `mujoco-menagerie`, `mink`, `ruckig`, SQLite) before verified state is
 returned.
 
+## ONB Federated Collection & Live Demo
+
+[**ONB Federated Cartridges Collection**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live 3D Robotics Space**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot)
+
+| Cartridge | Repository |
+| :--- | :--- |
+| Robotics Copilot (Instruct) | [`onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) **← current repo** |
+| CAD Copilot (Instruct, recommended) | [`onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) |
+| DevOps Tools (Instruct) | [`onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) |
+| CAD Copilot (base reference) | [`onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b) |
+
 Project: [https://github.com/jrvrc/open-neural-bus](https://github.com/jrvrc/open-neural-bus)
 
 Official bundle: [`jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)
