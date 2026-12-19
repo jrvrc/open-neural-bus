@@ -27,6 +27,22 @@ from ..db import robotics_db as rdb
 ROBOT_JOINT_NAMES = ARM_JOINT_NAMES
 GRIPPER_CTRL_RANGE = 255.0
 GRIPPER_MAX_DRIVER_RAD = 0.8
+GRASP_PRELOAD_M = 0.0003
+
+# Measured jaw-gap (metres) vs actuator driver angle (radians) for the 2F-85.
+# Used to close the fingers to the grasped object's width instead of driving
+# them through a kinematically held object.
+_GRIPPER_GAP_CURVE: tuple[tuple[float, float], ...] = (
+    (0.0, 0.0851),
+    (0.097, 0.0762),
+    (0.190, 0.0668),
+    (0.284, 0.0568),
+    (0.347, 0.0500),
+    (0.378, 0.0465),
+    (0.440, 0.0394),
+    (0.628, 0.0174),
+    (0.800, 0.0),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -418,6 +434,42 @@ class RoboticsEngine:
     def set_gripper_open(self) -> None:
         self.set_gripper_open_pct(100.0)
 
+    def grasp_open_pct_for_object(self, name: str) -> float:
+        """Return the gripper open percentage that closes gently onto ``name``.
+
+        The Robotiq 2F-85 jaws close along the gripper site's local Y axis.
+        Matching the commanded gap to the object's width keeps the pads just
+        touching its faces instead of crushing a kinematically held object.
+        """
+        if name not in OBJECT_SPECS or name not in self.object_free_qpos:
+            raise rdb.RoboticsValidationError(
+                rdb.UNKNOWN_OBJECT, f"not a graspable object: {name!r}"
+            )
+        spec = OBJECT_SPECS[name]
+        obj = self.object_pose(name)
+        rot = quat_to_rotation_matrix(obj["quaternion_wxyz"])
+        close_axis = self.ee_rotation()[:, 1]
+        if spec["shape"] == "box":
+            half = np.asarray(spec["half"], dtype=float)
+            width = 2.0 * float(sum(
+                abs(float(close_axis @ rot[:, i])) * float(half[i])
+                for i in range(3)
+            ))
+        else:
+            comp = abs(float(close_axis @ rot[:, 2]))
+            radius = float(spec["radius"])
+            half_h = float(spec["half_height"])
+            width = 2.0 * (
+                radius * math.sqrt(max(0.0, 1.0 - comp * comp))
+                + half_h * comp
+            )
+        target_gap = max(0.006, float(width) - GRASP_PRELOAD_M)
+        gaps = np.asarray([p[1] for p in _GRIPPER_GAP_CURVE][::-1], dtype=float)
+        angles = np.asarray([p[0] for p in _GRIPPER_GAP_CURVE][::-1], dtype=float)
+        angle = float(np.interp(target_gap, gaps, angles))
+        pct = 100.0 * (1.0 - angle / GRIPPER_MAX_DRIVER_RAD)
+        return float(max(0.0, min(100.0, pct)))
+
     def step(self, n: int = 1, *, gravity_compensation: bool = True) -> None:
         """Advance MuJoCo by ``n`` simulation steps with arm gravity support."""
         for _ in range(int(n)):
@@ -647,6 +699,35 @@ class RoboticsEngine:
         self._held_quat_offset = None
         return name
 
+    def set_object_velocity(
+        self,
+        name: str,
+        linear_velocity_m_s: Sequence[float],
+        angular_velocity_rad_s: Optional[Sequence[float]] = None,
+    ) -> None:
+        """Set a free object's world-frame linear/angular velocity.
+
+        Used when the gripper releases a held object as a throw/toss so the
+        free joint carries the release velocity into the MuJoCo rollout.
+        """
+        if name not in self.object_free_dof:
+            raise rdb.RoboticsValidationError(
+                rdb.UNKNOWN_OBJECT, f"unknown movable object: {name!r}"
+            )
+        lin = np.asarray(linear_velocity_m_s, dtype=float).reshape(-1)
+        if lin.shape != (3,) or not np.all(np.isfinite(lin)):
+            raise ValueError("linear_velocity_m_s must be a finite 3-vector")
+        ang = (
+            np.zeros(3, dtype=float)
+            if angular_velocity_rad_s is None
+            else np.asarray(angular_velocity_rad_s, dtype=float).reshape(-1)
+        )
+        if ang.shape != (3,) or not np.all(np.isfinite(ang)):
+            raise ValueError("angular_velocity_rad_s must be a finite 3-vector")
+        dof = self.object_free_dof[name]
+        self.data.qvel[dof:dof + 3] = lin
+        self.data.qvel[dof + 3:dof + 6] = ang
+
     def _apply_carried_pose(self) -> None:
         if self.held_object is None or self._held_offset_local is None:
             return
@@ -679,6 +760,26 @@ class RoboticsEngine:
                 "body2": mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_BODY, b2)
                 or "world",
                 "dist": float(c.dist),
+            })
+        return out
+
+    def contact_forces(self) -> list[dict[str, Any]]:
+        """Return active contacts with solver force magnitudes (newtons)."""
+        out: list[dict[str, Any]] = []
+        for i in range(int(self.data.ncon)):
+            c = self.data.contact[i]
+            g1, g2 = int(c.geom1), int(c.geom2)
+            force = np.zeros(6, dtype=float)
+            mujoco.mj_contactForce(self.model, self.data, i, force)
+            out.append({
+                "geom1": mujoco.mj_id2name(
+                    self.model, mujoco.mjtObj.mjOBJ_GEOM, g1
+                ) or f"geom{g1}",
+                "geom2": mujoco.mj_id2name(
+                    self.model, mujoco.mjtObj.mjOBJ_GEOM, g2
+                ) or f"geom{g2}",
+                "dist": float(c.dist),
+                "force_n": float(np.linalg.norm(force[:3])),
             })
         return out
 

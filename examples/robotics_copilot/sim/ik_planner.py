@@ -204,6 +204,8 @@ class _IKRobotFrames:
             robot_geoms.append(gid)
         hazard_names = (
             "obstacle_pillar",
+            "table",
+            "floor",
             "pedestal",
             "shelf_platform",
             "target_bin_wall_0",
@@ -222,22 +224,28 @@ class _IKRobotFrames:
         self.hazard_geoms = hazard_geoms
 
 
+COLLISION_MIN_DISTANCE_M = 0.01
+COLLISION_DETECTION_DISTANCE_M = 0.05
+
+
 def _make_collision_limit(
     model: mujoco.MjModel,
     frames: _IKRobotFrames,
     *,
-    minimum_distance: float = -0.001,
-    detection_distance: float = 0.025,
+    minimum_distance: float = COLLISION_MIN_DISTANCE_M,
+    detection_distance: float = COLLISION_DETECTION_DISTANCE_M,
 ) -> Optional[mink.CollisionAvoidanceLimit]:
     if not frames.robot_geoms or not frames.hazard_geoms:
         return None
+    min_dist = float(minimum_distance)
+    det_dist = max(float(detection_distance), min_dist + 0.01)
     try:
         return mink.CollisionAvoidanceLimit(
             model,
             [(frames.robot_geoms, frames.hazard_geoms)],
             gain=0.85,
-            minimum_distance_from_collisions=float(minimum_distance),
-            collision_detection_distance=float(detection_distance),
+            minimum_distance_from_collisions=min_dist,
+            collision_detection_distance=det_dist,
             broadphase=True,
         )
     except Exception:
@@ -329,14 +337,28 @@ def solve_ik_pose(
 
     frames = _IKRobotFrames(model)
     if q_init is None:
-        seed_arm = np.asarray(HOME_Q, dtype=float)
+        seed_arm = np.asarray(HOME_Q, dtype=float).copy()
     else:
         seed_arr = np.asarray(q_init, dtype=float).reshape(-1)
         if seed_arr.shape[0] < 6 or not np.all(np.isfinite(seed_arr[:6])):
             raise rdb.RoboticsValidationError(
                 rdb.INVALID_ACTION, "q_init must contain 6 finite arm joints"
             )
-        seed_arm = seed_arr[:6]
+        seed_arm = seed_arr[:6].astype(float).copy()
+    # Clamp warm-start values from a previous action cleanly inside both the
+    # model joint ranges and the live SQLite joint limits before constructing
+    # mink.Configuration / ConfigurationLimit.
+    for idx, name in enumerate(ARM_JOINT_NAMES):
+        lo, hi = -math.inf, math.inf
+        lim = joint_rows.get(name)
+        if lim is not None:
+            lo, hi = max(lo, float(lim.lower_rad)), min(hi, float(lim.upper_rad))
+        jid = int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name))
+        if jid >= 0 and bool(model.jnt_limited[jid]):
+            lo = max(lo, float(model.jnt_range[jid, 0]))
+            hi = min(hi, float(model.jnt_range[jid, 1]))
+        if math.isfinite(lo) and math.isfinite(hi) and lo <= hi:
+            seed_arm[idx] = float(np.clip(seed_arm[idx], lo, hi))
     q_full = _seed_full_q(model, seed_arm)
     conf = mink.Configuration(model, q=q_full)
 

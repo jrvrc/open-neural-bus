@@ -38,7 +38,19 @@ from .engine import (
     rotation_matrix_to_rpy_deg,
 )
 from .ik_planner import IKResult, solve_ik_pose
-from .scene import ARM_JOINT_NAMES, DOWNWARD_ROTATION, HOME_Q, OBJECT_SPECS
+from .scene import (
+    ARM_JOINT_NAMES,
+    BIN_OTHER_CUBES,
+    DOWNWARD_ROTATION,
+    GRIPPER_HANG_BELOW_PINCH_M,
+    HOME_Q,
+    OBJECT_SPECS,
+    TARGET_BIN,
+)
+
+# Top of the tallest static scene obstacle (obstacle pillar: 0.22 m), used
+# even if the optional keep-out AABB toggle is disabled.
+SCENE_OBSTACLE_TOP_Z = 0.22
 from ..db import robotics_db as rdb
 
 
@@ -118,6 +130,9 @@ class RolloutResult:
     released_object: Optional[str] = None
     steps: int = 0
     object_pose: Optional[dict[str, Any]] = None
+    throw_release_position_m: Optional[list[float]] = None
+    throw_release_velocity_m_s: Optional[list[float]] = None
+    throw_target_m: Optional[list[float]] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -142,6 +157,9 @@ class RolloutResult:
             "released_object": self.released_object,
             "steps": int(self.steps),
             "object_pose": self.object_pose,
+            "throw_release_position_m": self.throw_release_position_m,
+            "throw_release_velocity_m_s": self.throw_release_velocity_m_s,
+            "throw_target_m": self.throw_target_m,
         }
 
 
@@ -165,10 +183,10 @@ def _sample_ruckig_segment(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
     n = int(start.shape[0])
     v0 = np.zeros(n, dtype=float) if start_velocity is None else np.asarray(start_velocity, float)
-    a0 = (
-        np.zeros(n, dtype=float)
-        if start_acceleration is None else np.asarray(start_acceleration, float)
-    )
+    # Start every sequential segment from rest acceleration: carrying a stale
+    # non-zero acceleration across actions can make ruckig overshoot its
+    # velocity bound or reject the input as infeasible.
+    a0 = np.zeros(n, dtype=float)
     v1 = np.zeros(n, dtype=float) if target_velocity is None else np.asarray(target_velocity, float)
     a1 = (
         np.zeros(n, dtype=float)
@@ -182,6 +200,17 @@ def _sample_ruckig_segment(
             np.zeros((1, n), dtype=float),
             0.0,
         )
+    vmax_arr = np.asarray([max(1e-6, float(v)) for v in max_velocity], dtype=float)
+    amax_arr = np.asarray([max(1e-6, float(v)) for v in max_acceleration], dtype=float)
+    jmax_arr = np.asarray([max(1e-6, float(v)) for v in max_jerk], dtype=float)
+    # Ruckig rejects inputs whose boundary velocity/acceleration exceed the
+    # configured limits (e.g. tiny residual velocities from a previous action).
+    v0 = np.clip(v0.reshape(n), -vmax_arr, vmax_arr)
+    a0 = np.clip(a0.reshape(n), -amax_arr, amax_arr)
+    v1 = np.clip(v1.reshape(n), -vmax_arr, vmax_arr)
+    a1 = np.clip(a1.reshape(n), -amax_arr, amax_arr)
+    # Fresh Ruckig instance / input / output objects for every segment; no
+    # state is reused between waypoints or between sequential actions.
     otg = ruckig.Ruckig(n)
     inp = ruckig.InputParameter(n)
     inp.current_position = start.tolist()
@@ -190,13 +219,16 @@ def _sample_ruckig_segment(
     inp.target_position = target.tolist()
     inp.target_velocity = v1.tolist()
     inp.target_acceleration = a1.tolist()
-    inp.max_velocity = [max(1e-6, float(v)) for v in max_velocity]
-    inp.max_acceleration = [max(1e-6, float(v)) for v in max_acceleration]
-    inp.max_jerk = [max(1e-6, float(v)) for v in max_jerk]
+    inp.max_velocity = vmax_arr.tolist()
+    inp.max_acceleration = amax_arr.tolist()
+    inp.max_jerk = jmax_arr.tolist()
     traj = ruckig.Trajectory(n)
     result = otg.calculate(inp, traj)
     if result not in (ruckig.Result.Working, ruckig.Result.Finished):
-        raise RuntimeError(f"ruckig trajectory generation failed: {result}")
+        raise RuntimeError(
+            f"ruckig trajectory generation failed (Result={result}, "
+            f"name={getattr(result, 'name', str(result))})"
+        )
     duration = float(traj.duration)
     if not math.isfinite(duration) or duration < 0:
         raise RuntimeError("ruckig returned an invalid duration")
@@ -560,7 +592,14 @@ def plan_cartesian_trajectory(
 # ---------------------------------------------------------------------------
 
 
-def safe_transit_z(conn: sqlite3.Connection, *, clearance_m: Optional[float] = None) -> float:
+def safe_transit_z(
+    conn: sqlite3.Connection,
+    *,
+    clearance_m: Optional[float] = None,
+    current_z: Optional[float] = None,
+    target_z: Optional[float] = None,
+    payload_half_height_m: float = 0.0,
+) -> float:
     limits = rdb.load_motion_limits(conn)
     rules = rdb.load_safety_rules(conn)
     if clearance_m is None:
@@ -568,7 +607,17 @@ def safe_transit_z(conn: sqlite3.Connection, *, clearance_m: Optional[float] = N
     default = float(limits.get("default_transit_height_m", 0.30))
     boxes = rdb.load_keepout_boxes(conn, active_only=True)
     box_top = max((b.z_max for b in boxes), default=0.0)
-    z = max(default, box_top + float(clearance_m))
+    obstacle_top = max(float(box_top), float(SCENE_OBSTACLE_TOP_Z))
+    # The gripper/fingers and any carried payload hang below the pinch site.
+    hanging = float(GRIPPER_HANG_BELOW_PINCH_M) + max(
+        0.0, float(payload_half_height_m)
+    )
+    required = max(
+        float(current_z) if current_z is not None else 0.0,
+        float(target_z) if target_z is not None else 0.0,
+        obstacle_top + hanging,
+    ) + float(clearance_m)
+    z = max(default, required)
     ceiling = float(rules["z_ceiling_max_m"])
     return float(min(z, ceiling - 0.02))
 
@@ -609,6 +658,9 @@ class PickPlacePlan:
     place_position: list[float]
     approach_offset_m: float = 0.08
     lift_height_m: float = 0.08
+    is_throw: bool = False
+    release_position_m: Optional[list[float]] = None
+    throw_velocity_m_s: Optional[list[float]] = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -621,7 +673,132 @@ class PickPlacePlan:
             "release_waypoint_index": int(self.release_waypoint_index),
             "transit_z": float(self.transit_z),
             "place_position": list(map(float, self.place_position)),
+            "is_throw": bool(self.is_throw),
+            "release_position_m": (
+                list(map(float, self.release_position_m))
+                if self.release_position_m is not None else None
+            ),
+            "throw_velocity_m_s": (
+                list(map(float, self.throw_velocity_m_s))
+                if self.throw_velocity_m_s is not None else None
+            ),
         }
+
+
+def _object_world_half_extents_xy(
+    object_name: str,
+    pose: Mapping[str, Any],
+) -> tuple[float, float]:
+    """Conservative world-frame XY half extents of a movable object."""
+    spec = OBJECT_SPECS[object_name]
+    rot = quat_to_rotation_matrix(pose["quaternion_wxyz"])
+    if spec["shape"] == "box":
+        half = np.asarray(spec["half"], dtype=float)
+        hx = float(sum(abs(float(rot[0, i])) * float(half[i]) for i in range(3)))
+        hy = float(sum(abs(float(rot[1, i])) * float(half[i]) for i in range(3)))
+        return hx, hy
+    axis = rot[:, 2]
+    radius = float(spec["radius"])
+    half_h = float(spec["half_height"])
+    hx = radius * math.sqrt(max(0.0, 1.0 - float(axis[0]) ** 2)) + half_h * abs(float(axis[0]))
+    hy = radius * math.sqrt(max(0.0, 1.0 - float(axis[1]) ** 2)) + half_h * abs(float(axis[1]))
+    return float(hx), float(hy)
+
+
+def _free_bin_xy(
+    engine: RoboticsEngine,
+    object_name: str,
+    center_x: float,
+    center_y: float,
+    floor_z: float,
+    object_half_height: float,
+    *,
+    tumble: bool = False,
+) -> tuple[float, float]:
+    """Pick the nearest collision-free slot inside the target bin.
+
+    Multiple sequential pick/place or throw actions must not drop every object
+    onto the same center point (where the previous object rests).  Search a
+    small XY grid inside the bin walls, keeping clear of other movable objects,
+    the static decorative bin cubes, and the walls.  Thrown objects tumble in
+    flight/after landing, so they reserve their full bounding-sphere footprint.
+    """
+    obj_pose = engine.object_pose(object_name)
+    hx, hy = _object_world_half_extents_xy(object_name, obj_pose)
+    if tumble:
+        spec = OBJECT_SPECS[object_name]
+        if spec["shape"] == "box":
+            r_dyn = math.sqrt(sum(float(v) ** 2 for v in spec["half"]))
+        else:
+            r_dyn = math.hypot(
+                float(spec["radius"]), float(spec["half_height"])
+            )
+        hx = hy = float(r_dyn)
+    wall_thickness = 0.006
+    wall_margin = 0.008 if tumble else 0.006
+    obj_clearance = 0.004
+    # Low gripper/finger envelope (pads + followers, below the gripper base)
+    # around the pinch site at a downward placement pose.  Pads close along
+    # world Y, so the gripper is much wider in Y than in X.
+    gripper_low_x = 0.016
+    gripper_low_y = 0.058
+    ex = max(float(hx), gripper_low_x)
+    ey = max(float(hy), gripper_low_y)
+    inner_hx = float(TARGET_BIN["half"][0]) - wall_thickness - wall_margin
+    inner_hy = float(TARGET_BIN["half"][1]) - wall_thickness - wall_margin
+    max_dx = max(0.0, inner_hx - ex)
+    max_dy = max(0.0, inner_hy - ey)
+
+    obstacles: list[tuple[float, float, float, float, float, float]] = []
+    # Static decorative cubes already resting in the bin.
+    for _, pos, _ in BIN_OTHER_CUBES:
+        sx, sy, sz = (float(v) for v in pos)
+        obstacles.append((sx, sy, 0.011, 0.011, sz - 0.011, sz + 0.011))
+    # Other movable objects currently near the shelf/bin height.
+    cand_bottom = floor_z
+    cand_top = floor_z + 2.0 * float(object_half_height)
+    for other in sorted(engine.object_free_qpos):
+        if other == object_name:
+            continue
+        pose = engine.object_pose(other)
+        px, py, pz = (float(v) for v in pose["centroid_m"])
+        hh = float(pose["half_height_m"])
+        if pz + hh + obj_clearance < cand_bottom or pz - hh - obj_clearance > cand_top:
+            continue
+        ohx, ohy = _object_world_half_extents_xy(other, pose)
+        obstacles.append((px, py, ohx, ohy, pz - hh, pz + hh))
+
+    def is_free(dx: float, dy: float) -> bool:
+        cx = float(center_x) + dx
+        cy = float(center_y) + dy
+        # Walls (already constrained by max_dx/max_dy) and object footprints,
+        # including the gripper's low finger envelope around the held object.
+        for ox, oy, ohx, ohy, _oz0, _oz1 in obstacles:
+            if (
+                abs(cx - ox) < ex + ohx + obj_clearance
+                and abs(cy - oy) < ey + ohy + obj_clearance
+            ):
+                return False
+        return True
+
+    # Deterministic grid closest-to-center first (0, 0 is preferred first).
+    step = 0.002
+    nx = int(math.floor(max_dx / step + 1e-6))
+    ny = int(math.floor(max_dy / step + 1e-6))
+    candidates: list[tuple[float, float, float]] = []
+    for ix in range(-nx, nx + 1):
+        dx = ix * step
+        for iy in range(-ny, ny + 1):
+            dy = iy * step
+            candidates.append((dx * dx + dy * dy, abs(dx) + abs(dy), dx, dy))
+    candidates.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+    for _, _, dx, dy in candidates:
+        if is_free(dx, dy):
+            return float(center_x) + dx, float(center_y) + dy
+    raise rdb.RoboticsValidationError(
+        rdb.INVALID_ACTION,
+        f"no collision-free placement slot available in target bin for {object_name!r}",
+    )
 
 
 def resolve_place_position(
@@ -629,6 +806,8 @@ def resolve_place_position(
     engine: RoboticsEngine,
     object_name: str,
     target_name: str,
+    *,
+    tumble: bool = False,
 ) -> list[float]:
     obj = engine.object_pose(object_name)
     half_height = float(obj["half_height_m"])
@@ -638,9 +817,21 @@ def resolve_place_position(
         floor_z = float(
             target.get("z", 0.12) + target.get("size_z", 0.01)
         )
+        target_x = float(target["x"])
+        target_y = float(target["y"])
+        if target_name in ("target_bin", "shelf_platform"):
+            target_x, target_y = _free_bin_xy(
+                engine,
+                object_name,
+                target_x,
+                target_y,
+                floor_z,
+                half_height,
+                tumble=tumble,
+            )
         # scene_objects z for target_bin is the platform center; shelf top is
         # z + size_z, so the object rests at top + its half height.
-        return [float(target["x"]), float(target["y"]), floor_z + half_height]
+        return [float(target_x), float(target_y), floor_z + half_height]
     # Anchor or direct target coordinate represents a point on the support.
     z = float(target.get("z", target.get("position", [0, 0, 0])[2]))
     return [float(target["position"][0]), float(target["position"][1]),
@@ -665,7 +856,16 @@ def build_pick_place_waypoints(
         resolve_place_position(conn, engine, object_name, target_name),
         dtype=float,
     )
-    tz = safe_transit_z(conn) if transit_z is None else float(transit_z)
+    tz = (
+        safe_transit_z(
+            conn,
+            current_z=float(obj_pos[2]),
+            target_z=float(place_pos[2]),
+            payload_half_height_m=float(obj.get("half_height_m", 0.0)),
+        )
+        if transit_z is None
+        else float(transit_z)
+    )
     grasp_pos = obj_pos + np.array([0.0, 0.0, float(grasp_z_offset_m)])
     pre_grasp = grasp_pos + np.array([0.0, 0.0, float(approach_offset_m)])
     lift_pos = np.array([grasp_pos[0], grasp_pos[1], max(grasp_pos[2] + lift_height_m, tz)])
@@ -673,6 +873,17 @@ def build_pick_place_waypoints(
     pre_place = place_pos + np.array([0.0, 0.0, float(approach_offset_m)])
     lift_after = np.array([place_pos[0], place_pos[1],
                            max(place_pos[2] + lift_height_m, tz)])
+
+    # Explicitly sample the lateral transit at obstacle-safe altitude against
+    # the live pillar/keep-out AABB, accounting for the carried payload radius.
+    payload_radius = float(max(obj.get("half_extents_m", [0.0])))
+    if payload_radius > 0.0:
+        rdb.validate_waypoints_3d(
+            conn,
+            [lift_pos.tolist(), above_place.tolist()],
+            check_step_delta=False,
+            clearance_radius_m=payload_radius,
+        )
 
     waypoints = [
         pre_grasp.tolist(),       # descend/approach above object
@@ -705,6 +916,176 @@ def build_pick_place_waypoints(
     )
 
 
+def ballistic_throw_velocity(
+    release_position_m: Sequence[float],
+    target_position_m: Sequence[float],
+    *,
+    release_vz_m_s: float = 0.12,
+    gravity_m_s2: float = 9.81,
+) -> list[float]:
+    """Return the release velocity that ballistically lands at the target.
+
+    The vertical launch speed is fixed (a gentle upward toss) and the flight
+    time is solved from ``dz = vz*t - 0.5*g*t^2``; horizontal components are
+    then ``(target_xy - release_xy) / t``.
+    """
+    rel = np.asarray(release_position_m, dtype=float).reshape(3)
+    tgt = np.asarray(target_position_m, dtype=float).reshape(3)
+    vz = float(release_vz_m_s)
+    drop = float(rel[2] - tgt[2])
+    if drop < -0.25 or drop > 0.8:
+        raise rdb.RoboticsValidationError(
+            rdb.INVALID_ACTION,
+            f"throw release height difference {drop:.4f} m is out of range",
+        )
+    g = float(gravity_m_s2)
+    disc = vz * vz + 2.0 * g * drop
+    if disc < 0.0:
+        raise rdb.RoboticsValidationError(
+            rdb.INVALID_ACTION,
+            "throw release parameters produce no ballistic solution",
+        )
+    flight_s = (vz + math.sqrt(disc)) / g
+    if not math.isfinite(flight_s) or flight_s <= 1e-3:
+        raise rdb.RoboticsValidationError(
+            rdb.INVALID_ACTION, "throw flight time is invalid"
+        )
+    vx = float((tgt[0] - rel[0]) / flight_s)
+    vy = float((tgt[1] - rel[1]) / flight_s)
+    return [vx, vy, vz]
+
+
+def build_throw_waypoints(
+    conn: sqlite3.Connection,
+    engine: RoboticsEngine,
+    object_name: str,
+    target_name: str = "target_bin",
+    *,
+    lift_height_m: float = 0.08,
+    approach_offset_m: float = 0.07,
+    transit_z: Optional[float] = None,
+    release_height_m: float = 0.16,
+    release_backoff_m: float = 0.06,
+    release_vz_m_s: float = 0.12,
+) -> PickPlacePlan:
+    """Build grasp -> lift -> release -> retreat waypoints for a 3D throw.
+
+    The cube is grasped and lifted to obstacle-safe altitude, carried to a
+    release point behind/above the bin center along the base-to-bin axis, and
+    released with a ballistic velocity aimed at the bin's resting center while
+    the gripper recoils upward.  MuJoCo simulates the free-flight arc and
+    settling among the cubes already in the bin.
+    """
+    obj = engine.object_pose(object_name)
+    obj_pos = np.asarray(obj["centroid_m"], dtype=float)
+    place_pos = np.asarray(
+        resolve_place_position(
+            conn, engine, object_name, target_name, tumble=True
+        ),
+        dtype=float,
+    )
+    tz = (
+        safe_transit_z(
+            conn,
+            current_z=float(obj_pos[2]),
+            target_z=float(place_pos[2]),
+            payload_half_height_m=float(obj.get("half_height_m", 0.0)),
+        )
+        if transit_z is None
+        else float(transit_z)
+    )
+    rel_height = float(release_height_m)
+    if not (0.02 <= rel_height <= 0.5):
+        raise rdb.RoboticsValidationError(
+            rdb.INVALID_ACTION, "release_height_m must be in [0.02, 0.5]"
+        )
+    backoff = float(release_backoff_m)
+    if not (0.0 <= backoff <= 0.3):
+        raise rdb.RoboticsValidationError(
+            rdb.INVALID_ACTION, "release_backoff_m must be in [0, 0.3]"
+        )
+    vz = float(release_vz_m_s)
+    if not (-1.0 <= vz <= 1.5):
+        raise rdb.RoboticsValidationError(
+            rdb.INVALID_ACTION, "release_vz_m_s must be in [-1.0, 1.5]"
+        )
+
+    horizontal = np.array([place_pos[0], place_pos[1]], dtype=float)
+    norm = float(np.linalg.norm(horizontal))
+    direction = (
+        horizontal / norm if norm > 1e-6 else np.array([1.0, 0.0], dtype=float)
+    )
+    release_xy = horizontal - direction * backoff
+    release_pos = np.array(
+        [float(release_xy[0]), float(release_xy[1]), float(place_pos[2] + rel_height)],
+        dtype=float,
+    )
+    throw_velocity = ballistic_throw_velocity(
+        release_pos, place_pos, release_vz_m_s=vz
+    )
+    speed = float(np.linalg.norm(throw_velocity))
+    if speed > 2.0:
+        raise rdb.SafetyError(
+            rdb.VELOCITY_CAP_EXCEEDED,
+            f"throw release speed {speed:.3f} m/s exceeds 2.0 m/s",
+            release_speed_m_s=speed,
+        )
+
+    grasp_pos = obj_pos.copy()
+    pre_grasp = grasp_pos + np.array([0.0, 0.0, float(approach_offset_m)])
+    transit_alt = max(float(tz), float(release_pos[2]), float(grasp_pos[2] + lift_height_m))
+    lift_pos = np.array([grasp_pos[0], grasp_pos[1], transit_alt], dtype=float)
+    retreat_pos = np.array(
+        [
+            release_pos[0] - direction[0] * 0.02,
+            release_pos[1] - direction[1] * 0.02,
+            release_pos[2] + 0.06,
+        ],
+        dtype=float,
+    )
+    payload_radius = float(max(obj.get("half_extents_m", [0.0])))
+    if payload_radius > 0.0:
+        rdb.validate_waypoints_3d(
+            conn,
+            [lift_pos.tolist(), release_pos.tolist()],
+            check_step_delta=False,
+            clearance_radius_m=payload_radius,
+        )
+
+    waypoints = [
+        pre_grasp.tolist(),     # approach above cube
+        grasp_pos.tolist(),     # grasp pose (close gripper, attach)
+        lift_pos.tolist(),      # lift to transit altitude
+        release_pos.tolist(),   # transit/carry to throw release point
+        retreat_pos.tolist(),   # recoil while cube flies into the bin
+    ]
+    labels = ["approach", "descend_grasp", "lift", "carry_to_release", "recoil_after_throw"]
+    rot = DOWNWARD_ROTATION.copy()
+    orientations = [rot.copy() for _ in waypoints]
+    return PickPlacePlan(
+        object_name=object_name,
+        target_name=target_name,
+        waypoints=waypoints,
+        orientations=orientations,
+        phase_labels=labels,
+        grasp_waypoint_index=1,
+        release_waypoint_index=3,
+        transit_z=float(tz),
+        place_position=place_pos.tolist(),
+        approach_offset_m=float(approach_offset_m),
+        lift_height_m=float(lift_height_m),
+        is_throw=True,
+        release_position_m=release_pos.tolist(),
+        throw_velocity_m_s=[float(v) for v in throw_velocity],
+        metadata={
+            "start_ee_position": engine.ee_position().tolist(),
+            "release_vz_m_s": vz,
+            "release_height_m": rel_height,
+            "release_backoff_m": backoff,
+        },
+    )
+
+
 # ---------------------------------------------------------------------------
 # MuJoCo rollouts
 # ---------------------------------------------------------------------------
@@ -723,6 +1104,11 @@ def rollout_joint_trajectory(
     attach_object: Optional[str] = None,
     attach_at_index: Optional[int] = None,
     release_at_index: Optional[int] = None,
+    release_velocity_m_s: Optional[Sequence[float]] = None,
+    release_target_position_m: Optional[Sequence[float]] = None,
+    release_vz_m_s: float = 0.12,
+    release_settle_steps: int = 0,
+    max_release_speed_m_s: float = 2.0,
     gripper_schedule: Optional[Sequence[tuple[int, float]]] = None,
     gravity_compensation: bool = True,
 ) -> RolloutResult:
@@ -746,6 +1132,12 @@ def rollout_joint_trajectory(
         np.asarray(target_position, dtype=float).reshape(3)
         if target_position is not None else None
     )
+    throw_target_arr = (
+        np.asarray(release_target_position_m, dtype=float).reshape(3)
+        if release_target_position_m is not None else None
+    )
+    throw_release_pos: Optional[list[float]] = None
+    throw_release_vel: Optional[list[float]] = None
     steps = 0
     substeps_per_control = max(
         1, int(round(float(np.median(np.diff(trajectory.times))) / physics_dt))
@@ -757,23 +1149,69 @@ def rollout_joint_trajectory(
         while gripper_event_pos < len(pending_gripper) and idx >= pending_gripper[gripper_event_pos][0]:
             engine.set_gripper_open_pct(pending_gripper[gripper_event_pos][1])
             gripper_event_pos += 1
-        if attach_at_index is not None and idx >= attach_at_index and attached_object is None:
+        if (
+            attach_at_index is not None
+            and idx >= attach_at_index
+            and attached_object is None
+            and released_object is None
+        ):
             if attach_object is not None:
                 engine.attach_object(attach_object)
                 attached_object = attach_object
-        if release_at_index is not None and idx >= release_at_index and attached_object is not None:
+        if (
+            throw_target_arr is None
+            and release_at_index is not None
+            and idx >= release_at_index
+            and attached_object is not None
+        ):
             released_object = engine.release_object()
             attached_object = None
+            if released_object is not None and release_velocity_m_s is not None:
+                engine.set_object_velocity(released_object, release_velocity_m_s)
         engine.command_arm(trajectory.q[idx])
-        if attach_at_index is not None and attach_object is not None and attached_object is None and idx >= attach_at_index:
-            # Release of gripper closure can be timed externally.
-            pass
         engine.step(substeps_per_control, gravity_compensation=gravity_compensation)
         steps += substeps_per_control
+        if (
+            throw_target_arr is not None
+            and release_at_index is not None
+            and idx == int(release_at_index)
+            and attached_object is not None
+        ):
+            # Hold at the throw-release pose so the PD arm reaches the planned
+            # release waypoint before the ballistic velocity is assigned.  The
+            # gripper was pre-opened by the caller schedule so the cube is not
+            # in contact with the closed finger pads at the release instant.
+            if int(release_settle_steps) > 0:
+                engine.step(
+                    int(release_settle_steps),
+                    gravity_compensation=gravity_compensation,
+                )
+                steps += int(release_settle_steps)
+            actual_obj_pose = engine.object_pose(attached_object)
+            actual_release = np.asarray(
+                actual_obj_pose["centroid_m"], dtype=float
+            ).reshape(3)
+            release_vel_vec = ballistic_throw_velocity(
+                actual_release,
+                throw_target_arr,
+                release_vz_m_s=float(release_vz_m_s),
+            )
+            release_speed = float(np.linalg.norm(release_vel_vec))
+            if release_speed > float(max_release_speed_m_s) + 1e-9:
+                raise rdb.SafetyError(
+                    rdb.VELOCITY_CAP_EXCEEDED,
+                    f"actual throw release speed {release_speed:.3f} m/s "
+                    f"exceeds {float(max_release_speed_m_s):.3f} m/s",
+                    release_speed_m_s=release_speed,
+                )
+            throw_release_pos = [float(v) for v in actual_release]
+            throw_release_vel = [float(v) for v in release_vel_vec]
+            released_object = engine.release_object()
+            attached_object = None
+            if released_object is not None:
+                engine.set_object_velocity(released_object, release_vel_vec)
         ee_now = engine.ee_position()
         frames_ee.append([float(v) for v in ee_now])
-        if target_pos_arr is not None and idx == len(trajectory.times) - 1:
-            pass
         if trajectory.cartesian_positions is not None and idx < len(trajectory.cartesian_positions):
             err = float(np.linalg.norm(ee_now - trajectory.cartesian_positions[idx]))
             max_track_err = max(max_track_err, err)
@@ -781,6 +1219,15 @@ def rollout_joint_trajectory(
             bad = engine.unwanted_contacts()
             if bad:
                 collision_events.extend(bad)
+    if (
+        throw_target_arr is not None
+        and release_at_index is not None
+        and released_object is None
+    ):
+        raise rdb.RoboticsValidationError(
+            rdb.INVALID_ACTION,
+            "throw release index was never reached with an attached object",
+        )
     if attach_object is not None and attach_at_index is not None and attached_object is None and released_object is None:
         if attach_at_index < len(trajectory.times):
             engine.attach_object(attach_object)
@@ -837,6 +1284,12 @@ def rollout_joint_trajectory(
         released_object=released_object,
         steps=steps,
         object_pose=object_pose,
+        throw_release_position_m=throw_release_pos,
+        throw_release_velocity_m_s=throw_release_vel,
+        throw_target_m=(
+            [float(v) for v in throw_target_arr]
+            if throw_target_arr is not None else None
+        ),
     )
 
 

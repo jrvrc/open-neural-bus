@@ -419,6 +419,39 @@ def load_scene_objects(
     return out
 
 
+def sync_scene_objects_from_engine(
+    conn: sqlite3.Connection,
+    engine: Any,
+) -> int:
+    """Write live movable-object centroids from ``mjData`` into ``scene_objects``.
+
+    Session state persists poses in ``gr.State`` across sequential actions;
+    refreshing SQLite rows on restore keeps named-target lookups consistent
+    with the live MuJoCo state instead of the seeded initial coordinates.
+    """
+    names = getattr(engine, "object_free_qpos", {}) or {}
+    updated = 0
+    for name in names:
+        try:
+            pose = engine.object_pose(str(name))
+        except Exception:
+            continue
+        pos = pose.get("centroid_m") or pose.get("position_m")
+        if not isinstance(pos, (list, tuple)) or len(pos) < 3:
+            continue
+        vals = [float(v) for v in pos[:3]]
+        if not all(math.isfinite(v) for v in vals):
+            continue
+        cur = conn.execute(
+            "UPDATE scene_objects SET x=?, y=?, z=? "
+            "WHERE object_name=? AND movable=1",
+            (vals[0], vals[1], vals[2], str(name)),
+        )
+        updated += int(cur.rowcount > 0)
+    conn.commit()
+    return updated
+
+
 def set_scene_object_source(
     conn: sqlite3.Connection,
     object_name: str,

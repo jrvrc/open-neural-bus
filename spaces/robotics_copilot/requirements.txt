@@ -1,0 +1,15 @@
+transformers>=4.40.0
+accelerate
+sentencepiece
+safetensors>=0.4.0
+numpy>=1.24.0
+pyyaml>=6.0.0
+mujoco>=3.1.0
+mujoco-menagerie>=2025.1.0
+mink>=1.4.0
+ruckig>=0.15.0
+pydantic>=2.5.0
+pillow>=10.0.0
+imageio>=2.34.0
+imageio[ffmpeg]
+plotly

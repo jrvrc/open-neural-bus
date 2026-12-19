@@ -63,7 +63,7 @@ OBJECT_SPECS: dict[str, dict[str, Any]] = {
     },
     "green_block": {
         "shape": "box",
-        "pos": [0.33, 0.25, 0.020],
+        "pos": [0.26, 0.16, 0.020],
         "half": [0.025, 0.018, 0.020],
         "mass": 0.05,
         "rgba": [0.12, 0.72, 0.22, 1.0],
@@ -73,13 +73,55 @@ OBJECT_SPECS: dict[str, dict[str, Any]] = {
 CAMERA_NAMES = ("front_iso", "side_xz", "wrist")
 TARGET_BIN = {
     "center": [0.50, 0.30, 0.12],
-    "half": [0.07, 0.07, 0.01],
+    # Sized so multiple sequentially placed/thrown objects can occupy separate
+    # collision-free slots instead of stacking on the first object.
+    "half": [0.13, 0.13, 0.01],
     "wall_height": 0.015,
 }
+
+# Small static cubes already inside the bin, resting on its shelf/platform top
+# (z = 0.13 + 0.011 = 0.141).  Kept near the corners so objects land in the
+# open center/slot area of the bin among the others.
+BIN_OTHER_CUBES: tuple[tuple[str, tuple[float, float, float], tuple[float, ...]], ...] = (
+    ("bin_cube_amber", (0.390, 0.190, 0.141), (0.95, 0.62, 0.10, 1.0)),
+    ("bin_cube_cyan", (0.610, 0.190, 0.141), (0.10, 0.72, 0.78, 1.0)),
+    ("bin_cube_violet", (0.390, 0.410, 0.141), (0.55, 0.30, 0.86, 1.0)),
+    ("bin_cube_coral", (0.610, 0.410, 0.141), (0.92, 0.36, 0.48, 1.0)),
+)
 
 
 class SceneBuildError(RuntimeError):
     pass
+
+
+# Compact, readable debug overlays: never let 100+ N grasp forces draw
+# viewport-sized arrows across the scene.
+VIS_FORCE_SCALE = 0.002
+VIS_FORCE_WIDTH = 0.025
+VIS_CONTACT_WIDTH = 0.025
+VIS_CONTACT_HEIGHT = 0.012
+
+# Conservative length of the gripper/fingers hanging below the pinch site.
+GRIPPER_HANG_BELOW_PINCH_M = 0.05
+
+# Clamp the Robotiq tendon actuator so grasp contacts stay gentle even if the
+# fingers are driven against a held object.
+GRIPPER_ACTUATOR_FORCE_LIMIT = 0.35
+
+
+def _configure_model_defaults(model: mujoco.MjModel) -> mujoco.MjModel:
+    """Apply compact overlay scaling and a gentle gripper force clamp."""
+    model.vis.map.force = float(VIS_FORCE_SCALE)
+    model.vis.scale.forcewidth = float(VIS_FORCE_WIDTH)
+    model.vis.scale.contactwidth = float(VIS_CONTACT_WIDTH)
+    model.vis.scale.contactheight = float(VIS_CONTACT_HEIGHT)
+    aid = int(mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_ACTUATOR, "gripper_fingers_actuator"
+    ))
+    if aid >= 0:
+        limit = float(GRIPPER_ACTUATOR_FORCE_LIMIT)
+        model.actuator_forcerange[aid] = [-limit, limit]
+    return model
 
 
 def _menagerie_model_dir(name: str) -> Path:
@@ -193,6 +235,17 @@ def _build_spec(include_objects: bool = True) -> mujoco.MjSpec:
             size=size,
             rgba=[0.22, 0.50, 0.26, 1.0],
         )
+    # Other small cubes already resting inside the target bin.  They are static
+    # scene dressing (no free joints), so the robot can throw a picked cube into
+    # the bin with the others without changing the arm/object DoF layout.
+    for name, pos, rgba in BIN_OTHER_CUBES:
+        wb.add_geom(
+            name=name,
+            type=int(mujoco.mjtGeom.mjGEOM_BOX),
+            pos=list(pos),
+            size=[0.011, 0.011, 0.011],
+            rgba=list(rgba),
+        )
     # A named target site on the shelf surface.
     wb.add_site(
         name="target_bin",
@@ -271,12 +324,12 @@ def _compiled_model(include_objects: bool, robot_only: bool) -> mujoco.MjModel:
             spec.attach(gripper, prefix="gripper_", site="attachment_site")
             spec.option.timestep = 0.002
             model = spec.compile()
-        return model
+        return _configure_model_defaults(model)
     spec = _build_spec(include_objects=include_objects)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = spec.compile()
-    return model
+    return _configure_model_defaults(model)
 
 
 def build_scene_model(*, include_objects: bool = True) -> mujoco.MjModel:

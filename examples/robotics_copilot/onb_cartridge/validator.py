@@ -44,6 +44,7 @@ from ..sim.scene import DOWNWARD_ROTATION, HOME_Q, OBJECT_SPECS
 from ..sim.trajectory import (
     PickPlacePlan,
     build_pick_place_waypoints,
+    build_throw_waypoints,
     safe_transit_z,
 )
 
@@ -296,7 +297,7 @@ def resolve_action(
             },
         )
 
-    if act.action == "pick_place_3d":
+    if act.action in ("pick_place_3d", "pick_throw_3d"):
         obj_name = _resolve_object_name_live(conn_use, engine, params["object"])
         target_name = params.get("target", "target_bin")
         # Validate the target resolves before planning.
@@ -310,21 +311,47 @@ def resolve_action(
                 raise rdb.RoboticsValidationError(
                     rdb.UNKNOWN_OBJECT, f"unknown placement target: {target_name!r}"
                 )
-        plan = build_pick_place_waypoints(
-            conn_use,
-            engine,
-            obj_name,
-            target_name,
-            lift_height_m=float(params.get("lift_height_m", 0.08)),
-            approach_offset_m=float(params.get("approach_offset_m", 0.07)),
-            transit_z=params.get("transit_z"),
-        )
+        if act.action == "pick_throw_3d":
+            plan = build_throw_waypoints(
+                conn_use,
+                engine,
+                obj_name,
+                target_name,
+                lift_height_m=float(params.get("lift_height_m", 0.08)),
+                approach_offset_m=float(params.get("approach_offset_m", 0.07)),
+                transit_z=params.get("transit_z"),
+                release_height_m=float(params.get("release_height_m", 0.16)),
+                release_backoff_m=float(params.get("release_backoff_m", 0.06)),
+                release_vz_m_s=float(params.get("release_vz_m_s", 0.12)),
+            )
+        else:
+            plan = build_pick_place_waypoints(
+                conn_use,
+                engine,
+                obj_name,
+                target_name,
+                lift_height_m=float(params.get("lift_height_m", 0.08)),
+                approach_offset_m=float(params.get("approach_offset_m", 0.07)),
+                transit_z=params.get("transit_z"),
+            )
         if params.get("rpy_deg") is not None:
             rot = _orientation_from_params(params, default=DOWNWARD_ROTATION)
             plan.orientations = [rot.copy() for _ in plan.waypoints]
         else:
             rot = DOWNWARD_ROTATION.copy()
         waypoints = [[float(v) for v in p] for p in plan.waypoints]
+        metadata: dict[str, Any] = {
+            "auto_sampled": True,
+            "start_position_m": current_pos.tolist(),
+            "object_name": obj_name,
+            "target_name": target_name,
+            "place_position_m": list(plan.place_position),
+            "speed_scale": float(params.get("speed_scale", 1.0)),
+        }
+        if plan.is_throw:
+            metadata["throw_release_point_m"] = list(plan.release_position_m or [])
+            metadata["throw_release_velocity_m_s"] = list(plan.throw_velocity_m_s or [])
+            metadata["throw_target_m"] = list(plan.place_position)
         return ResolvedAction(
             action=act,
             kind=act.action,
@@ -335,14 +362,7 @@ def resolve_action(
             gripper_open_pct=None,
             gripper_force_n=params.get("gripper_force_n"),
             pick_place=plan,
-            metadata={
-                "auto_sampled": True,
-                "start_position_m": current_pos.tolist(),
-                "object_name": obj_name,
-                "target_name": target_name,
-                "place_position_m": list(plan.place_position),
-                "speed_scale": float(params.get("speed_scale", 1.0)),
-            },
+            metadata=metadata,
         )
 
     if act.action == "move_joints":
@@ -443,7 +463,7 @@ def validate_action_safety(
             resolved.waypoints,
             check_step_delta=not bool(resolved.metadata.get("auto_sampled", False)),
         )
-    elif resolved.kind == "pick_place_3d":
+    elif resolved.kind in ("pick_place_3d", "pick_throw_3d"):
         start = engine.ee_position().tolist()
         path = [start, *resolved.waypoints]
         report["waypoints"] = rdb.validate_waypoints_3d(
@@ -458,6 +478,18 @@ def validate_action_safety(
                     rdb.FLOOR_COLLISION_RISK,
                     "placement target lies below the floor plane",
                     place_position_m=place.tolist(),
+                )
+            if resolved.pick_place.is_throw and resolved.pick_place.release_position_m:
+                rel = np.asarray(resolved.pick_place.release_position_m, dtype=float)
+                if rel[2] < float(rules["z_floor_min_m"]):
+                    raise rdb.SafetyError(
+                        rdb.FLOOR_COLLISION_RISK,
+                        "throw release point lies below the floor plane",
+                        release_position_m=rel.tolist(),
+                    )
+                report["throw_release_point_m"] = rel.tolist()
+                report["throw_release_velocity_m_s"] = list(
+                    resolved.pick_place.throw_velocity_m_s or []
                 )
             report["transit_z"] = float(resolved.pick_place.transit_z)
             report["object_centroid_m"] = list(obj_pose["centroid_m"])
@@ -491,7 +523,7 @@ def validate_ik_feasible(
             if len(resolved.orientations) > 1 and len(resolved.orientations) == len(resolved.waypoints)
             else resolved.orientations
         )
-    elif resolved.kind == "pick_place_3d":
+    elif resolved.kind in ("pick_place_3d", "pick_throw_3d"):
         targets = resolved.waypoints
         orientations = resolved.orientations
     else:

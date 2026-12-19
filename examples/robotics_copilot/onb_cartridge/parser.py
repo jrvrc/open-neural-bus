@@ -81,6 +81,11 @@ _PLACE_VERBS_RE = re.compile(
     r"\b(?:place|put|drop|deposit|set|set\s+down|arrange|position|transfer|move)\b",
     re.I,
 )
+_THROW_VERBS_RE = re.compile(
+    r"\b(?:throw(?:ing)?|toss(?:ing)?|hurl(?:ing)?|chuck(?:ing)?|"
+    r"lob(?:bing)?|fling(?:ing)?|flick(?:ing)?|pitch(?:ing)?)\b",
+    re.I,
+)
 _APPROACH_RE = re.compile(
     r"\b(?:"
     r"approach|move\s+above"
@@ -501,6 +506,44 @@ def parse_action(prompt: str) -> Optional[RobotAction]:
                 val = fm.group(1) or fm.group(2) or fm.group(3)
                 params["force_n"] = float(val)
             return RobotAction("set_gripper", params)
+
+    # Pick-and-throw into the target bin (more complex than pick-and-place).
+    # Must precede the generic pick-and-place branch so "throw" wins.  A throw
+    # verb plus an object implies a pick-up + ballistic throw even without an
+    # explicit "pick up" phrase (e.g. "Toss the blue cube into the box.").
+    if _THROW_VERBS_RE.search(low) and (
+        _PICK_VERBS_RE.search(low) or _find_object(low) is not None
+    ):
+        obj = _find_object(low)
+        if obj is not None:
+            target = _find_place_target(low)
+            params: dict[str, Any] = {"object": obj, "target": target}
+            m = re.search(
+                rf"\blift(?:\s+by|\s+height)?\s*({_NUM})\s*(mm|cm|m)", low, re.I
+            )
+            if m:
+                params["lift_height_m"] = _unit_value(float(m.group(1)), m.group(2))
+            m = re.search(
+                rf"\bapproach(?:\s+offset)?\s*({_NUM})\s*(mm|cm|m)", low, re.I
+            )
+            if m:
+                params["approach_offset_m"] = _unit_value(float(m.group(1)), m.group(2))
+            m = re.search(
+                rf"\btransit(?:\s+at|\s+height)?\s*({_NUM})\s*(mm|cm|m)?", low, re.I
+            )
+            if m:
+                params["transit_z"] = _unit_value(float(m.group(1)), m.group(2))
+            m = re.search(
+                rf"\brelease(?:\s+height)?\s*({_NUM})\s*(mm|cm|m)", low, re.I
+            )
+            if m:
+                params["release_height_m"] = _unit_value(float(m.group(1)), m.group(2))
+            m = re.search(
+                rf"\b(?:backoff|back\s+off)\s*({_NUM})\s*(mm|cm|m)", low, re.I
+            )
+            if m:
+                params["release_backoff_m"] = _unit_value(float(m.group(1)), m.group(2))
+            return RobotAction("pick_throw_3d", params)
 
     # Pick-and-place (must precede approach/pose).
     if (

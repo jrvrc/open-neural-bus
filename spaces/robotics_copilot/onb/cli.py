@@ -1,0 +1,436 @@
+"""Command-line interface for calibrating hosts, building canonical frames, and adapting .nmod cartridges."""
+
+from __future__ import annotations
+
+import argparse
+import json
+
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+from .align import align_cartridge_unembedding
+from .anchors import ANCHOR_PROBES
+from .canon import DEFAULT_CANON_ID, build_canonical_frame, load_canon, save_canon
+from .cartridge import load_nmod, save_nmod
+from .host import ONBRuntime
+from .subspaces import calibrate_host, load_host_profile, save_host_profile
+from .trainer import (
+    adapt_cartridge,
+    adapt_cartridge_anchor_only,
+    adapt_cartridge_prompt_only,
+    adapt_cartridge_soft_kl,
+    collect_anchor_teacher_deltas,
+    collect_prompt_teacher_completions,
+    collect_teacher_topk,
+    train_cartridge,
+)
+
+_DTYPE_MAP = {
+    "float32": torch.float32,
+    "bfloat16": torch.bfloat16,
+    "float16": torch.float16,
+}
+
+
+def _data_free_requires_shared_vocab(*, anchor_only: bool, unembed_align: bool, prompt_only: bool,
+                                     soft_kl: bool = False) -> bool:
+    """Prompt-only re-tokenizes decoded teacher completions, so it works across tokenizers.
+
+    The logit-space data-free modes (anchor-delta distillation, unembedding alignment) require an
+    identical teacher/student vocabulary; prompt-only does not.
+    """
+    return (anchor_only or unembed_align or soft_kl) and not prompt_only
+
+
+def _load_facts(path: str) -> list[tuple[str, str]]:
+    """Loads JSONL fact pairs: {"prompt": "...", "target": "..."}."""
+    facts: list[tuple[str, str]] = []
+    with open(path, "r") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            row = json.loads(line)
+            facts.append((row["prompt"], row["target"]))
+    return facts
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="onb", description="Open Neural Bus (ONB-0.1) CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_cal = sub.add_parser("calibrate", help="Calibrate SVD subspaces & Procrustes alignment for a host")
+    p_cal.add_argument("--model", required=True, help="HuggingFace model ID or local path")
+    p_cal.add_argument("--out", required=True, help="Output directory for host profile")
+    p_cal.add_argument("--ref", default=None, help="Optional reference host profile directory for alignment")
+    p_cal.add_argument(
+        "--canon",
+        default=None,
+        help="Canonical anchor frame (e.g. ONB-Canon-v1, local dir, .zip, or HF dataset ID)",
+    )
+    p_cal.add_argument("--k-kernel", type=int, default=48)
+    p_cal.add_argument("--k-bus", type=int, default=256)
+    p_cal.add_argument("--n-slots", type=int, default=6)
+    p_cal.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
+    p_cal.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+
+    p_can = sub.add_parser("build-canon", help="Build a consensus canonical anchor frame across donor models")
+    p_can.add_argument("--models", nargs="+", required=True, help="Donor HF model IDs or local paths")
+    p_can.add_argument("--out", required=True, help="Output directory for canonical anchor bundle")
+    p_can.add_argument("--canon-id", default=DEFAULT_CANON_ID)
+    p_can.add_argument("--k-kernel", type=int, default=48)
+    p_can.add_argument("--k-bus", type=int, default=256)
+    p_can.add_argument("--n-slots", type=int, default=6)
+    p_can.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default=None)
+    p_can.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+
+    p_tr = sub.add_parser("train", help="Train a portable .nmod cartridge against a host profile")
+    p_tr.add_argument("--module-id", required=True, help="Cartridge module id (e.g. org.onb.homeland)")
+    p_tr.add_argument("--host", required=True, help="Host profile directory")
+    p_tr.add_argument("--data", required=True, help="JSONL with {'prompt', 'target'} fact pairs")
+    p_tr.add_argument("--out", required=True, help="Output .nmod directory")
+    p_tr.add_argument("--model", default=None, help="HF model ID/path (defaults to host profile model_name)")
+    p_tr.add_argument("--rank", type=int, default=64)
+    p_tr.add_argument("--steps", type=int, default=250)
+    p_tr.add_argument("--lr", type=float, default=3e-3)
+    p_tr.add_argument("--concept-weight", type=float, default=0.0)
+    p_tr.add_argument("--key-prompts-file", default=None,
+                      help="Text file with paraphrase prompts (one per line) for routing-key registration")
+    p_tr.add_argument("--key-prototypes", type=int, default=None,
+                      help="Cluster registration keys into this many spherical prototypes")
+    p_tr.add_argument("--contrastive-margin", type=float, default=0.0,
+                      help="Register a neutral key bank and gate with "
+                           "sim - margin*max(cos(q,neutral)) (0 disables)")
+    p_tr.add_argument("--key-slots", default=None,
+                      help="Comma-separated slot ids to also register per-slot key banks "
+                           "(e.g. 0,3 for single-pass cascade)")
+    p_tr.add_argument("--gain", type=float, default=1.0)
+    p_tr.add_argument("--eps", type=float, default=0.25)
+    p_tr.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
+    p_tr.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+
+    p_ad = sub.add_parser("adapt", help="1-shot cross-host re-seating (freeze keys/down, adapt up.weight)")
+    p_ad.add_argument("--cartridge", required=True, help="Input .nmod directory")
+    p_ad.add_argument("--host", required=True, help="Target host profile directory")
+    p_ad.add_argument("--data", default=None, help="JSONL with {'prompt', 'target'} fact pairs (required unless --anchor-only)")
+    p_ad.add_argument("--anchor-only", action="store_true",
+                      help="Data-free: distill Host A anchor logit deltas (public ANCHOR_PROBES), no facts")
+    p_ad.add_argument("--unembed-align", action="store_true",
+                      help="Data-free: closed-form unembedding alignment of up.weight (no facts/optimization)")
+    p_ad.add_argument("--prompt-only", action="store_true",
+                      help="Prompt-only: Host A pseudo-labels from prompts (no target labels)")
+    p_ad.add_argument("--soft-kl", action="store_true",
+                      help="Soft-label KL on Host A top-k logits (same-tokenizer hosts; no target labels)")
+    p_ad.add_argument("--soft-temperature", type=float, default=2.0, help="Temperature for --soft-kl")
+    p_ad.add_argument("--soft-ce-weight", type=float, default=0.0,
+                      help="Optional hard-CE weight added to --soft-kl")
+    p_ad.add_argument("--prompts-file", default=None,
+                      help="Text file with one prompt per line for --prompt-only")
+    p_ad.add_argument("--max-new-tokens", type=int, default=1,
+                      help="Greedy teacher tokens to emit per prompt for --prompt-only "
+                           "(>=2 for multi-token skills; completions are re-tokenized on the target host)")
+    p_ad.add_argument("--ridge", type=float, default=1e-4, help="Ridge for --unembed-align least squares")
+    p_ad.add_argument("--slots", default=None, help="Comma-separated slot ids for --unembed-align (default all)")
+    p_ad.add_argument("--teacher-host", default=None, help="Teacher (Host A) profile directory for data-free modes")
+    p_ad.add_argument("--teacher-model", default=None, help="Teacher HF model ID/path (defaults to teacher profile model_name)")
+    p_ad.add_argument("--max-probes", type=int, default=256, help="Max public ANCHOR_PROBES for --anchor-only")
+    p_ad.add_argument("--loss", choices=["mse", "cosine", "topk"], default="mse",
+                      help="Anchor delta loss for --anchor-only")
+    p_ad.add_argument("--top-k", type=int, default=64, help="Vocabulary dimensions for --loss topk")
+    p_ad.add_argument("--model", default=None, help="Target HF model ID/path (defaults to host profile model_name)")
+    p_ad.add_argument("--out", default=None, help="Output .nmod directory (defaults to --cartridge)")
+    p_ad.add_argument("--steps", type=int, default=30)
+    p_ad.add_argument("--lr", type=float, default=5e-3)
+    p_ad.add_argument("--gain", type=float, default=1.0)
+    p_ad.add_argument("--eps", type=float, default=0.25)
+    p_ad.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default="float32")
+    p_ad.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+
+    p_srv = sub.add_parser(
+        "serve",
+        help="Serve an ONB bundle behind an OpenAI-compatible local HTTP API",
+    )
+    p_srv.add_argument("--bundle", required=True,
+                       help="Local ONB bundle directory or Hugging Face repo ID "
+                            "(recommended: jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)")
+    p_srv.add_argument("--host-model", default=None,
+                       help="Host HF model ID/path (defaults to host_profile.model_name)")
+    p_srv.add_argument("--raw-prompt", action="store_true",
+                       help="Disable the tokenizer chat template (base models)")
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8000)
+    p_srv.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+    p_srv.add_argument("--output-dir", default="cad_outputs",
+                       help="Directory for generated .step/.stl exports")
+    p_srv.add_argument("--upstream-url", default=None,
+                       help="Optional upstream OpenAI-compatible API for clean idle turns")
+    p_srv.add_argument("--upstream-api-key-env", default="OPENAI_API_KEY",
+                       help="Environment variable holding the upstream API key")
+    p_srv.add_argument("--upstream-model", default=None,
+                       help="Optional upstream model name override")
+
+    p_forge = sub.add_parser(
+        "forge",
+        help="Compile a validated YAML spec into a clean root-relative ONB bundle",
+    )
+    p_forge.add_argument("spec", help="Path to forge YAML spec")
+    p_forge.add_argument("--out", default=None,
+                         help="Output bundle directory (default dist/<name>)")
+    p_forge.add_argument("--dry-run", action="store_true",
+                         help="Validate and write a tiny offline mock bundle")
+    p_forge.add_argument("--teacher", default=None, metavar="URL",
+                         help="Optional OpenAI-compatible teacher URL for expansion")
+    p_forge.add_argument("--no-teacher", action="store_true",
+                         help="Disable teacher expansion (default)")
+    p_forge.add_argument("--model", default=None, help="Host model override")
+    p_forge.add_argument("--profile", default=None,
+                         help="Existing host_profile.pt or profile directory")
+    p_forge.add_argument("--device",
+                         default="cuda:0" if torch.cuda.is_available() else "cpu")
+    p_forge.add_argument("--rank", type=int, default=32)
+    p_forge.add_argument("--sensor-steps", type=int, default=300)
+    p_forge.add_argument("--teacher-model", default="teacher")
+    p_forge.add_argument("--teacher-count", type=int, default=45)
+
+    return parser
+
+
+def _load_prompts(path: str) -> list[str]:
+    """Loads one prompt per line (blank lines ignored)."""
+    with open(path, "r") as f:
+        return [line.strip() for line in f if line.strip()]
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+
+    if args.cmd == "calibrate":
+        if args.ref is not None and args.canon is not None:
+            raise ValueError("Specify either --ref or --canon, not both.")
+
+        tok = AutoTokenizer.from_pretrained(args.model)
+        if tok.pad_token is None:
+            tok.pad_token = tok.eos_token
+        model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=_DTYPE_MAP[args.dtype]).to(args.device)
+
+        ref_anchors = None
+        probes = None
+        canon_id = None
+        if args.canon is not None:
+            canon = load_canon(args.canon, device="cpu")
+            if canon.k_bus != args.k_bus or canon.n_slots != args.n_slots:
+                raise ValueError(
+                    f"Canonical frame '{canon.canon_id}' uses k_bus={canon.k_bus}, n_slots={canon.n_slots}, "
+                    f"which does not match --k-bus={args.k_bus}, --n-slots={args.n_slots}."
+                )
+            ref_anchors = canon.anchors
+            probes = canon.probes
+            canon_id = canon.canon_id
+        elif args.ref is not None:
+            ref_profile = load_host_profile(args.ref, device="cpu")
+            ref_anchors = ref_profile.reference_anchors
+            canon_id = ref_profile.canon_id
+
+        profile = calibrate_host(
+            model,
+            tok,
+            device=args.device,
+            model_name=args.model,
+            k_kernel=args.k_kernel,
+            k_bus=args.k_bus,
+            n_slots=args.n_slots,
+            reference_anchors=ref_anchors,
+            probes=probes,
+            canon_id=canon_id,
+        )
+        save_host_profile(profile, args.out)
+        print(f"Saved host profile -> {args.out} (canon_id={profile.canon_id})")
+        print(f"Slot layers: {profile.slot_layers} | Held-out anchor cos: {profile.alignment_cos}")
+
+    elif args.cmd == "build-canon":
+        bundle = build_canonical_frame(
+            args.models,
+            device=args.device,
+            canon_id=args.canon_id,
+            k_kernel=args.k_kernel,
+            k_bus=args.k_bus,
+            n_slots=args.n_slots,
+            torch_dtype=_DTYPE_MAP[args.dtype] if args.dtype else None,
+        )
+        save_canon(bundle, args.out)
+        print(f"Saved canonical frame '{bundle.canon_id}' -> {args.out}")
+        print(f"Probes sha256: {bundle.probes_sha256}")
+        print(f"Donor validation cosines: {bundle.meta.get('donor_val_cos')}")
+
+    elif args.cmd == "train":
+        profile = load_host_profile(args.host, device=args.device)
+        model_name = args.model or profile.model_name
+        tok = AutoTokenizer.from_pretrained(model_name)
+        if tok.pad_token is None:
+            tok.pad_token = tok.eos_token
+        model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=_DTYPE_MAP[args.dtype]).to(args.device)
+
+        runtime = ONBRuntime(model, tok, profile, device=args.device, eps=args.eps, gain=args.gain)
+        key_prompts = _load_prompts(args.key_prompts_file) if args.key_prompts_file else None
+        cartridge = train_cartridge(
+            runtime,
+            args.module_id,
+            _load_facts(args.data),
+            rank=args.rank,
+            steps=args.steps,
+            lr=args.lr,
+            concept_weight=args.concept_weight,
+            key_prompts=key_prompts,
+            key_prototypes=args.key_prototypes,
+            contrastive_margin=args.contrastive_margin,
+            key_slots=[int(s) for s in args.key_slots.split(",")] if args.key_slots else None,
+        )
+        save_nmod(cartridge, args.out)
+        print(f"Trained cartridge '{cartridge.module_id}' -> {args.out} "
+              f"(rank={cartridge.rank}, slots={cartridge.n_slots}, keys={cartridge.manifest.get('n_keys')})")
+
+    elif args.cmd == "adapt":
+        modes = [args.anchor_only, args.unembed_align, args.prompt_only, args.soft_kl]
+        if sum(bool(m) for m in modes) > 1:
+            raise ValueError("Specify only one of --anchor-only / --unembed-align / --prompt-only / --soft-kl.")
+        data_free = args.anchor_only or args.unembed_align or args.prompt_only or args.soft_kl
+        if not data_free and not args.data:
+            raise ValueError("--data is required unless a data-free mode is set.")
+        if data_free and not args.teacher_host:
+            raise ValueError("Data-free modes require --teacher-host (the source Host A profile).")
+        if (args.prompt_only or args.soft_kl) and not args.prompts_file:
+            raise ValueError("--prompt-only / --soft-kl require --prompts-file (one prompt per line).")
+
+        teacher_profile = teacher_model = teacher_tok = None
+        probes = teacher_deltas = teacher_targets = teacher_data = None
+        prompts = _load_prompts(args.prompts_file) if (args.prompt_only or args.soft_kl) else None
+        if data_free:
+            teacher_profile = load_host_profile(args.teacher_host, device=args.device)
+            teacher_model_name = args.teacher_model or teacher_profile.model_name
+            teacher_tok = AutoTokenizer.from_pretrained(teacher_model_name)
+            if teacher_tok.pad_token is None:
+                teacher_tok.pad_token = teacher_tok.eos_token
+            teacher_model = AutoModelForCausalLM.from_pretrained(
+                teacher_model_name, torch_dtype=_DTYPE_MAP[args.dtype]
+            ).to(args.device)
+
+        if args.anchor_only or args.prompt_only or args.soft_kl:
+            teacher_runtime = ONBRuntime(
+                teacher_model, teacher_tok, teacher_profile, device=args.device, eps=args.eps, gain=args.gain
+            )
+            teacher_runtime.mount(load_nmod(args.cartridge, device=args.device))
+            if args.anchor_only:
+                probes, teacher_deltas = collect_anchor_teacher_deltas(
+                    teacher_runtime, ANCHOR_PROBES, max_probes=args.max_probes
+                )
+            elif args.prompt_only:
+                teacher_targets = collect_prompt_teacher_completions(
+                    teacher_runtime, prompts, max_new_tokens=args.max_new_tokens,
+                )
+            else:
+                teacher_data = collect_teacher_topk(teacher_runtime, prompts, top_k=args.top_k)
+            teacher_runtime.detach()
+            del teacher_model, teacher_runtime
+            teacher_model = None
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+        profile = load_host_profile(args.host, device=args.device)
+        model_name = args.model or profile.model_name
+        tok = AutoTokenizer.from_pretrained(model_name)
+        if tok.pad_token is None:
+            tok.pad_token = tok.eos_token
+        model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=_DTYPE_MAP[args.dtype]).to(args.device)
+        if data_free and _data_free_requires_shared_vocab(
+            anchor_only=args.anchor_only, unembed_align=args.unembed_align,
+            prompt_only=args.prompt_only, soft_kl=args.soft_kl,
+        ) and tok.get_vocab() != teacher_tok.get_vocab():
+            raise ValueError(
+                "Anchor/unembed data-free modes require identical teacher/student tokenizers; "
+                "use --prompt-only for cross-tokenizer re-seating, or provide labeled --data instead."
+            )
+
+        cartridge = load_nmod(args.cartridge, device=args.device)
+        if args.unembed_align:
+            slot_ids = [int(s) for s in args.slots.split(",")] if args.slots else None
+            align_cartridge_unembedding(
+                cartridge, teacher_profile, profile, teacher_model, model,
+                ridge=args.ridge, gain=args.gain, slots=slot_ids, verbose=True,
+            )
+            mode = "unembedding alignment (data-free, closed-form)"
+        else:
+            runtime = ONBRuntime(model, tok, profile, device=args.device, eps=args.eps, gain=args.gain)
+            if args.anchor_only:
+                adapt_cartridge_anchor_only(
+                    runtime, cartridge, probes, teacher_deltas,
+                    steps=args.steps, lr=args.lr, loss_type=args.loss, top_k=args.top_k,
+                )
+                mode = "anchor-only distillation (no private facts)"
+            elif args.prompt_only:
+                adapt_cartridge_prompt_only(
+                    runtime, cartridge, prompts, teacher_targets, steps=args.steps, lr=args.lr,
+                )
+                mode = "prompt-only distillation (Host A pseudo-labels, no targets)"
+            elif args.soft_kl:
+                adapt_cartridge_soft_kl(
+                    runtime, cartridge, teacher_data, steps=args.steps, lr=args.lr,
+                    temperature=args.soft_temperature, ce_weight=args.soft_ce_weight,
+                )
+                mode = "soft-KL distillation (Host A top-k logits, no targets)"
+            else:
+                adapt_cartridge(runtime, cartridge, _load_facts(args.data), steps=args.steps, lr=args.lr)
+                mode = "labeled facts"
+
+        out = args.out or args.cartridge
+        save_nmod(cartridge, out)
+        print(f"Adapted cartridge -> {out} via {mode} (keys & down.weight frozen; up.weight re-seated)")
+
+    elif args.cmd == "serve":
+        from .server import serve_bundle
+
+        serve_bundle(
+            bundle=args.bundle,
+            host_model=args.host_model,
+            host=args.host,
+            port=args.port,
+            device=args.device,
+            output_dir=args.output_dir,
+            use_chat_template=not args.raw_prompt,
+            upstream_url=args.upstream_url,
+            upstream_api_key_env=args.upstream_api_key_env,
+            upstream_model=args.upstream_model,
+        )
+
+    elif args.cmd == "forge":
+        from .forge import main as forge_main
+
+        argv = [args.spec]
+        if args.out:
+            argv += ["--out", args.out]
+        if args.dry_run:
+            argv.append("--dry-run")
+        if args.teacher:
+            argv += ["--teacher", args.teacher]
+        if args.no_teacher:
+            argv.append("--no-teacher")
+        if args.model:
+            argv += ["--model", args.model]
+        if args.profile:
+            argv += ["--profile", args.profile]
+        if args.device:
+            argv += ["--device", args.device]
+        if args.rank is not None:
+            argv += ["--rank", str(args.rank)]
+        if args.sensor_steps is not None:
+            argv += ["--sensor-steps", str(args.sensor_steps)]
+        if args.teacher_model:
+            argv += ["--teacher-model", args.teacher_model]
+        if args.teacher_count is not None:
+            argv += ["--teacher-count", str(args.teacher_count)]
+        rc = forge_main(argv)
+        if rc:
+            raise SystemExit(rc)
+
+
+if __name__ == "__main__":
+    main()

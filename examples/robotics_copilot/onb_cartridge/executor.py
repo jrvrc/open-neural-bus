@@ -118,6 +118,9 @@ def _summary_rollout(res: RolloutResult) -> dict[str, Any]:
         "released_object": res.released_object,
         "steps": int(res.steps),
         "object_pose": res.object_pose,
+        "throw_release_position_m": res.throw_release_position_m,
+        "throw_release_velocity_m_s": res.throw_release_velocity_m_s,
+        "throw_target_m": res.throw_target_m,
     }
 
 
@@ -308,7 +311,7 @@ def execute_action(
         result.state_block = engine.format_state_block(result.state)
         return result
 
-    if act.action == "pick_place_3d":
+    if act.action in ("pick_place_3d", "pick_throw_3d"):
         assert resolved.pick_place is not None
         plan = resolved.pick_place
         obj_name = str(resolved.metadata["object_name"])
@@ -324,13 +327,31 @@ def execute_action(
         rdb.validate_motion_safety(
             conn_use, joint_positions=traj.q, joint_velocities=traj.dq
         )
+        is_throw = bool(plan.is_throw)
         grasp_idx = traj.waypoint_indices[plan.grasp_waypoint_index] + 1
-        release_idx = traj.waypoint_indices[plan.release_waypoint_index] + 1
-        gripper_schedule = [
-            (0, 100.0),
-            (grasp_idx - 1, 0.0),
-            (release_idx, 100.0),
-        ]
+        # Close the jaws to the object's width (not 0% full squeeze) at the
+        # same control step where the object is attached.  Commanding full
+        # closure while the object was still free pushed it off-centre and
+        # produced 100-180 N contact spikes once it was frozen in place.
+        grasp_hold_pct = engine.grasp_open_pct_for_object(obj_name)
+        if is_throw:
+            # Release at the exact rest-to-rest release waypoint; the gripper
+            # opens shortly beforehand while the cube remains kinematically
+            # carried, so the pads are clear when velocity is assigned.
+            release_idx = traj.waypoint_indices[plan.release_waypoint_index]
+            pre_open_idx = max(grasp_idx + 1, release_idx - 24)
+            gripper_schedule = [
+                (0, 100.0),
+                (grasp_idx, grasp_hold_pct),
+                (pre_open_idx, 100.0),
+            ]
+        else:
+            release_idx = traj.waypoint_indices[plan.release_waypoint_index] + 1
+            gripper_schedule = [
+                (0, 100.0),
+                (grasp_idx, grasp_hold_pct),
+                (release_idx, 100.0),
+            ]
         rollout = rollout_joint_trajectory(
             engine,
             traj,
@@ -338,11 +359,19 @@ def execute_action(
             target_position=resolved.target_position_m,
             target_orientation=resolved.target_orientation_matrix,
             physics_dt=physics_substeps or 0.002,
-            settle_steps=int(settle_steps),
+            settle_steps=max(int(settle_steps), 520) if is_throw else int(settle_steps),
             monitor_collisions=True,
             attach_object=obj_name,
             attach_at_index=grasp_idx,
             release_at_index=release_idx,
+            release_velocity_m_s=None,
+            release_target_position_m=(
+                plan.place_position if is_throw else None
+            ),
+            release_vz_m_s=float(
+                plan.metadata.get("release_vz_m_s", 0.12)
+            ),
+            release_settle_steps=80 if is_throw else 0,
             gripper_schedule=gripper_schedule,
             gravity_compensation=True,
         )
@@ -354,6 +383,24 @@ def execute_action(
             object_target_position=plan.place_position,
             object_pose=obj_pose_after,
         )
+        throw_extra: dict[str, Any] = {}
+        if is_throw:
+            throw_extra = {
+                "throw_planned_release_point_m": list(
+                    plan.release_position_m or []
+                ),
+                "throw_planned_release_velocity_m_s": list(
+                    plan.throw_velocity_m_s or []
+                ),
+                "throw_release_point_m": list(
+                    rollout.throw_release_position_m or []
+                ),
+                "throw_release_velocity_m_s": list(
+                    rollout.throw_release_velocity_m_s or []
+                ),
+                "throw_target_m": list(plan.place_position),
+            }
+            checks.update(throw_extra)
         if not checks["ok"] and allow_correction:
             # One corrective re-solve only affects the final arm pose; never
             # re-grasp or move the released object.
@@ -367,6 +414,8 @@ def execute_action(
                     object_pose=engine.object_pose(obj_name),
                 )
                 checks["correction"] = extra
+                if throw_extra:
+                    checks.update(throw_extra)
         if not checks["ok"]:
             raise rdb.RoboticsValidationError(
                 rdb.POSTCONDITION_FAILED,
@@ -382,10 +431,17 @@ def execute_action(
         result.collision_events = list(rollout.collision_events)
         result.object_pose_after = obj_pose_after
         result.motion_executed = True
-        result.message = (
-            f"pick_place_3d verified: {obj_name} placed at "
-            f"{[round(float(v), 4) for v in obj_pose_after['centroid_m']]}"
-        )
+        if is_throw:
+            result.message = (
+                f"pick_throw_3d verified: {obj_name} thrown into "
+                f"{plan.target_name} at "
+                f"{[round(float(v), 4) for v in obj_pose_after['centroid_m']]}"
+            )
+        else:
+            result.message = (
+                f"pick_place_3d verified: {obj_name} placed at "
+                f"{[round(float(v), 4) for v in obj_pose_after['centroid_m']]}"
+            )
         result.state = engine.get_state(conn=conn_use)
         result.state_block = engine.format_state_block(result.state)
         return result

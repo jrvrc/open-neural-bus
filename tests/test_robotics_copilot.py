@@ -42,6 +42,7 @@ from examples.robotics_copilot.sim.ik_planner import (
 )
 from examples.robotics_copilot.sim.scene import HOME_Q
 from examples.robotics_copilot.sim.trajectory import (
+    _sample_ruckig_segment,
     build_pick_place_waypoints,
     plan_cartesian_trajectory,
     plan_joint_trajectory,
@@ -286,6 +287,15 @@ def test_parser_supports_unseen_paraphrases():
     assert pick.to_dict() == {
         "action": "pick_place_3d", "object": "green_block", "target": "target_bin"
     }
+    throw = parse_action(
+        "Pick up the blue cube and throw it into the target bin with the other cubes."
+    )
+    assert throw.to_dict() == {
+        "action": "pick_throw_3d", "object": "blue_cube", "target": "target_bin"
+    }
+    assert parse_action("Toss the green block into the box.").to_dict() == {
+        "action": "pick_throw_3d", "object": "green_block", "target": "target_bin"
+    }
     assert parse_action("Go home.").action == "home"
     assert parse_action("Freeze the robot immediately.").action == "stop"
     assert parse_action("Query the state block.").action == "query_state"
@@ -384,6 +394,59 @@ def test_execute_action_families_and_postconditions():
             eng.close()
 
 
+def test_pick_throw_lands_in_bin_among_other_cubes():
+    eng = RoboticsEngine()
+    try:
+        # Static decorative cubes already rest inside the bin.
+        for name, _, _ in scene.BIN_OTHER_CUBES:
+            assert int(eng.model.geom(name).id) >= 0
+        res = execute_action(
+            {"action": "pick_throw_3d", "object": "blue_cube", "target": "target_bin"},
+            eng,
+        )
+        assert res.status == "ok" and res.motion_executed
+        obj = res.object_pose_after
+        assert obj is not None
+        assert obj["centroid_m"][2] > 0.08
+        assert np.linalg.norm(
+            np.array(obj["centroid_m"][:2]) - np.array([0.50, 0.30])
+        ) < 0.03
+        assert res.checks["object_error_m"] <= 0.03
+        assert res.checks["position_error_m"] <= 0.005
+        assert res.checks["orientation_error_deg"] <= 3.0
+        release = np.asarray(res.checks["throw_release_point_m"], dtype=float)
+        velocity = np.asarray(res.checks["throw_release_velocity_m_s"], dtype=float)
+        assert release.shape == (3,) and np.all(np.isfinite(release))
+        assert velocity.shape == (3,) and np.all(np.isfinite(velocity))
+        assert np.linalg.norm(velocity) <= 2.0 + 1e-9
+        assert res.collision_events == []
+        assert eng.unwanted_contacts() == []
+    finally:
+        eng.close()
+
+
+def test_pick_throw_speed_cap_blocks_before_motion():
+    eng = RoboticsEngine()
+    try:
+        before = eng.joint_positions.copy()
+        res = execute_action_safe(
+            {
+                "action": "pick_throw_3d",
+                "object": "blue_cube",
+                "target": "target_bin",
+                "release_height_m": 0.02,
+                "release_backoff_m": 0.3,
+            },
+            eng,
+        )
+        assert res.blocked and res.status == "blocked"
+        assert res.error_code == rdb.VELOCITY_CAP_EXCEEDED
+        assert not res.motion_executed
+        assert np.allclose(eng.joint_positions, before)
+    finally:
+        eng.close()
+
+
 def test_pick_place_elevated_target_no_collisions():
     eng = RoboticsEngine()
     try:
@@ -403,6 +466,193 @@ def test_pick_place_elevated_target_no_collisions():
         assert res.checks["orientation_error_deg"] <= 3.0
         assert res.collision_events == []
         assert eng.unwanted_contacts() == []
+    finally:
+        eng.close()
+
+
+def test_overlay_scaling_defaults_and_gripper_force_clamp():
+    eng = RoboticsEngine()
+    try:
+        model = eng.model
+        assert 0.0005 - 1e-6 <= float(model.vis.map.force) <= 0.002 + 1e-6
+        assert float(model.vis.scale.forcewidth) == pytest.approx(0.025, abs=1e-6)
+        assert float(model.vis.scale.contactwidth) == pytest.approx(0.025, abs=1e-6)
+        assert float(model.vis.scale.contactheight) == pytest.approx(0.012, abs=1e-6)
+        aid = int(model.actuator("gripper_fingers_actuator").id)
+        assert float(np.max(np.abs(model.actuator_forcerange[aid]))) <= 0.5
+        # Pedestal/table objects start separated and non-penetrating.
+        for contact in eng.contact_pairs():
+            names = {contact["geom1"], contact["geom2"]}
+            assert not {
+                "blue_cube_geom", "red_cylinder_geom"
+            } <= names
+        for contact in eng.contact_forces():
+            assert contact["dist"] > -0.001
+    finally:
+        eng.close()
+
+
+def test_pick_place_grasp_contacts_are_gentle_and_no_pillar_hits():
+    from examples.robotics_copilot.sim import ik_planner
+
+    class _ForceTrackingEngine(RoboticsEngine):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.max_grasp_force_n = 0.0
+            self.min_grasp_dist_m = 0.0
+            self.pillar_contacts = 0
+
+        def step(self, n=1, *, gravity_compensation=True):
+            for _ in range(int(n)):
+                super().step(1, gravity_compensation=gravity_compensation)
+                if self.held_object is None:
+                    continue
+                for contact in self.contact_forces():
+                    names = (contact["geom1"], contact["geom2"])
+                    if "obstacle_pillar" in names:
+                        self.pillar_contacts += 1
+                    if (
+                        f"{self.held_object}_geom" in names
+                        and "gripper" in contact["geom1"] + contact["geom2"]
+                    ):
+                        self.max_grasp_force_n = max(
+                            self.max_grasp_force_n, float(contact["force_n"])
+                        )
+                        self.min_grasp_dist_m = min(
+                            self.min_grasp_dist_m, float(contact["dist"])
+                        )
+
+    eng = _ForceTrackingEngine()
+    try:
+        res = execute_action(
+            {"action": "pick_place_3d", "object": "blue_cube", "target": "target_bin"},
+            eng,
+        )
+        assert res.status == "ok" and res.motion_executed
+        assert res.collision_events == []
+        assert eng.unwanted_contacts() == []
+        assert eng.pillar_contacts == 0
+        assert eng.max_grasp_force_n <= 20.0
+        assert eng.min_grasp_dist_m > -0.005
+        # IK collision avoidance protects wrist links and the full gripper
+        # against pillar/table/floor/pedestal/bin.
+        frames = ik_planner._IKRobotFrames(eng.model)
+        assert ik_planner.COLLISION_DETECTION_DISTANCE_M > (
+            ik_planner.COLLISION_MIN_DISTANCE_M
+        )
+        assert ik_planner.COLLISION_MIN_DISTANCE_M > 0.0
+        limit = ik_planner._make_collision_limit(eng.model, frames)
+        assert limit is not None
+        assert limit.minimum_distance_from_collisions == pytest.approx(
+            ik_planner.COLLISION_MIN_DISTANCE_M
+        )
+        assert limit.collision_detection_distance == pytest.approx(
+            ik_planner.COLLISION_DETECTION_DISTANCE_M
+        )
+        hazard_names = {
+            eng.model.geom(gid).name for gid in frames.hazard_geoms
+        }
+        assert {
+            "obstacle_pillar", "table", "floor", "pedestal",
+            "shelf_platform", "target_bin_wall_0",
+        } <= hazard_names
+        robot_bodies = {
+            eng.model.body(int(eng.model.geom_bodyid[gid])).name
+            for gid in frames.robot_geoms
+        }
+        assert {
+            "wrist_1_link", "wrist_2_link", "wrist_3_link",
+            "gripper_base", "gripper_right_pad", "gripper_left_pad",
+            "gripper_right_follower", "gripper_left_follower",
+        } <= robot_bodies
+        plan = build_pick_place_waypoints(
+            eng.conn, eng, "blue_cube", "target_bin"
+        )
+        # Transit altitude clears the tallest obstacle plus hanging gripper
+        # and payload length plus clearance.
+        assert plan.transit_z >= 0.23 + scene.GRIPPER_HANG_BELOW_PINCH_M + 0.025 + 0.06 - 1e-6
+        assert plan.waypoints[3][2] == pytest.approx(plan.transit_z)
+    finally:
+        eng.close()
+
+
+def test_space_app_has_single_clickable_allowed_not_allowed_groups():
+    app_path = ROOT / "spaces" / "robotics_copilot" / "app.py"
+    if not app_path.is_file():
+        pytest.skip("space source not present")
+    source = app_path.read_text()
+    assert source.count("gr.Examples(") == 2
+    assert "POLICY_MARKDOWN" not in source
+    assert "#### ✅ Allowed actions — click an example to load" in source
+    assert "#### ⛔ Not allowed actions — blocked safely" in source
+    assert source.count("label=\"Show Contact Points & Forces\"") == 1
+    assert "value=False,\n                    label=\"Show Contact Points & Forces\"" in source
+
+
+def test_sequential_bin_actions_use_collision_free_slots():
+    eng = RoboticsEngine()
+    try:
+        actions = [
+            {"action": "pick_place_3d", "object": "blue_cube", "target": "target_bin"},
+            {"action": "pick_place_3d", "object": "red_cylinder", "target": "target_bin"},
+            {"action": "pick_throw_3d", "object": "green_block", "target": "target_bin"},
+            # Re-running a group without reset: a fourth action still works.
+            {"action": "home", "open_pct": 100.0},
+        ]
+        placed = []
+        for action in actions:
+            res = execute_action(action, eng)
+            assert res.status == "ok" and res.motion_executed
+            assert res.collision_events == []
+            if action["action"] in ("pick_place_3d", "pick_throw_3d"):
+                pose = res.object_pose_after
+                assert pose is not None
+                assert res.checks["object_error_m"] <= 0.03
+                xy = np.array(pose["centroid_m"][:2], dtype=float)
+                assert 0.37 < xy[0] < 0.63 and 0.17 < xy[1] < 0.43
+                placed.append(xy)
+        assert len(placed) == 3
+        for i in range(len(placed)):
+            for j in range(i + 1, len(placed)):
+                assert float(np.linalg.norm(placed[i] - placed[j])) > 0.03
+        assert eng.unwanted_contacts() == []
+    finally:
+        eng.close()
+
+
+def test_scene_objects_sync_and_warm_start_clamps():
+    eng = RoboticsEngine()
+    try:
+        target = [0.47, 0.29, 0.155]
+        eng.set_object_pose("blue_cube", target, [1.0, 0.0, 0.0, 0.0])
+        updated = rdb.sync_scene_objects_from_engine(eng.conn, eng)
+        assert updated >= 3
+        row = rdb.load_scene_objects(eng.conn)["blue_cube"]
+        assert row["position"] == pytest.approx(target, abs=1e-6)
+
+        ik = solve_ik_pose(
+            eng,
+            [0.4921, 0.1342, 0.34],
+            scene.DOWNWARD_ROTATION,
+            q_init=[12.0, -1.57, 1.57, -1.57, -1.57, 12.0],
+            conn=eng.conn,
+        )
+        assert ik.position_error_m <= 0.005
+        assert np.all(np.abs(ik.q) <= 2.0 * np.pi + 0.01)
+
+        times, pos, vel, acc, dur = _sample_ruckig_segment(
+            np.zeros(6),
+            np.full(6, 0.02),
+            max_velocity=[0.5] * 6,
+            max_acceleration=[1.0] * 6,
+            max_jerk=[3.0] * 6,
+            dt=0.01,
+            start_velocity=np.full(6, 9.0),
+            start_acceleration=np.full(6, 9.0),
+        )
+        assert dur > 0.0 and times.size == pos.shape[0]
+        assert np.all(np.isfinite(pos)) and np.all(np.isfinite(vel))
+        assert np.max(np.abs(vel)) <= 0.5 + 1e-6
     finally:
         eng.close()
 

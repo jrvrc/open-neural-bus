@@ -22,6 +22,7 @@ ACTION_KINDS: tuple[str, ...] = (
     "move_ee_pose_3d",
     "approach_object_3d",
     "pick_place_3d",
+    "pick_throw_3d",
     "move_joints",
     "set_gripper",
     "query_state",
@@ -34,6 +35,7 @@ ACTION_TO_INTENT: dict[str, str] = {
     "move_ee_pose_3d": "MOVE_EE_POSE_3D",
     "approach_object_3d": "APPROACH_OBJECT_3D",
     "pick_place_3d": "PICK_PLACE_3D",
+    "pick_throw_3d": "PICK_PLACE_3D",
     "move_joints": "MOVE_JOINTS",
     "set_gripper": "SET_GRIPPER",
     "query_state": "QUERY_STATE",
@@ -46,6 +48,7 @@ MOTION_ACTIONS = frozenset({
     "move_ee_pose_3d",
     "approach_object_3d",
     "pick_place_3d",
+    "pick_throw_3d",
     "move_joints",
     "set_gripper",
     "home",
@@ -68,6 +71,12 @@ _ALLOWED_KEYS: dict[str, frozenset[str]] = {
     "pick_place_3d": frozenset({
         "action", "object", "source", "target", "place", "destination",
         "lift_height_m", "approach_offset_m", "transit_z", "rpy_deg",
+        "gripper_force_n", "speed_scale",
+    }),
+    "pick_throw_3d": frozenset({
+        "action", "object", "source", "target", "place", "destination",
+        "lift_height_m", "approach_offset_m", "transit_z", "rpy_deg",
+        "release_height_m", "release_backoff_m", "release_vz_m_s",
         "gripper_force_n", "speed_scale",
     }),
     "move_joints": frozenset({
@@ -381,6 +390,58 @@ def coerce_action(payload: Any) -> RobotAction:
             if not (0.0 < s <= 2.0):
                 raise ActionSchemaError("speed_scale must be in (0, 2]")
             params["speed_scale"] = s
+
+    elif name == "pick_throw_3d":
+        obj = clean.get("object", clean.get("source"))
+        if not isinstance(obj, str) or not obj.strip():
+            raise ActionSchemaError("pick_throw_3d requires object (or source)")
+        params["object"] = obj.strip()
+        tgt = clean.get(
+            "target",
+            clean.get("place", clean.get("destination", "target_bin")),
+        )
+        if not isinstance(tgt, str) or not tgt.strip():
+            raise ActionSchemaError("pick_throw_3d target must be a name or x,y,z")
+        params["target"] = tgt.strip()
+        if "lift_height_m" in clean and clean["lift_height_m"] is not None:
+            h = _finite_number(clean["lift_height_m"], "lift_height_m")
+            if h <= 0 or h > 0.4:
+                raise ActionSchemaError("lift_height_m must be in (0, 0.4]")
+            params["lift_height_m"] = h
+        if "approach_offset_m" in clean and clean["approach_offset_m"] is not None:
+            h = _finite_number(clean["approach_offset_m"], "approach_offset_m")
+            if h <= 0 or h > 0.4:
+                raise ActionSchemaError("approach_offset_m must be in (0, 0.4]")
+            params["approach_offset_m"] = h
+        if "transit_z" in clean and clean["transit_z"] is not None:
+            params["transit_z"] = _finite_number(clean["transit_z"], "transit_z")
+        if "rpy_deg" in clean and clean["rpy_deg"] is not None:
+            params["rpy_deg"] = _finite_vec(clean["rpy_deg"], 3, "rpy_deg")
+        if "release_height_m" in clean and clean["release_height_m"] is not None:
+            rh = _finite_number(clean["release_height_m"], "release_height_m")
+            if not (0.02 <= rh <= 0.5):
+                raise ActionSchemaError("release_height_m must be in [0.02, 0.5]")
+            params["release_height_m"] = rh
+        if "release_backoff_m" in clean and clean["release_backoff_m"] is not None:
+            rb = _finite_number(clean["release_backoff_m"], "release_backoff_m")
+            if not (0.0 <= rb <= 0.3):
+                raise ActionSchemaError("release_backoff_m must be in [0, 0.3]")
+            params["release_backoff_m"] = rb
+        if "release_vz_m_s" in clean and clean["release_vz_m_s"] is not None:
+            vz = _finite_number(clean["release_vz_m_s"], "release_vz_m_s")
+            if not (-1.0 <= vz <= 1.5):
+                raise ActionSchemaError("release_vz_m_s must be in [-1.0, 1.5]")
+            params["release_vz_m_s"] = vz
+        if "gripper_force_n" in clean and clean["gripper_force_n"] is not None:
+            force = _finite_number(clean["gripper_force_n"], "gripper_force_n")
+            if force < 0:
+                raise ActionSchemaError("gripper_force_n must be >= 0")
+            params["gripper_force_n"] = force
+        if "speed_scale" in clean and clean["speed_scale"] is not None:
+            sc = _finite_number(clean["speed_scale"], "speed_scale")
+            if not (0.0 < sc <= 2.0):
+                raise ActionSchemaError("speed_scale must be in (0, 2]")
+            params["speed_scale"] = sc
 
     elif name == "move_joints":
         vec = clean.get("q", clean.get("joints_rad", clean.get("joints")))
