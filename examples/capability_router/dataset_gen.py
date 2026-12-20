@@ -894,7 +894,14 @@ def _build_writers(
         for j, (ex, split_name) in enumerate(selected):
             idx += 1
             reason = reason_cycle[(j + CAPABILITY_ACTIVE.index(cap)) % len(reason_cycle)]
-            prefix = "Router recommendation request: "
+            # The deterministic Stage B auditor supplies ``failure_reason`` at
+            # inference; condition the writer prompt on it so the raw writer
+            # can learn the exact bounded JSON target rather than guessing
+            # among four equally likely reasons for the same capability.
+            prefix = (
+                f"Router recommendation request "
+                f"(auditor failure reason: {reason}): "
+            )
             text = prefix + ex.text
             spans = tuple((a + len(prefix), b + len(prefix)) for a, b in ex.trigger_spans)
             recommend.append(WriterExample(
