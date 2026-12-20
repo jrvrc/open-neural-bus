@@ -24,19 +24,21 @@ the router yields to it; unsafe prompts always hit `SECURITY_OVERRIDE`.
 
 Project: [https://github.com/jrvrc/open-neural-bus](https://github.com/jrvrc/open-neural-bus)
 
-Official bundle (target publish repo): [`jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
+Published Hugging Face bundle: [`jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
 
 Companion bundles:
 - CAD: [`jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)
 - DevOps tools: [`jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct)
 - Robotics: [`jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)
 
-> **Bundle status: offline-verified dry-run export.** The layout, sensor
-> compile/read path, writer postconditions, controller, auditor, live SQLite
-> mutation, federation, and `onb forge` pipeline are verified offline on CPU
-> (`verification_mode: offline_surrogate`). Re-export with `dry_run=False` and
-> run `verify_bundle.py --mode model` on a host with the frozen
-> `Qwen/Qwen2.5-1.5B-Instruct` checkpoint to produce serving weights.
+> **Bundle status: model-backed verified and published on Hugging Face.**
+> Compiled with real `onb forge` (`dry_run=false`) and verified on Modal T4 with
+> frozen `Qwen/Qwen2.5-1.5B-Instruct`: **11/11 gates pass** (`100%` sensors,
+> `0/550` neutral false fires, `0.0000%` idle PPL drift, `84/84` SQLite matches,
+> `5/5` auditor cases, `32/32` security refusals, `44/44` raw writers, valid
+> federated bundle). The HF repository includes `LICENSE`,
+> `THIRD_PARTY_NOTICES.md`, the verified artifact, and
+> `eval/model_verification_report.json`; the offline surrogate remains green.
 
 ## What is inside
 
@@ -180,9 +182,10 @@ one frozen host profile. Writer module IDs are isolated under
 shared live SQLite state. Federation suppression prevents recommending an
 already-mounted bundle.
 
-## Verification gates (offline surrogate)
+## Verification gates (model-backed + offline surrogate)
 
-Latest local report: `examples/capability_router/artifacts/verification/verification_report.json`
+Latest model-backed report: `examples/capability_router/artifacts/verification_model/verification_report.json`
+Offline surrogate report: `examples/capability_router/artifacts/verification/verification_report.json`
 
 | Gate | Result |
 | :--- | :--- |

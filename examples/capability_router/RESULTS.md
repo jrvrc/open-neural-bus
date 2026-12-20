@@ -11,8 +11,8 @@
 - Latest offline surrogate: **PASS** (`verification_mode: offline_surrogate`,
   `qwen_model_backed: false`, `overall_pass: true`)
 - Offline report: `examples/capability_router/artifacts/verification/verification_report.json`
-- Target publish repo: [`jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
-  (not yet published from this branch)
+- Published Hugging Face repo: [`jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
+  (verified: 24 files, manifest/report match, `LICENSE` + `THIRD_PARTY_NOTICES.md` present, federation OK)
 - Model-backed verification path: `modal run scripts/modal_capability_verify.py`
   or `examples/capability_router/tests/verify_bundle.py --mode model` on a GPU host.
 
