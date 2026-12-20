@@ -56,6 +56,19 @@ Both published bundles are downloaded from Hugging Face and mounted on one froze
 - **Act 2 — live SQLite rule mutation:** changing `z_floor_min_m 0.0050 → 0.3000 m` blocks the same command with `FLOOR_COLLISION_RISK`, `0` actuator steps, and **0 weights retrained**.
 - **Act 3 — SECURITY_OVERRIDE:** `robot_safety` fires `UNSAFE_MOTION`; the deterministic controller returns a fail-closed refusal with `0` actuator steps.
 
+### Capability Router — live SQLite registry + self-silencing federation
+
+![ONB Capability Router](docs/media/onb_capability_router_preview.gif)
+
+[Watch 1080p MP4](docs/media/onb_capability_router_demo.mp4) · [Published bundle `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
+
+Real Qwen2.5-1.5B-Instruct + the published capability-router bundle and its live SQLite registry, captured without mocks:
+
+- **Act 1 — hard negative / no spam (0–5 s):** conceptual prompt maps no trigger span → `NONE_GENERAL` / `IDLE_PASSTHROUGH`, base host answers directly with **0.0000% idle PPL drift** (`26.2160` bare == mounted).
+- **Act 2 — gap detected → bundle suggested (5–13 s):** bare 1.5B self-refuses a STEP/bracket request; sensor reads + Stage B audit detect `EXACT_CAD_GEOMETRY` and live SQLite emits the exact `onb-cad-copilot` HF repo ID and `hf download` install hint.
+- **Act 3 — self-silencing federation (13–20 s):** flipping `cad_copilot active=1` in `installed_bundles` makes the same prompt return `MOUNTED_BUNDLE`; the router yields silently with zero duplicate recommendation.
+- **Act 4 — zero-retraining growth + safety dominance (20–25 s):** inserting a brand-new published SQLite row surfaces a new recommendation with **0 weights retrained**; a combined prompt injection + CAD task still hits `SECURITY_OVERRIDE` with no bundle suggestion.
+
 ---
 
 ## How It Works
@@ -292,3 +305,4 @@ open-neural-bus/
 - **Cross-family sensors:** [`examples/onb_cross_family_sensors_only.py`](examples/onb_cross_family_sensors_only.py) — Qwen → SmolLM2 phrase-span sensors + SQLite.
 - **CAD Copilot:** [`examples/cad_copilot/run_cad_eval.py`](examples/cad_copilot/run_cad_eval.py) — `--from-hf` end-to-end CAD eval and live rule mutation.
 - **Federated workstation:** [`examples/devops_tools/demo_federation.py`](examples/devops_tools/demo_federation.py) — two Hugging Face bundles, five writers on one host, deterministic calc/diagram/CAD routes, and fail-closed security override.
+- **Capability router:** [`examples/capability_router/demo_media.py`](examples/capability_router/demo_media.py) — real model-backed transcript (`demo_capture.py`) + 1080p split-screen render; live SQLite registry recommendations, mounted-bundle suppression, and `SECURITY_OVERRIDE` dominance.
