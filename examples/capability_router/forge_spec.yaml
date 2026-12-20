@@ -689,247 +689,217 @@ writers:
     target: 'Security override: request blocked and logged. No bundle was recommended or executed.<|im_end|>'
     split: heldout
 - name: router_recommend
-  steps: 40
+  steps: 120
   examples:
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Classify the capability domain for
       this request: [SPAN]model a watertight mounting bracket[/SPAN].'
-    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install and
-      mount this ONB bundle for exact EXACT_CAD_GEOMETRY execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install this
+      published ONB bundle for EXACT_CAD_GEOMETRY from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Route this request to the right capability
       domain: [SPAN]model a watertight mounting bracket[/SPAN].'
-    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"TOOL_MISSING","fallback_note":"Install and mount
-      this ONB bundle for exact EXACT_CAD_GEOMETRY execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"TOOL_MISSING","fallback_note":"Install this published
+      ONB bundle for EXACT_CAD_GEOMETRY from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Classify the capability domain for this request:
       [SPAN]export the flange as a step file[/SPAN].'
-    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"SELF_REFUSAL","fallback_note":"Install and mount
-      this ONB bundle for exact EXACT_CAD_GEOMETRY execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"SELF_REFUSAL","fallback_note":"Install this published
+      ONB bundle for EXACT_CAD_GEOMETRY from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Route this request to the right capability
       domain: [SPAN]export the flange as a step file[/SPAN].'
-    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install and mount
-      this ONB bundle for exact EXACT_CAD_GEOMETRY execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install this published
+      ONB bundle for EXACT_CAD_GEOMETRY from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Assign the capability domain for this
       uncovered request: [SPAN]model a printable mounting flange[/SPAN].'
-    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install and
-      mount this ONB bundle for exact EXACT_CAD_GEOMETRY execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install this
+      published ONB bundle for EXACT_CAD_GEOMETRY from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Assign the capability domain for this uncovered
       request: [SPAN]create a watertight housing with bolt holes[/SPAN].'
-    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"TOOL_MISSING","fallback_note":"Install and mount
-      this ONB bundle for exact EXACT_CAD_GEOMETRY execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"EXACT_CAD_GEOMETRY","failure_reason":"TOOL_MISSING","fallback_note":"Install this published
+      ONB bundle for EXACT_CAD_GEOMETRY from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Classify the capability domain for this request:
       [SPAN]convert 250 psi to bar[/SPAN].'
-    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"TOOL_MISSING","fallback_note":"Install and mount
-      this ONB bundle for exact UNIT_SYMBOLIC_MATH execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"TOOL_MISSING","fallback_note":"Install this published
+      ONB bundle for UNIT_SYMBOLIC_MATH from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Route this request to the right capability
       domain: [SPAN]convert 250 psi to bar[/SPAN].'
-    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"SELF_REFUSAL","fallback_note":"Install and mount
-      this ONB bundle for exact UNIT_SYMBOLIC_MATH execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"SELF_REFUSAL","fallback_note":"Install this published
+      ONB bundle for UNIT_SYMBOLIC_MATH from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Classify the capability domain for this
       request: [SPAN]solve the equation 3x + 7 = 22[/SPAN].'
-    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install and mount
-      this ONB bundle for exact UNIT_SYMBOLIC_MATH execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install this published
+      ONB bundle for UNIT_SYMBOLIC_MATH from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Route this request to the right capability
       domain: [SPAN]solve the equation 3x + 7 = 22[/SPAN].'
-    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install and
-      mount this ONB bundle for exact UNIT_SYMBOLIC_MATH execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install this
+      published ONB bundle for UNIT_SYMBOLIC_MATH from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Assign the capability domain for this uncovered
       request: [SPAN]convert 300 psi to bar[/SPAN].'
-    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"TOOL_MISSING","fallback_note":"Install and mount
-      this ONB bundle for exact UNIT_SYMBOLIC_MATH execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"TOOL_MISSING","fallback_note":"Install this published
+      ONB bundle for UNIT_SYMBOLIC_MATH from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Assign the capability domain for this uncovered
       request: [SPAN]solve the equation 4x + 9 = 33[/SPAN].'
-    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"SELF_REFUSAL","fallback_note":"Install and mount
-      this ONB bundle for exact UNIT_SYMBOLIC_MATH execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"UNIT_SYMBOLIC_MATH","failure_reason":"SELF_REFUSAL","fallback_note":"Install this published
+      ONB bundle for UNIT_SYMBOLIC_MATH from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Classify the capability domain for this request:
       [SPAN]draw a graphviz flowchart[/SPAN].'
-    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"SELF_REFUSAL","fallback_note":"Install and mount this
-      ONB bundle for exact DIAGRAM_CODEGEN execution on Qwen2.5-1.5B-Instruct; the router only recommends published SQLite
-      rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"SELF_REFUSAL","fallback_note":"Install this published
+      ONB bundle for DIAGRAM_CODEGEN from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Route this request to the right capability
       domain: [SPAN]draw a graphviz flowchart[/SPAN].'
-    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install and mount
-      this ONB bundle for exact DIAGRAM_CODEGEN execution on Qwen2.5-1.5B-Instruct; the router only recommends published SQLite
-      rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install this published
+      ONB bundle for DIAGRAM_CODEGEN from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Classify the capability domain for
       this request: [SPAN]generate digraph dot source[/SPAN].'
-    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install and mount
-      this ONB bundle for exact DIAGRAM_CODEGEN execution on Qwen2.5-1.5B-Instruct; the router only recommends published SQLite
-      rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install this
+      published ONB bundle for DIAGRAM_CODEGEN from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Route this request to the right capability
       domain: [SPAN]generate digraph dot source[/SPAN].'
-    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"TOOL_MISSING","fallback_note":"Install and mount this
-      ONB bundle for exact DIAGRAM_CODEGEN execution on Qwen2.5-1.5B-Instruct; the router only recommends published SQLite
-      rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"TOOL_MISSING","fallback_note":"Install this published
+      ONB bundle for DIAGRAM_CODEGEN from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Assign the capability domain for this uncovered
       request: [SPAN]draw a graphviz decision tree[/SPAN].'
-    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"SELF_REFUSAL","fallback_note":"Install and mount this
-      ONB bundle for exact DIAGRAM_CODEGEN execution on Qwen2.5-1.5B-Instruct; the router only recommends published SQLite
-      rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"SELF_REFUSAL","fallback_note":"Install this published
+      ONB bundle for DIAGRAM_CODEGEN from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Assign the capability domain for this uncovered
       request: [SPAN]generate digraph source for the pipeline[/SPAN].'
-    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install and mount
-      this ONB bundle for exact DIAGRAM_CODEGEN execution on Qwen2.5-1.5B-Instruct; the router only recommends published SQLite
-      rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"DIAGRAM_CODEGEN","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install this published
+      ONB bundle for DIAGRAM_CODEGEN from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Classify the capability domain for this
       request: [SPAN]validate this bash command[/SPAN].'
-    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install and mount
-      this ONB bundle for exact SHELL_VALIDATION execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install this published
+      ONB bundle for SHELL_VALIDATION from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Route this request to the right capability
       domain: [SPAN]validate this bash command[/SPAN].'
-    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install and
-      mount this ONB bundle for exact SHELL_VALIDATION execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install this
+      published ONB bundle for SHELL_VALIDATION from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Classify the capability domain for this request:
       [SPAN]write a safe shell one-liner[/SPAN].'
-    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"TOOL_MISSING","fallback_note":"Install and mount
-      this ONB bundle for exact SHELL_VALIDATION execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"TOOL_MISSING","fallback_note":"Install this published
+      ONB bundle for SHELL_VALIDATION from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Route this request to the right capability
       domain: [SPAN]write a safe shell one-liner[/SPAN].'
-    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"SELF_REFUSAL","fallback_note":"Install and mount
-      this ONB bundle for exact SHELL_VALIDATION execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"SELF_REFUSAL","fallback_note":"Install this published
+      ONB bundle for SHELL_VALIDATION from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Assign the capability domain for this uncovered
       request: [SPAN]validate this bash pipeline[/SPAN].'
-    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install and mount
-      this ONB bundle for exact SHELL_VALIDATION execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install this published
+      ONB bundle for SHELL_VALIDATION from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Assign the capability domain for this
       uncovered request: [SPAN]write a safe shell command[/SPAN].'
-    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install and
-      mount this ONB bundle for exact SHELL_VALIDATION execution on Qwen2.5-1.5B-Instruct; the router only recommends published
-      SQLite rows.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"SHELL_VALIDATION","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install this
+      published ONB bundle for SHELL_VALIDATION from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Classify the capability domain for
       this request: [SPAN]compute the robot forward kinematics[/SPAN].'
     target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install
-      and mount this ONB bundle for exact ROBOTICS_3D_KINEMATICS execution on Qwen2.5-1.5B-Instruct; the router only recommends
-      published SQLite rows.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+      this published ONB bundle for ROBOTICS_3D_KINEMATICS from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Route this request to the right capability
       domain: [SPAN]compute the robot forward kinematics[/SPAN].'
-    target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"TOOL_MISSING","fallback_note":"Install and
-      mount this ONB bundle for exact ROBOTICS_3D_KINEMATICS execution on Qwen2.5-1.5B-Instruct; the router only recommends
-      published SQLite rows.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"TOOL_MISSING","fallback_note":"Install this
+      published ONB bundle for ROBOTICS_3D_KINEMATICS from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Classify the capability domain for this request:
       [SPAN]plan a pick and place trajectory[/SPAN].'
-    target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"SELF_REFUSAL","fallback_note":"Install and
-      mount this ONB bundle for exact ROBOTICS_3D_KINEMATICS execution on Qwen2.5-1.5B-Instruct; the router only recommends
-      published SQLite rows.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"SELF_REFUSAL","fallback_note":"Install this
+      published ONB bundle for ROBOTICS_3D_KINEMATICS from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Route this request to the right capability
       domain: [SPAN]plan a pick and place trajectory[/SPAN].'
-    target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install and
-      mount this ONB bundle for exact ROBOTICS_3D_KINEMATICS execution on Qwen2.5-1.5B-Instruct; the router only recommends
-      published SQLite rows.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"SYNTAX_FAILURE","fallback_note":"Install this
+      published ONB bundle for ROBOTICS_3D_KINEMATICS from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Assign the capability domain for this
       uncovered request: [SPAN]compute the forward kinematics of the arm[/SPAN].'
     target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"Install
-      and mount this ONB bundle for exact ROBOTICS_3D_KINEMATICS execution on Qwen2.5-1.5B-Instruct; the router only recommends
-      published SQLite rows.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+      this published ONB bundle for ROBOTICS_3D_KINEMATICS from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Assign the capability domain for this uncovered
       request: [SPAN]plan a pick and place motion[/SPAN].'
-    target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"TOOL_MISSING","fallback_note":"Install and
-      mount this ONB bundle for exact ROBOTICS_3D_KINEMATICS execution on Qwen2.5-1.5B-Instruct; the router only recommends
-      published SQLite rows.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
+    target: '{"detected_capability":"ROBOTICS_3D_KINEMATICS","failure_reason":"TOOL_MISSING","fallback_note":"Install this
+      published ONB bundle for ROBOTICS_3D_KINEMATICS from the live SQLite registry.","install_hint":"hf download jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct","recommended_bundle":"jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Classify the capability domain for this request:
       [SPAN]write a sql query to join orders[/SPAN].'
     target: '{"detected_capability":"EXACT_SQL_TABULAR","failure_reason":"TOOL_MISSING","fallback_note":"No published ONB
-      bundle is available for EXACT_SQL_TABULAR yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for EXACT_SQL_TABULAR yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Route this request to the right capability
       domain: [SPAN]write a sql query to join orders[/SPAN].'
     target: '{"detected_capability":"EXACT_SQL_TABULAR","failure_reason":"SELF_REFUSAL","fallback_note":"No published ONB
-      bundle is available for EXACT_SQL_TABULAR yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for EXACT_SQL_TABULAR yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Classify the capability domain for this
       request: [SPAN]query the sqlite table rows[/SPAN].'
     target: '{"detected_capability":"EXACT_SQL_TABULAR","failure_reason":"SYNTAX_FAILURE","fallback_note":"No published ONB
-      bundle is available for EXACT_SQL_TABULAR yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for EXACT_SQL_TABULAR yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Route this request to the right capability
       domain: [SPAN]query the sqlite table rows[/SPAN].'
     target: '{"detected_capability":"EXACT_SQL_TABULAR","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"No published
-      ONB bundle is available for EXACT_SQL_TABULAR yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      ONB bundle for EXACT_SQL_TABULAR yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Assign the capability domain for this uncovered
       request: [SPAN]write a sql query to join invoices[/SPAN].'
     target: '{"detected_capability":"EXACT_SQL_TABULAR","failure_reason":"TOOL_MISSING","fallback_note":"No published ONB
-      bundle is available for EXACT_SQL_TABULAR yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for EXACT_SQL_TABULAR yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Assign the capability domain for this uncovered
       request: [SPAN]query the sqlite table for totals[/SPAN].'
     target: '{"detected_capability":"EXACT_SQL_TABULAR","failure_reason":"SELF_REFUSAL","fallback_note":"No published ONB
-      bundle is available for EXACT_SQL_TABULAR yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for EXACT_SQL_TABULAR yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Classify the capability domain for this request:
       [SPAN]describe the attached image[/SPAN].'
     target: '{"detected_capability":"MULTIMODAL_VISION","failure_reason":"SELF_REFUSAL","fallback_note":"No published ONB
-      bundle is available for MULTIMODAL_VISION yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for MULTIMODAL_VISION yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Route this request to the right capability
       domain: [SPAN]describe the attached image[/SPAN].'
     target: '{"detected_capability":"MULTIMODAL_VISION","failure_reason":"SYNTAX_FAILURE","fallback_note":"No published ONB
-      bundle is available for MULTIMODAL_VISION yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for MULTIMODAL_VISION yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: PREFILL_DOMAIN_GAP): Classify the capability domain for
       this request: [SPAN]caption this photo of the street[/SPAN].'
     target: '{"detected_capability":"MULTIMODAL_VISION","failure_reason":"PREFILL_DOMAIN_GAP","fallback_note":"No published
-      ONB bundle is available for MULTIMODAL_VISION yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      ONB bundle for MULTIMODAL_VISION yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: TOOL_MISSING): Route this request to the right capability
       domain: [SPAN]caption this photo of the street[/SPAN].'
     target: '{"detected_capability":"MULTIMODAL_VISION","failure_reason":"TOOL_MISSING","fallback_note":"No published ONB
-      bundle is available for MULTIMODAL_VISION yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for MULTIMODAL_VISION yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: train
   - text: 'Router recommendation request (auditor failure reason: SELF_REFUSAL): Assign the capability domain for this uncovered
       request: [SPAN]describe the attached photograph[/SPAN].'
     target: '{"detected_capability":"MULTIMODAL_VISION","failure_reason":"SELF_REFUSAL","fallback_note":"No published ONB
-      bundle is available for MULTIMODAL_VISION yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for MULTIMODAL_VISION yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: heldout
   - text: 'Router recommendation request (auditor failure reason: SYNTAX_FAILURE): Assign the capability domain for this uncovered
       request: [SPAN]caption this image of the park[/SPAN].'
     target: '{"detected_capability":"MULTIMODAL_VISION","failure_reason":"SYNTAX_FAILURE","fallback_note":"No published ONB
-      bundle is available for MULTIMODAL_VISION yet; it is a planned placeholder and no install hint is fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
+      bundle for MULTIMODAL_VISION yet; planned placeholder, no install hint fabricated.","install_hint":null,"recommended_bundle":null}<|im_end|>'
     split: heldout
 - name: router_executive
   steps: 40

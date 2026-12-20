@@ -1481,7 +1481,7 @@ def run_model_backed_verification(
                 passed += int(v.ok)
                 rows.append({
                     "id": ex.example_id, "ok": bool(v.ok),
-                    "reason": v.reason, "raw": raw[:200],
+                    "reason": v.reason, "raw": raw[:600],
                 })
             writer_audit[writer_name] = {
                 "passed": w_pass, "total": len(exs),

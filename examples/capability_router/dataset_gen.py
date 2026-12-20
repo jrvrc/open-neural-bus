@@ -469,9 +469,12 @@ def recommendation_target_dict(
     if row is not None:
         repo = row["hf_repo_id"]
         hint = row["install_cmd"]
+        # Keep the compact writer target short enough to emit exactly within
+        # the bounded JSON budget; the deterministic controller emits the
+        # longer explanatory note at runtime while SQLite remains authority.
         note = (
-            f"Install and mount this ONB bundle for exact {capability} execution "
-            f"on {rdb.HOST_FAMILY}; the router only recommends published SQLite rows."
+            f"Install this published ONB bundle for {capability} "
+            "from the live SQLite registry."
         )
     else:
         repo = None
@@ -482,13 +485,13 @@ def recommendation_target_dict(
         ]
         if planned:
             note = (
-                f"No published ONB bundle is available for {capability} yet; "
-                "it is a planned placeholder and no install hint is fabricated."
+                f"No published ONB bundle for {capability} yet; "
+                "planned placeholder, no install hint fabricated."
             )
         else:
             note = (
-                f"No published ONB bundle is available for {capability} yet; "
-                "no install hint is fabricated."
+                f"No published ONB bundle for {capability} yet; "
+                "no install hint fabricated."
             )
     return {
         "detected_capability": capability,
@@ -1115,6 +1118,7 @@ def to_forge_spec_dict(
     name: str = "onb-capability-router-qwen2.5-1.5b-instruct",
     base_model: str = "Qwen/Qwen2.5-1.5B-Instruct",
     writer_steps: int = 40,
+    recommend_writer_steps: Optional[int] = None,
     sensor_steps: int = 300,
 ) -> dict[str, Any]:
     """Convert the dataset into an ``onb forge`` YAML-compatible mapping."""
@@ -1155,6 +1159,11 @@ def to_forge_spec_dict(
     )
 
     writers = []
+    resolved_recommend_steps = int(
+        recommend_writer_steps
+        if recommend_writer_steps is not None
+        else max(int(writer_steps), 120)
+    )
     for writer_name in WRITER_LABELS:
         examples = []
         for ex in bundle.writers[writer_name]:
@@ -1163,9 +1172,12 @@ def to_forge_spec_dict(
                 "target": ex.target + "<|im_end|>",
                 "split": ex.split,
             })
+        writer_work_steps = (
+            resolved_recommend_steps if writer_name == RECOMMEND else writer_steps
+        )
         writers.append({
             "name": writer_name,
-            "steps": writer_steps,
+            "steps": writer_work_steps,
             "examples": examples,
         })
 
