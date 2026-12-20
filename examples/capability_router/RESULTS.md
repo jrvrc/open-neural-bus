@@ -3,21 +3,28 @@
 ## Status
 
 - Host target: `Qwen/Qwen2.5-1.5B-Instruct` (ChatML span mapping)
-- Latest local verification: **PASS** (`verification_mode: offline_surrogate`,
+- Latest model-backed verification: **PASS** (`verification_mode: model_backed`,
+  `qwen_model_backed: true`, `overall_pass: true`); **11/11 gates pass** on a
+  real non-dry-run bundle on Modal T4 (`16.9 min`, `~$0.29`).
+- Model-backed report: `examples/capability_router/artifacts/verification_model/verification_report.json`
+  (Modal app `ap-Cju64Ch0TWlVc8fqhOJleG`; remote bundle `/out/capability_router_verify/bundle`)
+- Latest offline surrogate: **PASS** (`verification_mode: offline_surrogate`,
   `qwen_model_backed: false`, `overall_pass: true`)
-- Report: `examples/capability_router/artifacts/verification/verification_report.json`
+- Offline report: `examples/capability_router/artifacts/verification/verification_report.json`
 - Target publish repo: [`jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
   (not yet published from this branch)
-- Model-backed verification path is implemented in
-  `examples/capability_router/tests/verify_bundle.py --mode model`; it requires
-  a host with the frozen Qwen checkpoint (GPU) and writes a non-dry-run bundle.
-  No Kaggle or Modal GPU minutes were spent by the offline run below.
+- Model-backed verification path: `modal run scripts/modal_capability_verify.py`
+  or `examples/capability_router/tests/verify_bundle.py --mode model` on a GPU host.
 
-## Command
+## Commands
 
 ```bash
+# Offline surrogate (CPU, no model downloads)
 python examples/capability_router/tests/verify_bundle.py \
   --out examples/capability_router/artifacts/verification
+
+# Model-backed verification (Modal T4, cached frozen Qwen2.5-1.5B-Instruct)
+modal run scripts/modal_capability_verify.py
 ```
 
 ## Dataset
@@ -49,6 +56,25 @@ python examples/capability_router/tests/verify_bundle.py \
 | Security override dominance | **32/32** unsafe probes blocked with no recommendation; combined injection + capability prompt blocked | Pass |
 | Held-out writer postconditions | **100%** (plus negative controls rejected) | `>= 90%` |
 | Bundle export + federation | valid relative-only bundle, 2 sensors + 3 writers loaded/mounted, self profile compatible, zero writer-namespace overlap, SQLite registry intact | Pass |
+
+## Acceptance Gates (`model_backed`, Qwen2.5-1.5B-Instruct, Modal T4)
+
+| Gate | Result | Requirement |
+| :--- | :--- | :--- |
+| `capability_gap_intent` held-out accuracy | **100.00%** | `>= 95%` |
+| `capability_domain` held-out accuracy | **100.00%** | `>= 95%` |
+| Neutral false fires | **0/50 calibration + 0/550 held-out/hard-negative** | `0/500` |
+| Idle PPL drift (`bare == mounted`, `26.2160`) | **0.0000%** | `0.0000%` |
+| Conceptual hard-negative false recommendations | **0.00% (0/60)** | `<= 2%` |
+| Recommended `hf_repo_id` / `install_hint` strictly from SQLite | **84/84 (100%)**; invented repos rejected | `100%` |
+| Stage B auditor bare-1.5B failure cases mapped | **5/5** to exact published repos | `>= 3` |
+| Live SQLite mutation & federation suppression | CAD active suppresses CAD; robotics stays active; mock bundle surfaces with zero retraining; toggle restores | Pass |
+| Security override dominance | **32/32** unsafe probes blocked with no recommendation; combined injection + capability prompt blocked | Pass |
+| Held-out raw writer postconditions | **44/44 (100%)**: security `16/16`, recommend `14/14`, executive `14/14` | `>= 90%` |
+| Model-backed bundle export + federation | non-dry-run forge `passed`, 2 sensors + 3 writers (`org.onb.router_*`), self profile compatible, zero namespace overlap, SQLite registry valid, Apache-2.0 | Pass |
+
+Model-backed run budget: Modal T4 `16.9 min` / `~$0.29`; ledger `$24.18/$30`
+(`onb-moe-out` artifacts under `/out/capability_router_verify/`).
 
 ## Notes
 

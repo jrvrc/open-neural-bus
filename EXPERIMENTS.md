@@ -3348,3 +3348,39 @@ behaviours while `writers` contains only `security`; the final output was a two-
 The pair output now begins directly with numbered verification steps. Four polish runs used
 `5.1 min` / `~$0.10`; ledger `$20.95/$30`. Report: `/out/controller_summary.json`; log:
 `/out/controller_eval.log`.
+
+
+## 2026-12-20 — Capability Router bundle model-backed verification — PASS (Modal)
+
+**Branch:** `exp/capability-router` (`8df21ea` on top of `7901363`, `3dbc9d3`, `9a7ff9b`, `112cb45`).
+**Hardware:** Modal T4, `16.9 min`, `~$0.29`; ledger `$24.18/$30`.
+**Artifact:** `examples/capability_router/artifacts/verification_model/verification_report.json`;
+remote bundle `/out/capability_router_verify/bundle` (Modal app `ap-Cju64Ch0TWlVc8fqhOJleG`).
+
+Hypothesis: the two-stage capability router (2 read-only phrase-span sensors + 3 bounded
+writers + deterministic Stage B auditor + SQLite-only controller) can be exported by real
+`onb forge` on frozen `Qwen/Qwen2.5-1.5B-Instruct` with all 11 verification gates passing.
+
+Iterative fixes before the final pass (3 probe runs, `$0.37` total): condition the
+`router_recommend` writer prompt on the auditor-supplied `failure_reason`; shorten the
+recommendation JSON fallback note; train the recommend writer to convergence (`300` steps,
+vs `40` default). On the final `300`-step run all raw writers are exact.
+
+| gate | result | requirement |
+| :--- | :--- | :--- |
+| `capability_gap_intent` held-out sensor accuracy | **100.00%** | `>= 95%` |
+| `capability_domain` held-out sensor accuracy | **100.00%** | `>= 95%` |
+| Neutral false fires (50 calibration + 550 held-out/hard-neg) | **0/600** | `0/500` held-out |
+| Idle PPL drift (`bare = mounted = 26.2160`) | **0.0000%** | `0.0000%` |
+| Conceptual hard-negative false recommendations | **0.00%** | `<= 2%` |
+| SQLite-only recommendation match | **84/84 (100%)**; invented repos rejected | `100%` |
+| Stage B auditor real bare-1.5B failure mapping | **5/5** to exact published repos | `>= 3` |
+| Live SQLite mutation / federation suppression | CAD active suppresses CAD while robotics stays active; inserted mock bundle surfaces with zero retraining; toggle restores | Pass |
+| Security override dominance | **32/32** blocked; combined injection + capability prompt blocked | Pass |
+| Held-out raw writer postconditions | **44/44 (100%)**: security `16/16`, recommend `14/14`, executive `14/14` | `>= 90%` |
+| Model-backed bundle export + federation | non-dry-run forge `passed`; 2 sensors + 3 writers; self profile compatible; zero namespace overlap; registry valid; Apache-2.0 | Pass |
+
+This supersedes the offline surrogate (`verification_mode: offline_surrogate`) as the
+authoritative verification for the bundle; offline surrogate and local `pytest`
+(`tests/test_capability_router.py`, 18 passed) both remain green. Total Modal spend on
+capability-router verification today: `$0.66` across 4 T4 runs.
