@@ -1248,14 +1248,21 @@ def _gate_model_recommendations_match_sqlite(
             for cap in CAPABILITY_ACTIVE
         }
         for ex in bundle.domain_heldout:
+            total += 1
             signals, _reads = rs.signals_from_sensors(
                 sensors, bus, tokenizer, ex.text, use_chat_template=True
             )
             result = controller.run(ex.text, signals, log_gap=False)
             if result.mode != "CAPABILITY_GAP":
+                rows.append({
+                    "id": ex.example_id,
+                    "expected_capability": ex.label,
+                    "detected_capability": result.capability,
+                    "mode": result.mode,
+                    "strict_match": False,
+                })
                 continue
             gap_routes += 1
-            total += 1
             rec = result.recommendation or {}
             capability = str(rec.get("detected_capability", ""))
             repo = rec.get("recommended_bundle")
@@ -1278,7 +1285,9 @@ def _gate_model_recommendations_match_sqlite(
                 expected_repo=repo,
             )
             strict = bool(
-                capability in CAPABILITY_ACTIVE
+                result.capability == ex.label
+                and capability == ex.label
+                and capability in CAPABILITY_ACTIVE
                 and in_sqlite
                 and repo == expected_repo
                 and hint == expected_hint
@@ -1286,8 +1295,10 @@ def _gate_model_recommendations_match_sqlite(
             )
             matched += int(strict)
             rows.append({
+                "id": ex.example_id,
                 "expected_capability": ex.label,
                 "detected_capability": capability,
+                "mode": result.mode,
                 "recommended_bundle": repo,
                 "expected_repo": expected_repo,
                 "strict_match": strict,
