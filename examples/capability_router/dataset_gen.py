@@ -472,10 +472,7 @@ def recommendation_target_dict(
         # Keep the compact writer target short enough to emit exactly within
         # the bounded JSON budget; the deterministic controller emits the
         # longer explanatory note at runtime while SQLite remains authority.
-        note = (
-            f"Install this published ONB bundle for {capability} "
-            "from the live SQLite registry."
-        )
+        note = f"Install this published ONB bundle for {capability}."
     else:
         repo = None
         hint = None
@@ -486,7 +483,7 @@ def recommendation_target_dict(
         if planned:
             note = (
                 f"No published ONB bundle for {capability} yet; "
-                "planned placeholder, no install hint fabricated."
+                "no install hint fabricated."
             )
         else:
             note = (
@@ -1162,7 +1159,7 @@ def to_forge_spec_dict(
     resolved_recommend_steps = int(
         recommend_writer_steps
         if recommend_writer_steps is not None
-        else max(int(writer_steps), 120)
+        else max(int(writer_steps), 300)
     )
     for writer_name in WRITER_LABELS:
         examples = []
