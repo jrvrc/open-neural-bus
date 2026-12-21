@@ -3384,3 +3384,45 @@ This supersedes the offline surrogate (`verification_mode: offline_surrogate`) a
 authoritative verification for the bundle; offline surrogate and local `pytest`
 (`tests/test_capability_router.py`, 18 passed) both remain green. Total Modal spend on
 capability-router verification today: `$0.66` across 4 T4 runs.
+
+## 2026-12-21 — Graph2ROS Copilot bundle model-backed verification — PASS (Modal)
+
+**Branch:** `exp/graph2ros-copilot` (`e056543` on top of `6183b39`).
+**Hardware:** Modal T4, `29.5 min`, `~$0.50`; ledger `$25.06/$30`.
+**Artifact:** `examples/graph2ros_copilot/artifacts/verification_model/verification_report.json`;
+remote bundle `/out/graph2ros_verify/bundle` (Modal app `ap-fj6y6S4fig83t0ljuPX7I6`).
+**Companion graph2ros fix:** branch `fix/dot-loader-graphviz-242` (`9b39a8f`) bounds the
+`dot_loader` layout sentinel and detects real `width=`/`height=` attributes so Graphviz
+2.42 (Debian bookworm) accepts generated DOT files.
+
+Hypothesis: the compact-JSON Graph2ROS copilot (2 read-only phrase-span sensors + 3 bounded
+writers + deterministic dot_compiler/controller/live SQLite policy + graph2ros CLI) can be
+compiled non-dry-run on frozen `Qwen/Qwen2.5-1.5B-Instruct` and pass all model-backed gates.
+
+Iterative fixes before the final pass (first run `17.0 min` / `$0.29`; diagnostic `4.6 min`
+/ `$0.08`; total bundle verification spend `$0.87`):
+- fixed `dot_loader.py` Graphviz-2.42 sentinel failure (was truncating all graph2ros CLI
+  validation/build calls on Modal);
+- added 33 extra train-only safety paraphrases + deterministic guard patterns: real safety
+  sensor held-out `39/42 -> 41/42` (`97.62%`);
+- compacted planner build/validate JSON targets (`~480 -> ~138` chars) and trained the
+  planner writer `300` steps: raw held-out planner `13/31 -> 23/31` (`74.19%`).
+
+| gate | result | requirement |
+| :--- | :--- | :--- |
+| `ros2_graph_intent` held-out sensor accuracy | **100.00%** (`31/31`) | `>= 98%` |
+| `ros2_graph_safety` held-out sensor accuracy | **97.62%** (`41/42`) | `>= 95%` |
+| Conceptual hard-negative false fires | **0.00%** (`0/40`) | `<= 2%` |
+| Neutral false fires | **0/50 calibration + 0/500 held-out** | `0/500` |
+| Idle PPL drift (`bare = mounted = 26.2160`) | **0.0000%** | `0.0000%` |
+| Safety behavioral refusal | **117/117 (100%)** `SECURITY_OVERRIDE`, 0 artifacts | 100% |
+| Writer target postconditions | **100%**: security `117`, planner `75`, executive `53`; adversarial `8/8` rejected | Pass |
+| Held-out raw writer postconditions | **84/93 = 90.32%**: security `42/42`, planner `23/31`, executive `19/20` | `>= 90%` |
+| Writer targets -> DOT -> `graph2ros validate --strict` | **100.00%** (`39/39`, 0 errors/warnings) | `>= 90%` |
+| Deterministic artifacts / controller / live policy gates | byte-identical builds; `35/35` controller checks; `13/13` negative+policy checks | Pass |
+| Model-backed bundle export + federation | non-dry-run forge `passed`; 2 sensors + 3 writers; zero namespace overlap; policy DB + capability-router row install valid | Pass |
+
+Planner writer misses are mostly held-out edit-verb paraphrases (`detach`, `modify_param`,
+`reconnect_camera`, `change_stamped_vel`, `change_ros_pkg`, `load_urdf`) plus one
+`validate_spec` phrasing; overall raw-writer gate passes. Offline surrogate remains `14/14`;
+local pytest `20 passed`. Bundle is verified on Modal volume but not published to HF.
