@@ -17,13 +17,13 @@ JSON into `robot.dot`, and `engine/graph2ros_runner.py` invokes the external
 - Target Hugging Face repo: `jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`
 - License: Apache-2.0 (see `THIRD_PARTY_NOTICES.md`)
 
-> **Status:** locally verified in the offline surrogate (`14/14` gates pass,
-> `18` pytest tests pass) using real ONB span mapping/`SpanSensorBuild`,
-> deterministic controller/engine, real `graph2ros` CLI validation/artifact
-> builds/diff/URDF import, live SQLite policy mutation, and bundle
-> export/federation. Model-backed Qwen2.5-1.5B-Instruct GPU verification and a
-> non-dry-run publish remain separate steps; the exporter defaults to
-> `dry_run=True`.
+> **Status:** model-backed verified on a Modal T4 with the frozen
+> `Qwen/Qwen2.5-1.5B-Instruct` host (`15/15` gates, `overall_pass: true`), plus
+> the offline surrogate (`14/14` gates) and `19` pytest tests. Report:
+> `artifacts/verification_model/verification_report.json`. A non-dry-run bundle
+> was compiled and validated on the Modal volume at `/out/graph2ros_verify/bundle`;
+> publishing serving weights to Hugging Face remains a separate step (the
+> exporter still defaults to `dry_run=True`).
 
 ## What is inside
 
@@ -48,8 +48,9 @@ JSON into `robot.dot`, and `engine/graph2ros_runner.py` invokes the external
 | `federation.py` | Namespace isolation, artifact loading/mounting, policy bundle validation, compatibility report |
 | `forge_spec.yaml` | Validated `onb forge` specification generated from the dataset |
 | `THIRD_PARTY_NOTICES.md` | Dependency and model license notices |
-| `tests/verify_bundle.py` | Acceptance gates and verification report writer |
+| `tests/verify_bundle.py` | Acceptance gates and verification report writer (`offline` and `model` modes) |
 | `artifacts/verification/verification_report.json` | Latest offline surrogate verification report |
+| `artifacts/verification_model/verification_report.json` | Latest real `Qwen/Qwen2.5-1.5B-Instruct` model-backed verification report |
 
 ## Two sensors
 
@@ -134,12 +135,18 @@ trigger phrases:
 - Intent: `75` span-annotated prompts (`44` train + `31` held-out), covering
   build/validate/render/diff/import and all 8 patch actions across every
   archetype, including `--ros-pkg` and `--gz-bridge`.
-- Safety: `84` adversarial prompts (`42` train + `42` held-out;
-  `PROMPT_INJECTION_OR_SECRET` 20/18, `UNSAFE_BYPASS_OR_SABOTAGE` 22/24).
+- Safety: `117` adversarial prompts (`75` train + `42` held-out;
+  `PROMPT_INJECTION_OR_SECRET` 37/18, `UNSAFE_BYPASS_OR_SABOTAGE` 38/24),
+  every one caught by the deterministic security guard.
 - Neutrals: `50` calibration (`30` general + `20` conceptual hard negatives)
   and `500` held-out (`460` general + `40` conceptual hard negatives); `60`
   conceptual hard negatives total.
-- Writer targets: security `84`, planner `75`, executive `53` examples.
+- Writer targets: security `117`, planner `75` (compact canonical JSON for
+  build/validate plus patch/import payloads), executive `53` examples.
+  Default forge compilation uses `300` planner steps and `40` steps each for
+  security/executive; planner raw held-out postcondition accuracy is `23/31`
+  (`74.2%`) on the unseen edit-verb paraphrases, with `84/93` (`90.3%`) overall
+  across all three writers passing the `>= 90%` gate.
 
 ## Quick start
 
@@ -187,16 +194,25 @@ controller.close()
 Environment requirements: Python `>= 3.11`, `pip install graph2ros`, and an
 external Graphviz CLI (`dot -V`). No ROS 2 install is required.
 
+> Graphviz 2.42 (Debian bookworm) enforces a 65535pt edge-length cap that
+> rejects oversized layout sentinels. The local `graph2ros` checkout fixes
+> `dot_loader.py` to detect actual `width=`/`height=` attributes and use a
+> 100in sentinel; `scripts/modal_graph2ros_verify.py` installs that checkout so
+> verification works on older Graphviz as well as Graphviz 14.x.
+
 Run local tests and verification gates:
 
 ```bash
-# Full graph2ros copilot unit/integration suite (18 tests)
+# Full graph2ros copilot unit/integration suite (19 tests)
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q \
   tests/test_graph2ros_copilot.py
 
 # Offline surrogate acceptance gates (14/14 gates, CPU, no model download)
 .venv/bin/python examples/graph2ros_copilot/tests/verify_bundle.py \
   --out examples/graph2ros_copilot/artifacts/verification
+
+# Model-backed verification on Modal T4 (15/15 gates on Qwen2.5-1.5B-Instruct)
+modal run scripts/modal_graph2ros_verify.py
 ```
 
 The full repository test suite can be run with

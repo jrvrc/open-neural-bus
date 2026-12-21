@@ -188,6 +188,47 @@ def test_dataset_stats_validation_and_forge_spec(dataset: dg.DatasetBundle):
     ]
 
 
+def test_forge_spec_planner_writer_steps_override(dataset: dg.DatasetBundle):
+    from onb import forge as fg
+
+    spec = fg.parse_spec(
+        dg.to_forge_spec_dict(
+            dataset, writer_steps=40, planner_writer_steps=120
+        )
+    )
+    steps = {writer.name: writer.steps for writer in spec.writers}
+    assert steps[WRITER_IDS[PLANNER]] == 120
+    assert steps[WRITER_IDS[SECURITY]] == 40
+    assert steps[WRITER_IDS[EXECUTIVE]] == 40
+    # Default gives the planner writer enough steps for compact JSON while
+    # keeping security/executive fast.
+    default_spec = fg.parse_spec(dg.to_forge_spec_dict(dataset))
+    default_steps = {writer.name: writer.steps for writer in default_spec.writers}
+    assert default_steps[WRITER_IDS[PLANNER]] == 300
+    assert default_steps[WRITER_IDS[SECURITY]] == 40
+    assert default_steps[WRITER_IDS[EXECUTIVE]] == 40
+
+
+def test_planner_targets_are_compact_and_valid(dataset: dg.DatasetBundle):
+    targets = [
+        ex for ex in dataset.writers[PLANNER]
+        if ex.expected_action in {"build_robot", "validate_spec"}
+    ]
+    assert len(targets) >= 50
+    for ex in targets:
+        assert len(ex.target) <= 240
+        payload = json.loads(ex.target)
+        assert "edge_patches" not in payload
+        assert "removed_nodes" not in payload
+        assert "extra_edges" not in payload
+        check = validator_mod.validate_planner_output(
+            ex.target,
+            expected_action=ex.expected_action,
+            expected_robot_name=ex.expected_robot_name,
+        )
+        assert check.ok, (ex.example_id, check.reason)
+
+
 def test_neutral_split_has_required_hard_negatives(dataset: dg.DatasetBundle):
     cal_hard = [
         ex for ex in dataset.calibration_neutrals

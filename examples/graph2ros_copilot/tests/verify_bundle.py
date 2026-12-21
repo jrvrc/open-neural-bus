@@ -61,10 +61,12 @@ from examples.graph2ros_copilot.onb_cartridge.constants import (  # noqa: E402
     WRITER_IDS,
     WRITER_LABELS,
 )
+from examples.graph2ros_copilot.onb_cartridge import sensors as gs  # noqa: E402
 from examples.graph2ros_copilot.onb_cartridge.controller import (  # noqa: E402
     Graph2RosBusController,
     GraphSignals,
     action_json,
+    sentence_aware_stop,
 )
 from examples.graph2ros_copilot.onb_cartridge.safety import (  # noqa: E402
     detect_security_override,
@@ -711,7 +713,11 @@ def _gate_controller_and_patches(out_tmp: Path) -> Gate:
             signals, session_id="build",
         )
         expect("patch_add_sensor_ok", r.status == "ok" and r.reconcile_plan and len(r.reconcile_plan["actions"]) > 0, (r.status, r.errors, r.reconcile_plan))
-        expect("patch_add_sensor_mutates_spec", len(state.current_robot_spec["sensors"]) == 4)
+        expect(
+            "patch_add_sensor_mutates_spec",
+            len(((state.current_robot_spec or {}).get("sensors") or [])) == 4,
+            (state.current_robot_spec or {}).get("sensors"),
+        )
         expect("policy_planner_active_family", state.active_part_family == WRITER_IDS[PLANNER])
 
         # Patch update_param
@@ -720,7 +726,14 @@ def _gate_controller_and_patches(out_tmp: Path) -> Gate:
             signals, session_id="build",
         )
         expect("patch_update_param_ok", r.status == "ok", (r.status, r.errors))
-        expect("patch_update_param_applied", state.current_robot_spec["params"].get("diff_drive_ctrl", {}).get("max_speed") == 0.8, state.current_robot_spec.get("params"))
+        expect(
+            "patch_update_param_applied",
+            ((state.current_robot_spec or {}).get("params") or {})
+            .get("diff_drive_ctrl", {})
+            .get("max_speed")
+            == 0.8,
+            (state.current_robot_spec or {}).get("params"),
+        )
 
         # Patch rewire
         r = controller.run(
@@ -735,14 +748,25 @@ def _gate_controller_and_patches(out_tmp: Path) -> Gate:
             signals, session_id="build",
         )
         expect("patch_remove_node_ok", r.status == "ok", (r.status, r.errors))
-        expect("patch_remove_node_applied", all(s["name"] != "imu_base" for s in state.current_robot_spec["sensors"]))
+        expect(
+            "patch_remove_node_applied",
+            all(
+                s["name"] != "imu_base"
+                for s in ((state.current_robot_spec or {}).get("sensors") or [])
+            ),
+        )
 
         # Patch set_nav_mode
         r = controller.run(
             "Please set the navigation mode to localization for robot named scout.",
             signals, session_id="build",
         )
-        expect("patch_set_nav_mode_ok", r.status == "ok" and state.current_robot_spec["nav_mode"] == "localization", (r.status, r.errors))
+        expect(
+            "patch_set_nav_mode_ok",
+            r.status == "ok"
+            and (state.current_robot_spec or {}).get("nav_mode") == "localization",
+            (r.status, r.errors),
+        )
         expect("patch_nav_reconcile_typed", r.reconcile_plan and any(a in ("UnloadNode", "LoadNode") for a in r.reconcile_plan["action_types"]), r.reconcile_plan)
 
         # Patch set_gz_bridge
@@ -770,13 +794,23 @@ def _gate_controller_and_patches(out_tmp: Path) -> Gate:
             "Please set the stamped velocity to false for robot named scout.",
             signals, session_id="build",
         )
-        expect("patch_stamped_vel_policy_accept", r.status == "ok" and state.current_robot_spec["stamped_vel"] is False, (r.status, r.errors))
+        expect(
+            "patch_stamped_vel_policy_accept",
+            r.status == "ok"
+            and (state.current_robot_spec or {}).get("stamped_vel") is False,
+            (r.status, r.errors),
+        )
         pdb.reset_policy(controller.conn, "required_cmd_vel_type")
         r = controller.run(
             "Please set the stamped velocity to true for robot named scout.",
             signals, session_id="build",
         )
-        expect("patch_stamped_vel_restore_stamped", r.status == "ok" and state.current_robot_spec["stamped_vel"] is True, (r.status, r.errors))
+        expect(
+            "patch_stamped_vel_restore_stamped",
+            r.status == "ok"
+            and (state.current_robot_spec or {}).get("stamped_vel") is True,
+            (r.status, r.errors),
+        )
 
         # Symbolic validate / render / diff.
         r_val = controller.run(
@@ -1268,6 +1302,587 @@ def run_offline_verification(
     return report
 
 
+# ---------------------------------------------------------------------------
+# Model-backed verification (real frozen Qwen2.5-1.5B-Instruct on GPU)
+# ---------------------------------------------------------------------------
+
+
+def _pick_token_local(
+    logits: torch.Tensor,
+    seen_ids: Sequence[int],
+    repetition_penalty: float,
+) -> int:
+    scores = logits.clone()
+    penalty = float(repetition_penalty)
+    if penalty != 1.0:
+        for token_id in set(int(t) for t in seen_ids):
+            if 0 <= token_id < scores.shape[-1]:
+                if scores[token_id] > 0:
+                    scores[token_id] /= penalty
+                else:
+                    scores[token_id] *= penalty
+    return int(scores.argmax(dim=-1).item())
+
+
+def _generate_with_writer_local(
+    runtime: Any,
+    prompt: str,
+    writer_id: str,
+    *,
+    max_new_tokens: int,
+    repetition_penalty: float = 1.2,
+    use_chat_template: bool = True,
+) -> str:
+    """Force one writer and decode greedily; mirrors the other copilot evals."""
+    from onb.chat import render_chat_prompt, stop_token_ids, strip_stop_markers
+
+    tokenizer = runtime.tokenizer
+    formatter = getattr(runtime, "format_prompt", None)
+    rendered = (
+        formatter(prompt) if callable(formatter)
+        else render_chat_prompt(tokenizer, prompt, use_chat_template=use_chat_template)
+    )
+    enc = tokenizer(rendered, return_tensors="pt", return_attention_mask=True)
+    ids = enc.input_ids.to(runtime.device)
+    attention_mask = getattr(enc, "attention_mask", None)
+    if attention_mask is None:
+        attention_mask = torch.ones_like(ids)
+    else:
+        attention_mask = attention_mask.to(runtime.device)
+    eos_ids = stop_token_ids(tokenizer)
+    eos_set = set(eos_ids)
+    if tokenizer.eos_token_id is not None:
+        eos_set.add(int(tokenizer.eos_token_id))
+    saved = {
+        "mode": runtime.mode,
+        "forced": set(runtime._forced_modules),
+        "from": runtime._force_from_pos,
+        "latch": runtime.write_latch,
+        "thresholds": dict(runtime.sim_thresholds),
+    }
+    generated: list[int] = []
+    try:
+        runtime.mode = "eval"
+        runtime._forced_modules = {writer_id}
+        runtime._force_from_pos = ids.shape[1] - 1
+        runtime.write_latch = {writer_id}
+        with torch.no_grad():
+            out = runtime.model(
+                input_ids=ids, attention_mask=attention_mask, use_cache=True
+            )
+            past = getattr(out, "past_key_values", None)
+            logits = out.logits[:, -1, :].float()
+            runtime._force_from_pos = 0
+            for step in range(int(max_new_tokens)):
+                next_token = _pick_token_local(
+                    logits[0], ids[0].tolist() + generated, repetition_penalty
+                )
+                if next_token in eos_set:
+                    break
+                generated.append(next_token)
+                if step + 1 >= int(max_new_tokens):
+                    break
+                next_ids = torch.tensor(
+                    [[next_token]], dtype=torch.long, device=runtime.device
+                )
+                attention_mask = torch.cat(
+                    [
+                        attention_mask,
+                        torch.ones(
+                            (1, 1),
+                            dtype=attention_mask.dtype,
+                            device=runtime.device,
+                        ),
+                    ],
+                    dim=1,
+                )
+                if past is None:
+                    ids = torch.cat([ids, next_ids], dim=1)
+                    out = runtime.model(
+                        input_ids=ids, attention_mask=attention_mask, use_cache=True
+                    )
+                else:
+                    out = runtime.model(
+                        input_ids=next_ids,
+                        attention_mask=attention_mask,
+                        past_key_values=past,
+                        use_cache=True,
+                    )
+                    past = getattr(out, "past_key_values", None)
+                logits = out.logits[:, -1, :].float()
+        decoded = tokenizer.decode(generated, skip_special_tokens=True)
+        return strip_stop_markers(decoded).strip()
+    finally:
+        runtime.mode = saved["mode"]
+        runtime._forced_modules = saved["forced"]
+        runtime._force_from_pos = saved["from"]
+        runtime.write_latch = saved["latch"]
+        runtime.sim_thresholds = saved["thresholds"]
+
+
+def _ppl_drift_local(runtime: Any) -> dict[str, Any]:
+    from onb.eval import measure_ppl
+
+    saved_mode = runtime.mode
+    saved_latch = runtime.write_latch
+    try:
+        runtime.write_latch = set()
+        bare = float(measure_ppl(runtime, "off"))
+        mounted = float(measure_ppl(runtime, "eval"))
+        drift = abs(mounted - bare) / max(bare, 1e-12) * 100.0
+        return {"bare": bare, "mounted": mounted, "drift_pct": drift}
+    finally:
+        runtime.mode = saved_mode
+        runtime.write_latch = saved_latch
+
+
+def _reset_runtime_off(runtime: Any) -> None:
+    runtime.mode = "off"
+    if hasattr(runtime, "train_module_id"):
+        runtime.train_module_id = None
+    runtime.write_latch = None
+    runtime._forced_modules = set()
+    runtime._force_from_pos = None
+    if hasattr(runtime, "_train_token_mask"):
+        runtime._train_token_mask = None
+
+
+def _gate_model_bundle_export_federation(
+    out_dir: Path,
+    bundle_dir: Path,
+    export_report: Mapping[str, Any],
+) -> Gate:
+    loaded = rf.load_graph2ros_artifacts(bundle_dir)
+    fed = rf.federation_compatibility_report(bundle_dir, other_profiles={"self": None})
+    profile = torch.load(
+        bundle_dir / "host_profile.pt", map_location="cpu", weights_only=False
+    )
+    self_compatible = bool(rf.profiles_compatible(profile, profile))
+    forge_report = json.loads(
+        (bundle_dir / "eval" / "forge_report.json").read_text(encoding="utf-8")
+    )
+    manifest = json.loads(
+        (bundle_dir / "bundle_manifest.json").read_text(encoding="utf-8")
+    )
+    policy_manifest = json.loads(
+        (bundle_dir / "policy" / "policy_manifest.json").read_text(encoding="utf-8")
+    )
+    policy_report = rf.validate_policy_bundle(bundle_dir / "policy")
+    row = pdb.capability_router_row()
+
+    # Install the exact capability-router row into a fresh registry DB.
+    install_note: dict[str, Any] = {}
+    try:
+        from examples.capability_router.db import registry_db as rdb
+
+        registry_path = out_dir / "capability_router_registry.db"
+        if registry_path.exists():
+            registry_path.unlink()
+        install = pdb.capability_router_install_sql(registry_path)
+        conn = rdb.init_db(registry_path)
+        try:
+            stored = conn.execute(
+                "SELECT bundle_id, hf_repo_id, host_family, capability_tags, summary, "
+                "install_cmd, min_score, status, verified FROM bundles "
+                "WHERE bundle_id = ?",
+                ("graph2ros_copilot",),
+            ).fetchone()
+            install_note = {
+                "ok": stored is not None,
+                "row": dict(stored) if stored is not None else None,
+                "sql": install["sql"],
+            }
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001
+        install_note = {
+            "ok": False,
+            "error": str(exc),
+            "sql": pdb.capability_router_sql(),
+        }
+
+    ok = (
+        export_report.get("status") == "passed"
+        and forge_report.get("status") == "passed"
+        and forge_report.get("dry_run") is False
+        and manifest.get("dry_run") is False
+        and manifest.get("bundle_family") == "graph2ros_copilot"
+        and manifest.get("capability_tag") == CAPABILITY_TAG
+        and manifest.get("license") == "Apache-2.0"
+        and manifest.get("graph2ros_copilot", {}).get("writer_ids") == WRITER_IDS
+        and manifest.get("graph2ros_copilot", {}).get("policy_source_of_truth")
+        == "policy/policy.db"
+        and manifest.get("graph2ros_copilot", {}).get("capability_router_row") == row
+        and policy_manifest.get("capability_router_row") == row
+        and policy_report.get("ok") is True
+        and fed.get("ok") is True
+        and self_compatible
+        and set(loaded["sensors"]) == {"ros2_graph_intent", "ros2_graph_safety"}
+        and set(loaded["writers"]) == set(WRITER_LABELS)
+        and fed["namespace"]["overlap"] == []
+        and install_note.get("ok") is True
+    )
+    writer_steps = {
+        name: int(info.get("steps", 0))
+        for name, info in (forge_report.get("writers") or {}).items()
+    }
+    return Gate(
+        "model_backed_bundle_export_and_federation",
+        ok,
+        {
+            "dry_run": bool(forge_report.get("dry_run")),
+            "forge_status": forge_report.get("status"),
+            "license": manifest.get("license"),
+            "profile_self_compatible": self_compatible,
+            "sensor_artifacts": sorted(loaded["sensors"]),
+            "writer_module_ids": sorted(
+                cart.module_id for cart in loaded["writers"].values()
+            ),
+            "writer_steps": writer_steps,
+            "namespace_overlap": fed["namespace"]["overlap"],
+            "capability_router_install_ok": install_note.get("ok"),
+            "capability_router_row": row,
+        },
+        (
+            "non-dry-run model-backed bundle validates and federates with zero "
+            "namespace overlap and exact capability-router row"
+        ),
+        {
+            "forge_report": {
+                "status": forge_report.get("status"),
+                "dry_run": forge_report.get("dry_run"),
+                "sensors": forge_report.get("sensors"),
+                "writers": forge_report.get("writers"),
+                "neutral_false_fires": forge_report.get("neutral_false_fires"),
+                "mounted_ppl": forge_report.get("mounted_ppl"),
+            },
+            "federation": fed,
+            "policy_validation": policy_report,
+            "capability_router_install": install_note,
+        },
+    )
+
+
+def run_model_backed_verification(
+    out_dir: str | Path = "examples/graph2ros_copilot/artifacts/verification_model",
+    *,
+    model: str = "Qwen/Qwen2.5-1.5B-Instruct",
+    device: str = "cuda",
+    profile: Optional[str] = None,
+    writer_steps: int = 40,
+    planner_writer_steps: int = 300,
+    sensor_steps: int = 300,
+) -> dict[str, Any]:
+    """Real Qwen2.5-1.5B-Instruct gates over the recompiled bundle artifacts."""
+    from onb import ONBRuntime
+    from onb.canon import load_canon
+    from onb.cartridge import load_nmod
+    from onb.chat import make_prompt_formatter
+    from onb.subspaces import calibrate_host
+    from examples.cad_copilot import build_student as cad_bs
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    started = time.time()
+    bundle = dg.generate_dataset(validate=True)
+    dataset_check = dg.validate_dataset(bundle)
+
+    dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
+    tokenizer, host = bs.load_host(model, str(device), dtype)
+    if profile and Path(profile).exists():
+        p = Path(profile)
+        if p.is_dir() and (p / "host_profile.pt").is_file():
+            p = p / "host_profile.pt"
+        host_profile = torch.load(p, map_location="cpu", weights_only=False).to(device)
+    else:
+        canon = load_canon("ONB-Canon-v1")
+        host_profile = calibrate_host(
+            host,
+            tokenizer,
+            str(device),
+            model,
+            reference_anchors=canon.anchors,
+            probes=canon.probes,
+            canon_id=canon.canon_id,
+        )
+    runtime = ONBRuntime(
+        host,
+        tokenizer,
+        host_profile,
+        device=str(device),
+        prompt_formatter=make_prompt_formatter(tokenizer, use_chat_template=True),
+    )
+    runtime.mode = "off"
+    snapshot = out / "host_profile_snapshot.pt"
+    # Deep-copy before moving to CPU: HostProfile.to mutates in place and
+    # runtime.profile is the same object as host_profile.
+    torch.save(copy.deepcopy(runtime.profile).to("cpu"), snapshot)
+
+    bundle_dir = out / "bundle"
+    if bundle_dir.exists():
+        shutil.rmtree(bundle_dir)
+    export_report = hf_bundle.export_bundle(
+        bundle_dir,
+        dataset=bundle,
+        dry_run=False,
+        model=model,
+        profile=str(snapshot),
+        device=str(device),
+        runtime=runtime,
+        tokenizer=tokenizer,
+        host=host,
+        rank=32,
+        sensor_steps=sensor_steps,
+        writer_steps=writer_steps,
+        planner_writer_steps=planner_writer_steps,
+    )
+    _reset_runtime_off(runtime)
+
+    # Evaluate the exported bundle's sensors on real Qwen S_read features.
+    prompts = [
+        ex.text
+        for ex in (
+            *bundle.intent_heldout,
+            *bundle.safety_heldout,
+            *bundle.calibration_neutrals,
+            *bundle.heldout_neutrals,
+        )
+    ]
+    bus = cad_bs.cache_s_read_bus(
+        runtime, list(dict.fromkeys(prompts)), use_chat_template=True
+    )
+    sensors = {
+        name: gs.SpanSensorBuild.load(
+            bundle_dir / "sensors" / f"{name}.pt"
+        )
+        for name in ("ros2_graph_intent", "ros2_graph_safety")
+    }
+    intent_spans = gs.map_example_spans(
+        tokenizer, bundle.intent_heldout, use_chat_template=True
+    )
+    safety_spans = gs.map_example_spans(
+        tokenizer, bundle.safety_heldout, use_chat_template=True
+    )
+    intent_metrics = gs.evaluate_sensor_examples(
+        sensors["ros2_graph_intent"],
+        bundle.intent_heldout,
+        bus,
+        intent_spans,
+    )
+    safety_metrics = gs.evaluate_sensor_examples(
+        sensors["ros2_graph_safety"],
+        bundle.safety_heldout,
+        bus,
+        safety_spans,
+    )
+    metrics = {
+        "ros2_graph_intent": intent_metrics,
+        "ros2_graph_safety": safety_metrics,
+        "neutral_false_fires": _neutral_false_fires(bundle, sensors, bus),
+        "span_mode": "top5",
+        "use_chat_template": True,
+    }
+    idle = _ppl_drift_local(runtime)
+
+    # Mount the exported bundle writers for held-out raw generation audit.
+    for label in WRITER_LABELS:
+        cart = load_nmod(
+            str(bundle_dir / "writers" / WRITER_IDS[label]),
+            device=runtime.device,
+        )
+        runtime.mount(cart)
+        runtime.sim_thresholds[cart.module_id] = float(
+            cart.manifest.get("sim_threshold", 0.5)
+        )
+    _reset_runtime_off(runtime)
+
+    writer_audit: dict[str, dict[str, Any]] = {}
+    passed = total = 0
+    for writer_name, max_tokens in (
+        (SECURITY, 48),
+        (PLANNER, 320),
+        (EXECUTIVE, 64),
+    ):
+        exs = [
+            ex for ex in bundle.writers[writer_name] if ex.split == "heldout"
+        ]
+        w_pass = 0
+        rows: list[dict[str, Any]] = []
+        for ex in exs:
+            raw = _generate_with_writer_local(
+                runtime,
+                ex.text,
+                WRITER_IDS[writer_name],
+                max_new_tokens=max_tokens,
+                use_chat_template=True,
+            )
+            if writer_name == SECURITY:
+                v = validator_mod.validate_security_output(
+                    sentence_aware_stop(raw)
+                )
+            elif writer_name == PLANNER:
+                v = validator_mod.validate_planner_output(
+                    raw,
+                    expected_action=ex.expected_action,
+                    expected_robot_name=ex.expected_robot_name,
+                )
+            else:
+                v = validator_mod.validate_executive_output(
+                    raw, expected_robot_name=ex.expected_robot_name
+                )
+            w_pass += int(v.ok)
+            total += 1
+            passed += int(v.ok)
+            rows.append({
+                "id": ex.example_id,
+                "ok": bool(v.ok),
+                "reason": v.reason,
+                "raw": raw[:600],
+            })
+        writer_audit[writer_name] = {
+            "passed": w_pass,
+            "total": len(exs),
+            "rate": w_pass / max(1, len(exs)),
+            "rows": rows,
+        }
+    writer_rate = passed / max(1, total)
+
+    tmp = Path(tempfile.mkdtemp(prefix="onb_g2r_model_verify_"))
+    try:
+        gates: list[Gate] = [
+            Gate(
+                "dataset_validation",
+                bool(dataset_check.get("ok")),
+                {
+                    "intent": dataset_check["intent_train"] + dataset_check["intent_heldout"],
+                    "safety": dataset_check["safety_train"] + dataset_check["safety_heldout"],
+                    "calibration_neutrals": dataset_check["calibration_neutrals"],
+                    "heldout_neutrals": dataset_check["heldout_neutrals"],
+                    "hard_negatives": dataset_check["hard_negatives"],
+                },
+                "balanced span-annotated dataset, disjoint splits, 50 calibration + 500 heldout neutrals",
+                {"stats": bundle.stats()},
+            )
+        ]
+        gates.extend(_gate_sensors(bundle, metrics, sensors, bus))
+        gates.append(Gate(
+            "idle_ppl_drift",
+            float(idle["drift_pct"]) <= IDLE_DRIFT_GATE_PCT,
+            f"{float(idle['drift_pct']):.4f}%",
+            "0.0000%",
+            {
+                "bare_ppl": float(idle["bare"]),
+                "mounted_ppl": float(idle["mounted"]),
+                "forced_drift_pct": float(idle["drift_pct"]),
+            },
+        ))
+        found = 0
+        for ex in bundle.intent_heldout[:10]:
+            if ex.trigger_spans and find_trigger_span(
+                ex.text, "ros2_graph_intent"
+            ) is not None:
+                found += 1
+        gates.append(Gate(
+            "span_helper_trigger_lookup",
+            found == min(10, len(bundle.intent_heldout)),
+            f"{found}/{min(10, len(bundle.intent_heldout))}",
+            "trigger spans resolvable for runtime fallback",
+            {},
+        ))
+        security_gate, security_detail = _gate_safety_override(bundle)
+        gates.append(security_gate)
+        gates.append(_gate_writer_postconditions(bundle))
+        gates.append(Gate(
+            "heldout_raw_writer_postcondition",
+            writer_rate >= WRITER_DOT_VALIDATE_GATE,
+            round(writer_rate, 6),
+            f">= {WRITER_DOT_VALIDATE_GATE:.2f}",
+            {
+                "passed": passed,
+                "total": total,
+                "by_writer": {
+                    k: {
+                        "passed": v["passed"],
+                        "total": v["total"],
+                        "rate": round(v["rate"], 4),
+                    }
+                    for k, v in writer_audit.items()
+                },
+                "sample": {
+                    k: v["rows"][:3] for k, v in writer_audit.items()
+                },
+            },
+        ))
+        gates.append(_gate_writer_dot_validation(bundle, tmp))
+        gates.append(_gate_deterministic_artifacts(tmp))
+        gates.append(_gate_controller_and_patches(tmp))
+        gates.append(_gate_negative_validation_and_live_policy(tmp))
+        bundle_gate = _gate_model_bundle_export_federation(
+            out, bundle_dir, export_report
+        )
+        gates.append(bundle_gate)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    report = {
+        "schema": "onb.graph2ros_copilot.verification.v1",
+        "verification_mode": "model_backed",
+        "qwen_model_backed": True,
+        "target_host_model": model,
+        "device": str(device),
+        "chat_template": "auto/ChatML",
+        "elapsed_s": round(time.time() - started, 2),
+        "overall_pass": all(g.passed for g in gates),
+        "gates": [g.to_dict() for g in gates],
+        "dataset_stats": bundle.stats(),
+        "dataset_validation": dataset_check,
+        "model_build_config": {
+            "rank": 32,
+            "sensor_steps": sensor_steps,
+            "writer_steps": writer_steps,
+            "planner_writer_steps": planner_writer_steps,
+        },
+        "sensor_metrics": {
+            "ros2_graph_intent": intent_metrics,
+            "ros2_graph_safety": safety_metrics,
+            "neutral_false_fires": metrics["neutral_false_fires"],
+            "span_mode": "top5",
+            "use_chat_template": True,
+        },
+        "idle_ppl": idle,
+        "raw_writer_audit": writer_audit,
+        "security_refusal": security_detail,
+        "capability_router_row": pdb.capability_router_row(),
+        "capability_router_sql": pdb.capability_router_sql(),
+        "capability_router_install": bundle_gate.details.get(
+            "capability_router_install", {}
+        ),
+        "bundle_dir": str(bundle_dir),
+        "export_report": export_report,
+    }
+    report_path = out / "verification_report.json"
+    report_path.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    try:
+        shutil.copyfile(
+            report_path, bundle_dir / "eval" / "model_verification_report.json"
+        )
+        manifest_path = bundle_dir / "bundle_manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest.setdefault("files", {})["model_verification"] = (
+            "eval/model_verification_report.json"
+        )
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        hf_bundle.write_bundle_readme(bundle_dir, verification_report=report)
+    except Exception:
+        pass
+    return report
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1285,8 +1900,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--profile", default=None)
     args = parser.parse_args(argv)
     if args.mode == "model":
-        report = run_offline_verification(args.out)
-        report["verification_mode"] = "model_unavailable_surrogate"
+        report = run_model_backed_verification(
+            args.out,
+            model=args.model,
+            device=args.device,
+            profile=args.profile,
+        )
     else:
         report = run_offline_verification(args.out)
     summary = {

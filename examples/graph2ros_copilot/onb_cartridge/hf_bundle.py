@@ -566,6 +566,7 @@ def export_bundle(
     rank: int = 32,
     sensor_steps: int = 300,
     writer_steps: int = 40,
+    planner_writer_steps: Optional[int] = None,
     forge_spec_path: Optional[str | Path] = None,
     verification_report: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
@@ -577,7 +578,11 @@ def export_bundle(
     from ..db import policy_db as pdb
 
     bundle = dataset if dataset is not None else generate_dataset(validate=True)
-    spec_dict = to_forge_spec_dict(bundle, writer_steps=writer_steps)
+    spec_dict = to_forge_spec_dict(
+        bundle,
+        writer_steps=writer_steps,
+        planner_writer_steps=planner_writer_steps,
+    )
     spec = fg.parse_spec(spec_dict)
     root = Path(out_dir)
     report = fg.forge(
