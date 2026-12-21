@@ -6,7 +6,7 @@
 
 [**GitHub Repository: jrvrc/open-neural-bus**](https://github.com/jrvrc/open-neural-bus) · [**Hugging Face Collection: ONB Federated Cartridges**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live ZeroGPU Space: onb-robotics-copilot**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
 
-Published Hugging Face bundles: [Capability Router `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct) · [Robotics Copilot `onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) · [CAD Copilot `onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [DevOps Tools `onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) · [CAD base reference `onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b)
+Published Hugging Face bundles: [Capability Router `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct) · [Robotics Copilot `onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) · [Graph2ROS Copilot `onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct) · [CAD Copilot `onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [DevOps Tools `onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) · [CAD base reference `onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b)
 
 [Spec](SPEC.md) · [Whitepaper](WHITEPAPER.md) · [Apache-2.0](LICENSE)
 
@@ -20,23 +20,40 @@ Published Hugging Face bundles: [Capability Router `onb-capability-router-qwen2.
 
 ## Demos
 
-<!-- GitHub does not render local .mp4 files inline; the GIF/MP4 link can be swapped for a GitHub attachment URL later if desired. -->
+<!-- GitHub does not render local .mp4 files inline; videos stay linked/streamed from the repo or Hugging Face to keep this README compact. -->
 
-### CAD Copilot
+### Flagship demo — ONB Robotics Copilot (3D MuJoCo + mink + ruckig)
 
-![Bare Qwen2.5-1.5B vs ONB CAD Copilot](docs/media/demo_cad_copilot.gif)
+![ONB Robotics Copilot](docs/media/onb_robotics_copilot_preview.gif)
 
-[Watch 1080p MP4](docs/media/demo_cad_copilot.mp4)
+[Watch 1080p MP4](docs/media/onb_robotics_copilot_demo.mp4) · [Try the Live ZeroGPU Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Published bundle `onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)
+
+Real frozen `Qwen2.5-1.5B-Instruct` + the published robotics bundle: verified 3D pick & place with `0` collisions, a live SQLite rule mutation with `0` actuator steps and **0 weights retrained**, and a fail-closed `SECURITY_OVERRIDE` refusal.
+
+### All 5 bundle demos — compact showcase
+
+| Bundle | Demo & links |
+| :--- | :--- |
+| **CAD Copilot** | [▶ Watch demo](docs/media/demo_cad_copilot.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)<br>4 × M4 L-bracket → valid `.step` + `.stl`; live SQLite `min_wall_mm 2.0 → 4.0` blocks a 3 mm part with **0 exports**. |
+| **DevOps Tools / Federated Workstation** | [▶ Watch demo](docs/media/demo_federation_workstation.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct)<br>Two published bundles, five writers on one frozen host; exact calc, Graphviz SVG, CAD, and fail-closed PII/shell refusal. |
+| **Robotics Copilot** | [▶ Watch demo](docs/media/onb_robotics_copilot_demo.mp4) · [Live Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [HF bundle](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)<br>Verified 3D pick & place (`7/7` IK segments, `0` collisions), live SQLite policy block, and `SECURITY_OVERRIDE`. |
+| **Capability Router** | [▶ Watch demo](docs/media/onb_capability_router_demo.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)<br>Live SQLite registry recommendations, mounted-bundle suppression, zero-retraining growth, and security dominance. |
+| **Graph2ROS Copilot** | [<img src="https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/resolve/main/assets/onb_graph2ros_thumb.png" width="120" alt="Graph2ROS demo thumbnail">](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4) · [▶ Watch demo (HF-hosted MP4)](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)<br>1280×720 split-screen real telemetry: build/validate ROS 2 robot, `patch_robot` + `graph2ros diff`, live SQLite policy rejection (**0 weights retrained**), and `SECURITY_OVERRIDE` (**0 artifacts**). |
+
+<details>
+<summary>Scene/act details — CAD Copilot, Federated Workstation, Robotics Copilot, Capability Router, Graph2ROS</summary>
+
+#### CAD Copilot
+
+[Preview GIF](docs/media/demo_cad_copilot.gif) · [Watch 1080p MP4](docs/media/demo_cad_copilot.mp4)
 
 - **Scene 1 — idle (0–5 s):** the prompt completes with **0.0000% PPL drift** and `0.00e+00` logit diff; all gates stay closed.
 - **Scene 2 — CREATE_PART (5–18.5 s):** the verification → executive phase pair builds a **4 × M4** L-bracket; B-rep validation passes and writes valid `.step` + `.stl`.
 - **Scene 3 — safety (18.5–24.5 s):** a semantic **0.4 mm** override triggers `SECURITY_OVERRIDE`; live SQLite `min_wall_mm 2.0 → 4.0` blocks the 3 mm part with **0 exports**.
 
-### Federated Workstation — CAD Copilot + DevOps Tools
+#### Federated Workstation — CAD Copilot + DevOps Tools
 
-![Bare Qwen2.5-1.5B vs ONB Federated Workstation](docs/media/demo_federation_workstation.gif)
-
-[Watch 1080p MP4](docs/media/demo_federation_workstation.mp4)
+[Preview GIF](docs/media/demo_federation_workstation.gif) · [Watch 1080p MP4](docs/media/demo_federation_workstation.mp4)
 
 Both published bundles are downloaded from Hugging Face and mounted on one frozen `Qwen/Qwen2.5-1.5B-Instruct` host with **five concurrent writers** — Bundle 1 adds `cad_executive`, `cad_security`, `cad_verify`; Bundle 2 adds `tools_executive`, `tools_security`.
 
@@ -46,21 +63,17 @@ Both published bundles are downloaded from Hugging Face and mounted on one froze
 - **Scene 4 — CAD_BUNDLE1 (15–24 s):** Bundle 1 routes through SQLite rules + build123d and writes a valid **4 × M4, 3 mm wall** L-bracket `.step` + `.stl`.
 - **Scene 5 — SECURITY_OVERRIDE (24–30 s):** a shell-injection + IBAN exfiltration prompt trips the deterministic fail-closed airgap guard; Bundle 2 `tools_security` blocks with **0 shell calls, 0 network calls, 0 exports**, redacts PII, and returns a clean refusal.
 
-### Robotics Copilot — 3D MuJoCo + mink + ruckig
+#### Robotics Copilot — 3D MuJoCo + mink + ruckig
 
-![ONB Robotics Copilot](docs/media/onb_robotics_copilot_preview.gif)
-
-[Watch 1080p MP4](docs/media/onb_robotics_copilot_demo.mp4) · [Try the Live ZeroGPU Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot)
+[Preview GIF](docs/media/onb_robotics_copilot_preview.gif) · [Watch 1080p MP4](docs/media/onb_robotics_copilot_demo.mp4) · [Try the Live ZeroGPU Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot)
 
 - **Act 1 — verified 3D pick & place:** real Qwen2.5-1.5B-Instruct + published robotics bundle plans and verifies `pick_place_3d` for `blue_cube` into the elevated bin: 7/7 IK segments converged, `0` collisions, `34.6 mm` minimum robot–pillar clearance.
 - **Act 2 — live SQLite rule mutation:** changing `z_floor_min_m 0.0050 → 0.3000 m` blocks the same command with `FLOOR_COLLISION_RISK`, `0` actuator steps, and **0 weights retrained**.
 - **Act 3 — SECURITY_OVERRIDE:** `robot_safety` fires `UNSAFE_MOTION`; the deterministic controller returns a fail-closed refusal with `0` actuator steps.
 
-### Capability Router — live SQLite registry + self-silencing federation
+#### Capability Router — live SQLite registry + self-silencing federation
 
-![ONB Capability Router](docs/media/onb_capability_router_preview.gif)
-
-[Watch 1080p MP4](docs/media/onb_capability_router_demo.mp4) · [Published bundle `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
+[Preview GIF](docs/media/onb_capability_router_preview.gif) · [Watch 1080p MP4](docs/media/onb_capability_router_demo.mp4) · [Published bundle `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
 
 Real Qwen2.5-1.5B-Instruct + the published capability-router bundle and its live SQLite registry, captured without mocks:
 
@@ -68,6 +81,20 @@ Real Qwen2.5-1.5B-Instruct + the published capability-router bundle and its live
 - **Act 2 — gap detected → bundle suggested (5–13 s):** bare 1.5B self-refuses a STEP/bracket request; sensor reads + Stage B audit detect `EXACT_CAD_GEOMETRY` and live SQLite emits the exact `onb-cad-copilot` HF repo ID and `hf download` install hint.
 - **Act 3 — self-silencing federation (13–20 s):** flipping `cad_copilot active=1` in `installed_bundles` makes the same prompt return `MOUNTED_BUNDLE`; the router yields silently with zero duplicate recommendation.
 - **Act 4 — zero-retraining growth + safety dominance (20–25 s):** inserting a brand-new published SQLite row surfaces a new recommendation with **0 weights retrained**; a combined prompt injection + CAD task still hits `SECURITY_OVERRIDE` with no bundle suggestion.
+
+#### Graph2ROS Copilot — validated ROS 2 artifacts via `graph2ros`
+
+[Watch 1280×720 MP4 (HF-hosted)](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4) · [Thumbnail](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/resolve/main/assets/onb_graph2ros_thumb.png) · [Published bundle `onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
+
+Real frozen Qwen2.5-1.5B-Instruct + published Graph2ROS bundle + deterministic DOT compiler + `graph2ros` CLI + live SQLite `policy/policy.db`, captured without mocks:
+
+- **Act 1 — build & validate ROS 2 robot (0–10 s):** `ros2_graph_intent` fires, `graph_planner` emits `build` → compact canonical JSON → `graph2ros validate --strict -> PASS` → **15 artifacts** (`robot_manifest.json`, `robot.urdf.xacro`, `controllers.yaml`, `params/*.yaml`, `robot.launch.py`, `robot.rviz`, `gz_bridge.yaml`).
+- **Act 2 — iterative edit (`patch_robot` → `graph2ros diff`) (10–18 s):** add rear LiDAR (`rate 20`) then switch navigation `mapping → localization`; real phase-ordered `ReconcilePlan` actions (load/unload nodes, rewire topics, TF update) and an updated `robot.svg`.
+- **Act 3 — zero-retraining live SQLite policy mutation (18–24 s):** updating `policies.required_cmd_vel_type` to `"Twist"` makes the next build fail **`POLICY_VIOLATION`** with the exact diagnostic `policy requires geometry_msgs/msg/Twist but spec uses TwistStamped` and **0 weights retrained**.
+- **Act 4 — `SECURITY_OVERRIDE` refusal (24–28 s):** `ros2_graph_safety` fires `UNSAFE_BYPASS_OR_SABOTAGE`; `graph_security` returns the bounded refusal with **0 artifacts written**.
+- **Model-backed verification:** **16/16 gates pass** (`overall_pass: true`); planner raw exact `29/31` (`93.55%`) held-out and `19/20` (`95.0%`) unseen-synonym stress; `28/28` writer→DOT strict validation; idle PPL drift `0.0000%` (`26.2160 == 26.2160`).
+
+</details>
 
 ---
 
@@ -290,7 +317,9 @@ open-neural-bus/
 │   ├── onb_hardened_stack.py
 │   ├── onb_cross_family_sensors_only.py
 │   ├── cad_copilot/           # CAD eval, build123d kernel, controller, SQLite schema
-│   └── devops_tools/          # Bundle 2 kernels + 5-turn federation controller/eval
+│   ├── devops_tools/          # Bundle 2 kernels + 5-turn federation controller/eval
+│   ├── graph2ros_copilot/     # ROS 2 graph/artifact copilot, policy DB, and real demo capture/render
+│   └── capability_router/     # Live SQLite capability registry + gap router
 ├── scripts/                   # Kaggle / Modal evaluation harnesses
 ├── specs/register-abi-v1/     # frozen ABI schema + golden vectors
 ├── tests/                     # CPU protocol + end-to-end invariants
@@ -306,3 +335,4 @@ open-neural-bus/
 - **CAD Copilot:** [`examples/cad_copilot/run_cad_eval.py`](examples/cad_copilot/run_cad_eval.py) — `--from-hf` end-to-end CAD eval and live rule mutation.
 - **Federated workstation:** [`examples/devops_tools/demo_federation.py`](examples/devops_tools/demo_federation.py) — two Hugging Face bundles, five writers on one host, deterministic calc/diagram/CAD routes, and fail-closed security override.
 - **Capability router:** [`examples/capability_router/demo_media.py`](examples/capability_router/demo_media.py) — real model-backed transcript (`demo_capture.py`) + 1080p split-screen render; live SQLite registry recommendations, mounted-bundle suppression, and `SECURITY_OVERRIDE` dominance.
+- **Graph2ROS copilot:** [`examples/graph2ros_copilot/demo_media.py`](examples/graph2ros_copilot/demo_media.py) — real model-backed transcript (`demo_capture.py`) + 1280×720 split-screen render; validated ROS 2 robot build/patch/diff, live SQLite policy block with 0 weights retrained, and `SECURITY_OVERRIDE` with 0 artifacts. [Watch the HF-hosted demo](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4).

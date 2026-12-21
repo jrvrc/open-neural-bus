@@ -34,6 +34,7 @@ returned.
 | Robotics Copilot (Instruct) | [`onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) **← current repo** |
 | CAD Copilot (Instruct, recommended) | [`onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) |
 | DevOps Tools (Instruct) | [`onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) |
+| Graph2ROS Copilot (Instruct) | [`onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct) |
 | CAD Copilot (base reference) | [`onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b) |
 
 Project: [https://github.com/jrvrc/open-neural-bus](https://github.com/jrvrc/open-neural-bus)

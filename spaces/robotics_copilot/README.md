@@ -37,6 +37,7 @@ A split-screen robotics copilot powered by the **Open Neural Bus (ONB)** one-wri
 | CAD Copilot (Instruct, recommended) | [`onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) |
 | DevOps Tools (Instruct) | [`onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) |
 | Capability Router (Instruct) | [`onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct) |
+| Graph2ROS Copilot (Instruct) | [`onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct) |
 | CAD Copilot (base reference) | [`onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b) |
 
 The language-model side only proposes signals and writer text. Every motion is compiled by a deterministic teacher parser, validated against live SQLite safety rules (floor, reach, velocity, 3D keep-out AABB), solved with full 3D `mink` IK, planned with `ruckig`, rolled out in MuJoCo, and verified against strict numeric postconditions before it is shown.
@@ -51,6 +52,7 @@ The language-model side only proposes signals and writer text. Every motion is c
 - CAD bundle: https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct
 - DevOps bundle: https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct
 - Capability router bundle: https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct
+- Graph2ROS bundle: https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct
 
 ## Notes
 

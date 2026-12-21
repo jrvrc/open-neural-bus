@@ -35,6 +35,14 @@ deterministically (`validate --strict`, `build`, `diff`, `import-urdf`,
 > (and remains on the Modal `onb-moe-out` volume at
 > `/out/graph2ros_verify/bundle`); the local `dist/` copy has been removed.
 
+## Demo
+
+[![ONB Graph2ROS Copilot split-screen demo](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/resolve/main/assets/onb_graph2ros_thumb.png)](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4)
+
+[▶ Watch the 1280×720 split-screen demo (MP4, 31 s)](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4)
+
+Real frozen `Qwen2.5-1.5B-Instruct` + published bundle telemetry: build/validate ROS 2 robot → `patch_robot` + `graph2ros diff` → live SQLite policy block (**0 weights retrained**) → `SECURITY_OVERRIDE` refusal (**0 artifacts**).
+
 ## What is inside
 
 | Path | Contents |
@@ -59,6 +67,8 @@ deterministically (`validate --strict`, `build`, `diff`, `import-urdf`,
 | `forge_spec.yaml` | Validated `onb forge` specification generated from the dataset |
 | `THIRD_PARTY_NOTICES.md` | Dependency and model license notices |
 | `tests/verify_bundle.py` | Acceptance gates and verification report writer (`offline` and `model` modes) |
+| `demo_capture.py` | Real model-backed split-screen telemetry capture (frozen host + published bundle + live policy DB + `graph2ros`) |
+| `demo_media.py` | 1280×720 / 30 FPS split-screen H.264 demo renderer + snapshots |
 | `artifacts/verification/verification_report.json` | Latest offline surrogate verification report |
 | `artifacts/verification_model/verification_report.json` | Latest real `Qwen/Qwen2.5-1.5B-Instruct` model-backed verification report |
 

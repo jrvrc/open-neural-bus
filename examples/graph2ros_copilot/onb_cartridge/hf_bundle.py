@@ -32,6 +32,8 @@ from .constants import (  # noqa: E402
 DEFAULT_REPO_TYPE = "model"
 HF_COLLECTION_URL = "https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges"
 LIVE_SPACE_URL = "https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot"
+DEMO_MP4_URL = f"https://huggingface.co/{DEFAULT_HF_REPO}/blob/main/assets/onb_graph2ros_demo.mp4"
+DEMO_THUMB_URL = f"https://huggingface.co/{DEFAULT_HF_REPO}/resolve/main/assets/onb_graph2ros_thumb.png"
 
 SENSOR_NAMES: tuple[str, ...] = ("ros2_graph_intent", "ros2_graph_safety")
 
@@ -476,6 +478,14 @@ def _graph2ros_model_card(
         "Project: [https://github.com/jrvrc/open-neural-bus](https://github.com/jrvrc/open-neural-bus)",
         "",
         f"Official bundle: [`{DEFAULT_HF_REPO}`](https://huggingface.co/{DEFAULT_HF_REPO})",
+        "",
+        "## Demo",
+        "",
+        f"[![ONB Graph2ROS Copilot split-screen demo]({DEMO_THUMB_URL})]({DEMO_MP4_URL})",
+        "",
+        f"[▶ Watch the 1280×720 split-screen demo (MP4, 31 s)]({DEMO_MP4_URL})",
+        "",
+        "*Real frozen Qwen2.5-1.5B-Instruct + published bundle telemetry: build/validate ROS 2 robot -> patch_robot + graph2ros diff -> live SQLite policy block (0 weights retrained) -> SECURITY_OVERRIDE refusal (0 artifacts).*",
         "",
         *_sibling_table_lines(),
         status_note.rstrip(),
