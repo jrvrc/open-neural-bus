@@ -3426,3 +3426,52 @@ Planner writer misses are mostly held-out edit-verb paraphrases (`detach`, `modi
 `reconnect_camera`, `change_stamped_vel`, `change_ros_pkg`, `load_urdf`) plus one
 `validate_spec` phrasing; overall raw-writer gate passes. Offline surrogate remains `14/14`;
 local pytest `20 passed`. Bundle is verified on Modal volume but not published to HF.
+
+## 2026-12-21 — Graph2ROS planner hardening (compact op targets) — PASS (Modal)
+
+**Branch:** `exp/graph2ros-planner-hardening` (`461d852`, on top of `63c9cf9`).
+**Artifacts:** `examples/graph2ros_copilot/artifacts/verification_model/verification_report.json`;
+remote bundle `/out/graph2ros_verify/bundle` (Modal app `ap-DwcMK8eGqK0HtI1sEeVpo5`);
+local bundle download `dist/onb-graph2ros-qwen2.5-1.5b-instruct/` (gitignored).
+**Spend:** `$2.42` across 6 T4 runs today (planner-only `$0.33 + $0.24 + $0.02 + $0.36`,
+two full runs `$0.39 + $1.08`; ledger `$27.48/$30`, `$2.52` remaining; final full run
+included one Modal preemption/restart and is charged conservatively at full wall time).
+
+Step 1 diagnosed the original 8 canonical-JSON planner misses as `6 verb_copy`
+(`detach`→`remove_node`, `modify_param`→`update_param`, `reconnect_camera`→`rewire`,
+`change_stamped_vel`→`set_stamped_vel`, `change_ros_pkg`→`set_ros_pkg`,
+`load_urdf`→`import_urdf`) and `2 schema_error` (malformed `check_robot` JSON; missing
+`patch_action` on `configure the navigation mode`), with 0 `class_collapse`/`other_wrong_op`.
+
+Dataset/format changes (zero held-out leakage; 31 held-out items frozen + SHA-256 test):
+- balanced planner training corpus: 11 ops/actions × 16 examples = 176 train examples,
+  broad verb clusters, mixed imperative/conversational/CLI-like/object-first frames, plus
+  same-robot/same-tail contrast groups (including validate/render/diff triples);
+- fresh 20-item `unseen_stress` set using verbs absent from train + original holdout;
+- planner writer target changed to single-token canonical op target (13 tokens; all
+  single Qwen2.5 tokens with leading space) with deterministic Python expansion through
+  the prompt parser into compact canonical JSON; legacy JSON still accepted/rejected
+  strictly; parser extended for general verb clusters;
+- `onb forge` writer `batch_size` support (`44`) and default planner `450` steps;
+- new fast planner-only Modal runner `scripts/modal_graph2ros_planner_eval.py`.
+
+| planner metric (raw exact) | baseline canonical JSON | compact op target final |
+| :--- | ---: | ---: |
+| 31-item frozen holdout | 23/31 (74.19%) | **29/31 (93.55%)** |
+| 20-item `unseen_stress` | 11/20 (55.0%) | **19/20 (95.0%)** |
+| security / executive held-out | 42/42, 19/20 | **42/42, 19/20** |
+| overall raw writer | 84/93 (90.32%) | **90/93 (96.77%)** |
+
+Planner-only progression: balanced canonical JSON `300×44` → holdout `17/31`, stress
+`14/20` (underfit long JSON); compact target `300×44` → `28/31`, `18/20` (full-run GPU
+variance gave `27/31`, `17/20`); same-tail contrast triples + import synonym, compact
+target `450×44` → `30/31`, `19/20`; final full run reproduced PASS at `29/31`, `19/20`.
+
+Final full model-backed verification: **PASS — 16/16 gates** (all 15 original gates plus
+new `unseen_stress_raw_writer_postcondition` >= 0.85):
+intent `100%` (31/31), safety `97.62%` (41/42), conceptual hard-neg `0/40`, neutrals
+`0/50 + 0/500`, idle PPL drift `0.0000%` (`26.2160==26.2160`), refusal `117/117`,
+writer postconditions `207` planner targets + `8/8` adversarial rejected,
+writer→DOT strict `28/28 = 100%` across all 9 archetypes, deterministic artifacts,
+controller `35/35`, negative+live-policy `13/13`, non-dry-run bundle export/federation +
+capability-router row pass. Local pytest `22 passed`; offline surrogate `14/14`.
