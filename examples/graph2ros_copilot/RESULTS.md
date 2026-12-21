@@ -8,15 +8,16 @@
   - Report: `examples/graph2ros_copilot/artifacts/verification_model/verification_report.json`
   - Modal T4 final run: `63.5 min` wall time including one preemption restart
     (conservative ledger charge `$1.08`); compiled non-dry-run bundle on the
-    `onb-moe-out` volume at `/out/graph2ros_verify/bundle` and downloaded
-    locally (gitignored) at `dist/onb-graph2ros-qwen2.5-1.5b-instruct/`
+    `onb-moe-out` volume at `/out/graph2ros_verify/bundle` and published at
+    [`jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
 - **Offline surrogate verification:** `offline_surrogate`,
   `qwen_model_backed: false`, **PASS — 14/14 gates**
   - Report: `examples/graph2ros_copilot/artifacts/verification/verification_report.json`
 - Local pytest: **22 passed** (`tests/test_graph2ros_copilot.py`)
-- Bundle target: `jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`
-  (serving weights have **not** been published to Hugging Face; the exporter
-  defaults to `dry_run=True`)
+- Published Hugging Face bundle:
+  [`jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
+  (in the [ONB Federated Cartridges Collection](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges);
+  the exporter still defaults to `dry_run=True` for local dry runs)
 - Modal spend ledger updated: total `$27.48` used of the `$30` cap
   (`$2.52` remaining).
 
@@ -170,10 +171,11 @@ VALUES
   postconditions, real `graph2ros` CLI validation/artifact builds/diff/URDF
   import, deterministic controller/patch paths, live SQLite policy mutation,
   non-dry-run bundle export, federation, and capability-router installation.
-- The compiled model-backed bundle lives on the Modal `onb-moe-out` volume at
-  `/out/graph2ros_verify/bundle` and locally at
-  `dist/onb-graph2ros-qwen2.5-1.5b-instruct/` (gitignored); it has not been
-  published to Hugging Face.
+- The compiled model-backed bundle is published at
+  [`jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
+  and remains on the Modal `onb-moe-out` volume at
+  `/out/graph2ros_verify/bundle`. The temporary local `dist/` copy has been
+  removed.
 - Modal's Debian bookworm Graphviz (`2.42.2`) exposes a sentinel-size bug in
   stock `graph2ros==0.1.0`; the local `graph2ros` checkout fixes
   `dot_loader.py` and `scripts/modal_graph2ros_verify.py` installs it.

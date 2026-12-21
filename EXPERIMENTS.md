@@ -3432,7 +3432,8 @@ local pytest `20 passed`. Bundle is verified on Modal volume but not published t
 **Branch:** `exp/graph2ros-planner-hardening` (`461d852`, on top of `63c9cf9`).
 **Artifacts:** `examples/graph2ros_copilot/artifacts/verification_model/verification_report.json`;
 remote bundle `/out/graph2ros_verify/bundle` (Modal app `ap-DwcMK8eGqK0HtI1sEeVpo5`);
-local bundle download `dist/onb-graph2ros-qwen2.5-1.5b-instruct/` (gitignored).
+published Hugging Face bundle `jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`
+(local `dist/` copy removed).
 **Spend:** `$2.42` across 6 T4 runs today (planner-only `$0.33 + $0.24 + $0.02 + $0.36`,
 two full runs `$0.39 + $1.08`; ledger `$27.48/$30`, `$2.52` remaining; final full run
 included one Modal preemption/restart and is charged conservatively at full wall time).

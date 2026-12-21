@@ -18,7 +18,9 @@ deterministically (`validate --strict`, `build`, `diff`, `import-urdf`,
 
 - Host family: `Qwen2.5-1.5B-Instruct`
 - Capability tag: `ROS2_ROBOT_SPEC`
-- Target Hugging Face repo: `jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`
+- Published Hugging Face repo: [`jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
+- ONB Federated Cartridges Collection: [open-neural-bus-onb-federated-cartridges](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges)
+- Live 3D Robotics Space: [onb-robotics-copilot](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot)
 - License: Apache-2.0 (see `THIRD_PARTY_NOTICES.md`)
 
 > **Status:** model-backed verified on a Modal T4 with the frozen
@@ -28,11 +30,10 @@ deterministically (`validate --strict`, `build`, `diff`, `import-urdf`,
 > `29/31` (`93.55%`) frozen held-out and `19/20` (`95.0%`) on the new
 > verb-disjoint unseen-synonym stress set. Report:
 > `artifacts/verification_model/verification_report.json`. The non-dry-run
-> model-backed bundle is on the Modal `onb-moe-out` volume at
-> `/out/graph2ros_verify/bundle` and downloaded locally (gitignored) at
-> `dist/onb-graph2ros-qwen2.5-1.5b-instruct/`; publishing serving weights to
-> Hugging Face remains a separate step (the exporter still defaults to
-> `dry_run=True`).
+> model-backed bundle is published on Hugging Face at
+> [`jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
+> (and remains on the Modal `onb-moe-out` volume at
+> `/out/graph2ros_verify/bundle`); the local `dist/` copy has been removed.
 
 ## What is inside
 
