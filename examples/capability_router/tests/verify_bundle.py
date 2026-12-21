@@ -76,6 +76,7 @@ IDLE_DRIFT_GATE_PCT = 0.0
 CAD_REPO = "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"
 DEVOPS_REPO = "jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"
 ROBOTICS_REPO = "jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"
+GRAPH2ROS_REPO = "jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct"
 MOCK_REPO = "jrvr16f84/onb-test-bundle-qwen2.5-1.5b-instruct"
 
 # Realistic bare Qwen2.5-1.5B-Instruct failure outputs (no cartridge mounted).
@@ -898,6 +899,7 @@ def _gate_bundle_export_federation(
         and published_repos.get("cad_copilot") == CAD_REPO
         and published_repos.get("devops_tools") == DEVOPS_REPO
         and published_repos.get("robotics_copilot") == ROBOTICS_REPO
+        and published_repos.get("graph2ros_copilot") == GRAPH2ROS_REPO
         and set(fed.get("registry", {}).get("planned", [])) == {
             "sql_tabular_planned", "multimodal_vision_planned"
         }

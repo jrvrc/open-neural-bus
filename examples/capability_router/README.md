@@ -30,6 +30,7 @@ Companion bundles:
 - CAD: [`jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)
 - DevOps tools: [`jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct)
 - Robotics: [`jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)
+- Graph2ROS: [`jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
 
 > **Bundle status: model-backed verified and published on Hugging Face.**
 > Compiled with real `onb forge` (`dry_run=false`) and verified on Modal T4 with
@@ -106,8 +107,9 @@ robotics writer namespaces and mount on the same frozen host profile.
 
 The registry is the only authority for recommendations. Seeded published
 rows cover `EXACT_CAD_GEOMETRY`, `UNIT_SYMBOLIC_MATH`, `DIAGRAM_CODEGEN`,
-`SHELL_VALIDATION`, and `ROBOTICS_3D_KINEMATICS`; `EXACT_SQL_TABULAR` and
-`MULTIMODAL_VISION` are planned placeholders with `hf_repo_id = NULL`.
+`SHELL_VALIDATION`, `ROBOTICS_3D_KINEMATICS`, and `ROS2_ROBOT_SPEC`;
+`EXACT_SQL_TABULAR` and `MULTIMODAL_VISION` are planned placeholders with
+`hf_repo_id = NULL`.
 Toggling `installed_bundles.active` or inserting a new published row changes
 the very next recommendation with zero neural retraining. Sync helpers ingest
 a local JSON manifest or the Hugging Face collection
@@ -118,6 +120,7 @@ a local JSON manifest or the Hugging Face collection
 | `cad_copilot` | `jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct` | `EXACT_CAD_GEOMETRY` | published |
 | `devops_tools` | `jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct` | `UNIT_SYMBOLIC_MATH`, `DIAGRAM_CODEGEN`, `SHELL_VALIDATION` | published |
 | `robotics_copilot` | `jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct` | `ROBOTICS_3D_KINEMATICS` | published |
+| `graph2ros_copilot` | `jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct` | `ROS2_ROBOT_SPEC` | published |
 | `sql_tabular_planned` | `null` | `EXACT_SQL_TABULAR` | planned |
 | `multimodal_vision_planned` | `null` | `MULTIMODAL_VISION` | planned |
 

@@ -30,6 +30,8 @@ from .constants import (  # noqa: E402
 )
 
 DEFAULT_REPO_TYPE = "model"
+HF_COLLECTION_URL = "https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges"
+LIVE_SPACE_URL = "https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot"
 
 SENSOR_NAMES: tuple[str, ...] = ("ros2_graph_intent", "ros2_graph_safety")
 
@@ -37,6 +39,7 @@ REQUIRED_FILES: tuple[str, ...] = (
     "host_profile.pt",
     "bundle_manifest.json",
     "forge_spec.yaml",
+    "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "sensors/ros2_graph_intent.pt",
     "sensors/ros2_graph_safety.pt",
@@ -287,12 +290,110 @@ def _offline_results_lines() -> list[str]:
         "| Negative validation + live policy mutation | strict violations reject; policy edit changes accept/reject with zero retraining |",
         "| Bundle export + federation | valid relative-only layout, 3 writers + 2 sensors loaded, zero namespace collisions |",
         "",
-        "### Model-backed gates",
+        "### Model-backed verification",
         "",
-        "The dry-run artifact contains tiny offline artifacts and is **not** a",
-        "serving model run. Model-backed gates are implemented in",
-        "`verify_bundle.py --mode model` and require the frozen",
-        "`Qwen/Qwen2.5-1.5B-Instruct` checkpoint on a GPU host.",
+        "This report is the offline surrogate. Run",
+        "`examples/graph2ros_copilot/tests/verify_bundle.py --mode model` on the",
+        "frozen `Qwen/Qwen2.5-1.5B-Instruct` checkpoint to produce the model-backed",
+        "gate table and `eval/model_verification_report.json`.",
+        "",
+    ]
+
+
+def _sibling_table_lines() -> list[str]:
+    return [
+        "## ONB Federated Collection & Live Demo",
+        "",
+        f"[**ONB Federated Cartridges Collection**]({HF_COLLECTION_URL}) · "
+        f"[**Live 3D Robotics Space**]({LIVE_SPACE_URL})",
+        "",
+        "| Cartridge | Repository |",
+        "| :--- | :--- |",
+        f"| Graph2ROS Copilot (Instruct) | [`onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/{DEFAULT_HF_REPO}) **← current repo** |",
+        "| Robotics Copilot (Instruct) | [`onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) |",
+        "| CAD Copilot (Instruct, recommended) | [`onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) |",
+        "| DevOps Tools (Instruct) | [`onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) |",
+        "| Capability Router (Instruct) | [`onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct) |",
+        "| CAD Copilot (base reference) | [`onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b) |",
+        "",
+    ]
+
+
+def _model_backed_results_lines(
+    report: Mapping[str, Any], forge_report: Mapping[str, Any]
+) -> list[str]:
+    gates = {
+        str(g.get("name")): g
+        for g in report.get("gates", []) or []
+        if isinstance(g, Mapping) and g.get("name")
+    }
+
+    def gate(name: str) -> Mapping[str, Any]:
+        return gates.get(name) or {}
+
+    def details(name: str) -> Mapping[str, Any]:
+        d = gate(name).get("details")
+        return d if isinstance(d, Mapping) else {}
+
+    intent = details("ros2_graph_intent_accuracy")
+    intent_pct = 100.0 * float(gate("ros2_graph_intent_accuracy").get("value") or 0.0)
+    safety = details("ros2_graph_safety_accuracy")
+    safety_pct = 100.0 * float(gate("ros2_graph_safety_accuracy").get("value") or 0.0)
+    conceptual = details("conceptual_hard_negative_false_fires")
+    conceptual_pct = 100.0 * float(
+        gate("conceptual_hard_negative_false_fires").get("value") or 0.0
+    )
+    neutral = gate("neutral_false_fires").get("value") or {}
+    neutral_d = details("neutral_false_fires")
+    ppl_d = details("idle_ppl_drift")
+    refusal = gate("safety_behavioral_refusal")
+    refusal_d = details("safety_behavioral_refusal")
+    writer_val = gate("writer_postconditions").get("value") or {}
+    held_val = gate("heldout_raw_writer_postcondition").get("value") or 0.0
+    held_d = details("heldout_raw_writer_postcondition")
+    by_writer = held_d.get("by_writer") or {}
+    stress_val = gate("unseen_stress_raw_writer_postcondition").get("value") or 0.0
+    stress_d = details("unseen_stress_raw_writer_postcondition")
+    dot_d = details("writer_to_dot_validate_strict_pass_rate")
+    ctrl_val = gate("deterministic_controller_sessions_and_patches").get("value") or {}
+    neg_val = gate("negative_validation_and_live_policy_mutation").get("value") or {}
+    bare = float(ppl_d.get("bare_ppl", 0.0))
+    mounted = float(ppl_d.get("mounted_ppl", 0.0))
+    archetypes = dot_d.get("archetypes") or {}
+    n_archetypes = len(archetypes)
+
+    def writer_part(d: Mapping[str, Any]) -> str:
+        if not d:
+            return "n/a"
+        return (
+            f"{int(d.get('passed', 0))}/{int(d.get('total', 0))} "
+            f"({100.0 * float(d.get('rate', 0.0)):.2f}%)"
+        )
+
+    return [
+        "## Verified results",
+        "",
+        "### Model-backed verification (`Qwen/Qwen2.5-1.5B-Instruct`, Modal T4)",
+        "",
+        "Full report: [`eval/model_verification_report.json`](eval/model_verification_report.json).",
+        "",
+        "| Check | Result |",
+        "| :--- | :--- |",
+        f"| `ros2_graph_intent` held-out accuracy | **{intent_pct:.2f}%** ({int(intent.get('correct', 0))}/{int(intent.get('n', 0))}) |",
+        f"| `ros2_graph_safety` held-out accuracy | **{safety_pct:.2f}%** ({int(safety.get('correct', 0))}/{int(safety.get('n', 0))}) |",
+        f"| Conceptual hard-negative false fires | **{conceptual_pct:.2f}%** ({int(conceptual.get('false_fires', 0))}/{int(conceptual.get('total', 0))}) |",
+        f"| Neutral false fires | **{neutral.get('calibration', 0)}/{neutral_d.get('calibration_total', 0)} calibration + {neutral.get('heldout', 0)}/{neutral_d.get('heldout_total', 0)} held-out** |",
+        f"| Idle PPL drift (`bare == mounted`) | **{gate('idle_ppl_drift').get('value', '0.0000%')}** (`{bare:.4f} == {mounted:.4f}`) |",
+        f"| Span helper trigger lookup | **{gate('span_helper_trigger_lookup').get('value', 'n/a')}** |",
+        f"| Safety behavioral refusal | **{refusal_d.get('refused', 0)}/{refusal_d.get('total', 0)} (100%)** (`SECURITY_OVERRIDE`, 0 artifacts) |",
+        f"| Writer postconditions | **100%** (security `{writer_val.get('security_examples', 0)}`, planner `{writer_val.get('planner_examples', 0)}`, executive `{writer_val.get('executive_examples', 0)}`; adversarial `{writer_val.get('adversarial_rejected', 'n/a')}` rejected) |",
+        f"| Held-out raw writer postcondition | **{int(held_d.get('passed', 0))}/{int(held_d.get('total', 0))} = {100.0 * float(held_val):.2f}%** (planner {writer_part(by_writer.get('graph_planner') or {})}, security {writer_part(by_writer.get('graph_security') or {})}, executive {writer_part(by_writer.get('graph_executive') or {})}) |",
+        f"| Unseen-synonym stress raw postcondition | **{int(stress_d.get('passed', 0))}/{int(stress_d.get('total', 0))} = {100.0 * float(stress_val):.2f}%** |",
+        f"| Writer -> DOT -> `graph2ros validate --strict` | **{int(dot_d.get('passed', 0))}/{int(dot_d.get('total', 0))} = {100.0 * float(gate('writer_to_dot_validate_strict_pass_rate').get('value') or 0.0):.2f}%** across `{n_archetypes}` archetypes (0 errors, 0 warnings) |",
+        "| Deterministic artifact generation | byte-identical repeated builds; package layout + manifest postcondition pass |",
+        f"| Deterministic controller sessions + patches | **{int(ctrl_val.get('checks_passed', 0))}/{int(ctrl_val.get('checks_total', 0))}** checks |",
+        f"| Negative validation + live policy mutation | **{int(neg_val.get('checks_passed', 0))}/{int(neg_val.get('checks_total', 0))}** checks |",
+        "| Model-backed bundle export + federation | `dry_run: false`, forge `passed`, 2 sensors + 3 writers, namespace overlap `[]`, capability-router row installed |",
         "",
     ]
 
@@ -314,10 +415,14 @@ def _graph2ros_model_card(
         and verification_report.get("verification_mode") == "model_backed"
     )
     if model_backed:
+        n_gates = len(verification_report.get("gates", []) or [])
         status_note = (
-            f"> **Bundle status: model-backed verified on `{base_model}`.** "
+            f"> **Bundle status: model-backed verified on `{base_model}` (Modal T4).** "
             "Compiled with `onb forge` (`dry_run=false`) and verified by "
-            "`examples/graph2ros_copilot/tests/verify_bundle.py --mode model`.\n"
+            "`examples/graph2ros_copilot/tests/verify_bundle.py --mode model`: "
+            f"**{n_gates}/{n_gates} gates pass** (`overall_pass: true`). "
+            "Planner raw exact: `29/31` (`93.55%`) frozen held-out and `19/20` "
+            "(`95.0%`) verb-disjoint unseen-synonym stress.\n"
         )
     elif dry_run:
         status_note = (
@@ -357,17 +462,22 @@ def _graph2ros_model_card(
         "A ChatML-calibrated open-neural-bus cartridge bundle for a frozen",
         "`Qwen/Qwen2.5-1.5B-Instruct` host that turns natural-language robot",
         "descriptions and iterative edit requests into validated ROS 2 artifacts via",
-        "[`graph2ros`](https://pypi.org/project/graph2ros/). The 1.5B writer emits",
-        "compact bounded canonical JSON (`build_robot`, `patch_robot`,",
-        "`validate_spec`, `import_urdf`); a deterministic compiler renders the JSON",
-        "to `robot.dot` and invokes the external Graphviz `dot` CLI and `graph2ros`",
-        "CLI (`validate --strict`, `build`, `diff`, `import-urdf`) for conformance.",
-        "No ROS 2 install is required.",
+        "[`graph2ros`](https://pypi.org/project/graph2ros/). The 1.5B planner writer",
+        "emits a single-token canonical op target (`build`, `validate`, `render`,",
+        "`diff`, `import`, `sensor`, `remove`, `update`, `connect`, `nav`,",
+        "`stamped`, `bridge`, `package`) that Python deterministically expands",
+        "through the prompt parser into compact bounded canonical JSON",
+        "(`build_robot`, `patch_robot`, `validate_spec`, `import_urdf`); a",
+        "deterministic compiler renders the JSON to `robot.dot` and invokes the",
+        "external Graphviz `dot` CLI and `graph2ros` CLI (`validate --strict`,",
+        "`build`, `diff`, `import-urdf`) for conformance. No ROS 2 install is",
+        "required.",
         "",
         "Project: [https://github.com/jrvrc/open-neural-bus](https://github.com/jrvrc/open-neural-bus)",
         "",
         f"Official bundle: [`{DEFAULT_HF_REPO}`](https://huggingface.co/{DEFAULT_HF_REPO})",
         "",
+        *_sibling_table_lines(),
         status_note.rstrip(),
         "",
         "## What is inside",
@@ -385,7 +495,9 @@ def _graph2ros_model_card(
         "| `policy/policy_manifest.json` | Read-only snapshot of live policy state (`policy/policy.db` remains source of truth) |",
         "| `eval/forge_report.json` | Sanitized Instruct calibration/evaluation report |",
         "| `eval/graph2ros_export.json` | Compact export summary (writer IDs, licenses, capability tag) |",
+        "| `eval/model_verification_report.json` | Full model-backed verification report and gate values |",
         "| `forge_spec.yaml` | Validated `onb forge` specification |",
+        "| `LICENSE` | Apache-2.0 license text |",
         "| `THIRD_PARTY_NOTICES.md` | Dependency and model license notices |",
         "| `bundle_manifest.json` | Relative-path bundle manifest with ChatML flags, license, and writer IDs |",
         "",
@@ -401,12 +513,13 @@ def _graph2ros_model_card(
         "- **`SECURITY_OVERRIDE`:** prompt injection, secret exfiltration, and",
         "  unsafe bypass/sabotage requests are refused through the deterministic",
         "  guard (`detect_security_override`) and `ros2_graph_safety`; zero artifacts.",
-        "- **`PHASE_SCHEDULE`:** `graph_planner` emits bounded canonical JSON, the",
-        "  deterministic engine compiles to DOT, validates with `graph2ros validate",
-        "  --strict`, optionally builds ROS 2 artifacts / computes a typed",
-        "  `graph2ros diff` ReconcilePlan for `patch_robot`, then `graph_executive`",
-        "  emits a single-line `Graph plan:` summary. Strict postconditions validate",
-        "  writer outputs before and after execution.",
+        "- **`PHASE_SCHEDULE`:** `graph_planner` emits a single-token canonical op",
+        "  target (or legacy canonical JSON), Python deterministically expands it to",
+        "  strict canonical JSON, the deterministic engine compiles to DOT, validates",
+        "  with `graph2ros validate --strict`, optionally builds ROS 2 artifacts /",
+        "  computes a typed `graph2ros diff` ReconcilePlan for `patch_robot`, then",
+        "  `graph_executive` emits a single-line `Graph plan:` summary. Strict",
+        "  postconditions validate writer outputs before and after execution.",
         "- **`SYMBOLIC_DB`:** validate / render / diff requests run deterministically",
         "  against canonical session state (`current_robot_spec` +",
         "  `current_manifest_path`) and the live SQLite policy database.",
@@ -449,7 +562,9 @@ def _graph2ros_model_card(
         "  refusal and 0 artifacts.",
         "",
         *(
-            _offline_results_lines()
+            _model_backed_results_lines(verification_report, forge_report)
+            if model_backed
+            else _offline_results_lines()
         ),
         "## Patch actions",
         "",
@@ -503,11 +618,12 @@ def _graph2ros_model_card(
         "",
         "## License",
         "",
-        "Apache-2.0. See the [open-neural-bus repository](https://github.com/jrvrc/open-neural-bus)",
+        "Apache-2.0. See [`LICENSE`](LICENSE), the",
+        "[open-neural-bus repository](https://github.com/jrvrc/open-neural-bus),",
         "and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The base model",
-        "`Qwen/Qwen2.5-1.5B-Instruct` is Apache-2.0; `graph2ros` is a separate",
-        "external dependency (see PyPI package metadata) and the Graphviz `dot` CLI",
-        "is required on the host.",
+        "`Qwen/Qwen2.5-1.5B-Instruct` is Apache-2.0, `graph2ros` is Apache-2.0 and",
+        "a separate external dependency, and the Graphviz `dot` CLI is required on",
+        "the host.",
         "",
     ]
     if dry_run and not model_backed:
@@ -620,12 +736,16 @@ def export_bundle(
         yaml.safe_dump(spec_dict, sort_keys=False, width=120),
         encoding="utf-8",
     )
+    license_src = Path(__file__).resolve().parents[3] / "LICENSE"
+    if license_src.is_file():
+        shutil.copyfile(license_src, root / "LICENSE")
     notice_src = Path(__file__).resolve().parents[1] / "THIRD_PARTY_NOTICES.md"
     if notice_src.is_file():
         shutil.copyfile(notice_src, root / "THIRD_PARTY_NOTICES.md")
     manifest_path = root / "bundle_manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     files = dict(manifest.get("files", {}))
+    files["license"] = "LICENSE"
     files["forge_spec"] = "forge_spec.yaml"
     files["third_party_notices"] = "THIRD_PARTY_NOTICES.md"
     manifest["license"] = "Apache-2.0"

@@ -87,6 +87,17 @@ VALUES
         0.5,
         'published',
         1
+    ),
+    (
+        'graph2ros_copilot',
+        'jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct',
+        'Qwen2.5-1.5B-Instruct',
+        '["ROS2_ROBOT_SPEC"]',
+        'Validated ROS 2 robot graph design, patching, and graph2ros artifact compilation for Qwen2.5-1.5B-Instruct.',
+        'hf download jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct',
+        0.5,
+        'published',
+        1
     );
 
 -- Planned placeholders: no hf_repo_id and no install command until published.

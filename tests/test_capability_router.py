@@ -43,6 +43,7 @@ from examples.capability_router.train import build_student as bs
 CAD_REPO = "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct"
 DEVOPS_REPO = "jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct"
 ROBOTICS_REPO = "jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct"
+GRAPH2ROS_REPO = "jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct"
 
 
 @pytest.fixture(scope="module")
@@ -73,6 +74,7 @@ def test_registry_seed_rows_exact():
             "cad_copilot",
             "devops_tools",
             "robotics_copilot",
+            "graph2ros_copilot",
             "sql_tabular_planned",
             "multimodal_vision_planned",
         }
@@ -91,6 +93,15 @@ def test_registry_seed_rows_exact():
         robot = rows["robotics_copilot"]
         assert robot.hf_repo_id == ROBOTICS_REPO
         assert robot.capability_tags == ("ROBOTICS_3D_KINEMATICS",)
+        graph2ros = rows["graph2ros_copilot"]
+        assert graph2ros.hf_repo_id == (
+            "jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct"
+        )
+        assert graph2ros.capability_tags == ("ROS2_ROBOT_SPEC",)
+        assert graph2ros.status == "published" and graph2ros.verified
+        assert graph2ros.install_cmd == (
+            "hf download jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct"
+        )
 
         for planned_id in ("sql_tabular_planned", "multimodal_vision_planned"):
             planned = rows[planned_id]
@@ -107,6 +118,8 @@ def test_registry_install_suppression_and_live_upsert():
     try:
         assert rdb.recommend_bundle(conn, "EXACT_CAD_GEOMETRY").bundle_id == "cad_copilot"
         assert rdb.recommend_bundle(conn, "DIAGRAM_CODEGEN").bundle_id == "devops_tools"
+        ros2 = rdb.recommend_bundle(conn, "ROS2_ROBOT_SPEC")
+        assert ros2 is not None and ros2.bundle_id == "graph2ros_copilot"
         assert rdb.recommend_bundle(conn, "EXACT_SQL_TABULAR") is None
         assert [
             r.bundle_id
@@ -676,6 +689,7 @@ def test_bundle_export_validation_and_federation(tmp_path: Path):
         "cad_copilot": CAD_REPO,
         "devops_tools": DEVOPS_REPO,
         "robotics_copilot": ROBOTICS_REPO,
+        "graph2ros_copilot": GRAPH2ROS_REPO,
     }
     assert set(fed["registry"]["planned"]) == {
         "sql_tabular_planned", "multimodal_vision_planned"
@@ -696,7 +710,7 @@ def test_bundle_export_validation_and_federation(tmp_path: Path):
         )
     )
     assert registry_manifest["host_family"] == "Qwen2.5-1.5B-Instruct"
-    assert len(registry_manifest["bundles"]) == 5
+    assert len(registry_manifest["bundles"]) == 6
 
     class FakeRuntime:
         device = "cpu"

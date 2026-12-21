@@ -68,6 +68,20 @@ SEED_BUNDLES: tuple[dict[str, Any], ...] = (
         "verified": 1,
     },
     {
+        "bundle_id": "graph2ros_copilot",
+        "hf_repo_id": "jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct",
+        "host_family": HOST_FAMILY,
+        "capability_tags": ["ROS2_ROBOT_SPEC"],
+        "summary": (
+            "Validated ROS 2 robot graph design, patching, and graph2ros "
+            "artifact compilation for Qwen2.5-1.5B-Instruct."
+        ),
+        "install_cmd": "hf download jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct",
+        "min_score": 0.5,
+        "status": "published",
+        "verified": 1,
+    },
+    {
         "bundle_id": "sql_tabular_planned",
         "hf_repo_id": None,
         "host_family": HOST_FAMILY,

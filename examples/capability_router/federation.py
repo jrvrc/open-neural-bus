@@ -61,6 +61,7 @@ EXPECTED_PUBLISHED_REPOS: dict[str, str] = {
     "cad_copilot": "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct",
     "devops_tools": "jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct",
     "robotics_copilot": "jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct",
+    "graph2ros_copilot": "jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct",
 }
 
 

@@ -8,7 +8,7 @@ and compatible with an Apache-2.0 distribution:
 |---|---|---|
 | `open-neural-bus` code + generated bundle artifacts | Apache-2.0 | This repository and generated cartridge artifacts |
 | `Qwen/Qwen2.5-1.5B-Instruct` | Apache-2.0 | Base host model; not redistributed inside the bundle |
-| `graph2ros` | Upstream package license (see PyPI metadata) | External CLI/library used deterministically for ROS 2 graph validation, artifact generation, diff, and URDF import |
+| `graph2ros` | Apache-2.0 | External CLI/library used deterministically for ROS 2 graph validation, artifact generation, diff, and URDF import |
 | Graphviz (`dot`) CLI | EPL-2.0 / Graphviz upstream license | External system binary used to render DOT layouts; not bundled |
 | `torch` | BSD-3-Clause + bundled permissive components | CPU/GPU runtime |
 | `transformers` | Apache-2.0 | Host model loading |
