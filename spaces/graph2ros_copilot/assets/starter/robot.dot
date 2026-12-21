@@ -1,0 +1,148 @@
+digraph rover1 {
+  graph [bgcolor="white", rankdir=TB, pad="0.2", nodesep="0.35", ranksep="0.45", fontname="Helvetica"];
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12, fontcolor="#111827", color="#4b5563", fillcolor="#f8fafc", penwidth=1.2];
+  edge [fontname="Helvetica", fontsize=10, fontcolor="#1f2937", color="#374151", penwidth=1.2, arrowsize=0.7];
+  subgraph cluster_body {
+    label="Chassis / robot body";
+    style="rounded,dashed";
+    color="#94a3b8";
+    base_link [
+      label="Base Link",
+      frame="base_link",
+      box="0.40,0.30,0.12",
+      mass="5.0",
+      kind="link"
+    ];
+  }
+  subgraph cluster_sensors {
+    label="Sensors";
+    style="rounded,dashed";
+    color="#94a3b8";
+    lidar_front [
+      label="Lidar Front",
+      parent="base_link",
+      frame="lidar_front",
+      xyz="0.16,0,0.12",
+      rpy="0,0,0",
+      rate="10",
+      kind="lidar"
+    ];
+    camera_front [
+      label="Camera Front",
+      parent="base_link",
+      frame="camera_front",
+      xyz="0.2,0,0.04",
+      rpy="0,0,0",
+      fps="30",
+      kind="camera_rgb"
+    ];
+    imu_base [
+      label="Imu Base",
+      parent="base_link",
+      frame="imu_base",
+      xyz="0,0,0.06",
+      rpy="0,0,0",
+      rate="100",
+      kind="imu"
+    ];
+  }
+  subgraph cluster_actuators {
+    label="Actuators (ros2_control)";
+    style="rounded,dashed";
+    color="#94a3b8";
+    wheel_left [
+      label="Wheel Left",
+      parent="base_link",
+      frame="wheel_left",
+      xyz="0,0.165,-0.02",
+      rpy="-1.5708,0,0",
+      axis="0,0,1",
+      joint_type="continuous",
+      radius="0.05",
+      length="0.03",
+      mass="0.25",
+      kind="motor"
+    ];
+    wheel_right [
+      label="Wheel Right",
+      parent="base_link",
+      frame="wheel_right",
+      xyz="0,-0.165,-0.02",
+      rpy="-1.5708,0,0",
+      axis="0,0,1",
+      joint_type="continuous",
+      radius="0.05",
+      length="0.03",
+      mass="0.25",
+      kind="motor"
+    ];
+  }
+  subgraph cluster_compute {
+    label="Compute nodes";
+    style="rounded,dashed";
+    color="#94a3b8";
+    diff_drive_ctrl [
+      label="Diff Drive Controller",
+      pkg="controller_manager",
+      exec="spawner",
+      controller_type="diff_drive_controller/DiffDriveController",
+      wheel_separation="0.33",
+      wheel_radius="0.05",
+      use_stamped_vel="true",
+      enable_odom_tf="false",
+      kind="ros_node"
+    ];
+    teleop [
+      label="Teleop",
+      pkg="teleop_twist_keyboard",
+      exec="teleop_twist_keyboard",
+      interactive="true",
+      kind="ros_node"
+    ];
+    ekf_odom [
+      label="EKF Odometry",
+      pkg="robot_localization",
+      exec="ekf_node",
+      kind="ros_node"
+    ];
+    vision_node [
+      label="Vision Node",
+      pkg="image_proc",
+      exec="rectify_node",
+      managed="true",
+      kind="ros_node"
+    ];
+  }
+  subgraph cluster_nav {
+    label="Navigation / SLAM";
+    style="rounded,dashed";
+    color="#94a3b8";
+    nav2_controller [
+      label="Nav2 Controller",
+      pkg="nav2_controller",
+      exec="controller_server",
+      managed="true",
+      enable_stamped_cmd_vel="true",
+      kind="ros_node"
+    ];
+    slam_toolbox [
+      label="SLAM Toolbox",
+      pkg="slam_toolbox",
+      exec="async_slam_toolbox_node",
+      managed="true",
+      kind="ros_node"
+    ];
+  }
+
+  diff_drive_ctrl -> wheel_left [kind="control", port="velocity"];
+  diff_drive_ctrl -> wheel_right [kind="control", port="velocity"];
+  teleop -> diff_drive_ctrl [kind="topic", port="cmd_vel", label="cmd_vel", msg_type="geometry_msgs/msg/TwistStamped", qos="reliable"];
+  diff_drive_ctrl -> ekf_odom [kind="topic", port="odom", label="odom", msg_type="nav_msgs/msg/Odometry", qos="reliable"];
+  ekf_odom -> nav2_controller [kind="topic", port="odom", label="odom", msg_type="nav_msgs/msg/Odometry", qos="reliable"];
+  ekf_odom -> slam_toolbox [kind="topic", port="odom", label="odom", msg_type="nav_msgs/msg/Odometry", qos="reliable"];
+  slam_toolbox -> nav2_controller [kind="topic", port="map", label="map", msg_type="nav_msgs/msg/OccupancyGrid", qos="transient_local"];
+  nav2_controller -> diff_drive_ctrl [kind="topic", port="cmd_vel", label="cmd_vel", msg_type="geometry_msgs/msg/TwistStamped", qos="reliable"];
+  lidar_front -> slam_toolbox [kind="topic", port="scan", label="scan", msg_type="sensor_msgs/msg/LaserScan", qos="sensor_data"];
+  imu_base -> ekf_odom [kind="topic", port="imu", label="imu", msg_type="sensor_msgs/msg/Imu", qos="sensor_data"];
+  camera_front -> vision_node [kind="topic", port="image_raw", label="image_raw", msg_type="sensor_msgs/msg/Image", qos="sensor_data"];
+}

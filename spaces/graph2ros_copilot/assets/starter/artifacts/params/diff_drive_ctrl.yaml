@@ -1,0 +1,7 @@
+diff_drive_ctrl:
+  ros__parameters:
+    controller_type: "diff_drive_controller/DiffDriveController"
+    enable_odom_tf: false
+    use_stamped_vel: true
+    wheel_radius: 0.05
+    wheel_separation: 0.33

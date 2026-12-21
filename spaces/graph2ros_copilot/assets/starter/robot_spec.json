@@ -1,0 +1,41 @@
+{
+  "action": "build_robot",
+  "archetype": "diff_drive",
+  "edge_patches": [],
+  "extra_edges": [],
+  "extra_nodes": [],
+  "gz_bridge": true,
+  "nav_mode": "mapping",
+  "operation": "validate",
+  "params": {},
+  "removed_edges": [],
+  "removed_nodes": [],
+  "robot_name": "rover1",
+  "ros_distro": "humble",
+  "ros_pkg": null,
+  "sensors": [
+    {
+      "kind": "lidar",
+      "name": "lidar_front",
+      "params": {},
+      "xyz": null
+    },
+    {
+      "kind": "camera_rgb",
+      "name": "camera_front",
+      "params": {},
+      "xyz": null
+    },
+    {
+      "kind": "imu",
+      "name": "imu_base",
+      "params": {},
+      "xyz": null
+    }
+  ],
+  "stamped_vel": true,
+  "urdf_path": null,
+  "wheel_count": null,
+  "wheel_radius": null,
+  "wheel_separation": null
+}

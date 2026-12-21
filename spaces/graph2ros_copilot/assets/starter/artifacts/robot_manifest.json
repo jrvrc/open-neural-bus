@@ -1,0 +1,1263 @@
+{
+  "attrs": {
+    "bgcolor": "white",
+    "fontname": "Helvetica",
+    "label": "",
+    "nodesep": "0.35",
+    "pad": "0.2",
+    "ranksep": "0.45"
+  },
+  "clusters": [
+    {
+      "attrs": {
+        "bgcolor": "white",
+        "color": "#94a3b8",
+        "fontname": "Helvetica",
+        "label": "Chassis / robot body",
+        "nodesep": "0.35",
+        "pad": "0.2",
+        "ranksep": "0.45",
+        "style": "rounded,dashed"
+      },
+      "label": "Chassis / robot body",
+      "name": "cluster_body",
+      "nodes": [
+        "base_link"
+      ]
+    },
+    {
+      "attrs": {
+        "bgcolor": "white",
+        "color": "#94a3b8",
+        "fontname": "Helvetica",
+        "label": "Sensors",
+        "nodesep": "0.35",
+        "pad": "0.2",
+        "ranksep": "0.45",
+        "style": "rounded,dashed"
+      },
+      "label": "Sensors",
+      "name": "cluster_sensors",
+      "nodes": [
+        "lidar_front",
+        "camera_front",
+        "imu_base"
+      ]
+    },
+    {
+      "attrs": {
+        "bgcolor": "white",
+        "color": "#94a3b8",
+        "fontname": "Helvetica",
+        "label": "Actuators (ros2_control)",
+        "nodesep": "0.35",
+        "pad": "0.2",
+        "ranksep": "0.45",
+        "style": "rounded,dashed"
+      },
+      "label": "Actuators (ros2_control)",
+      "name": "cluster_actuators",
+      "nodes": [
+        "wheel_left",
+        "wheel_right"
+      ]
+    },
+    {
+      "attrs": {
+        "bgcolor": "white",
+        "color": "#94a3b8",
+        "edges": [
+          6,
+          5
+        ],
+        "fontname": "Helvetica",
+        "label": "Compute nodes",
+        "nodesep": "0.35",
+        "pad": "0.2",
+        "ranksep": "0.45",
+        "style": "rounded,dashed"
+      },
+      "label": "Compute nodes",
+      "name": "cluster_compute",
+      "nodes": [
+        "diff_drive_ctrl",
+        "teleop",
+        "ekf_odom",
+        "vision_node"
+      ]
+    },
+    {
+      "attrs": {
+        "bgcolor": "white",
+        "color": "#94a3b8",
+        "edges": [
+          10
+        ],
+        "fontname": "Helvetica",
+        "label": "Navigation / SLAM",
+        "nodesep": "0.35",
+        "pad": "0.2",
+        "ranksep": "0.45",
+        "style": "rounded,dashed"
+      },
+      "label": "Navigation / SLAM",
+      "name": "cluster_nav",
+      "nodes": [
+        "nav2_controller",
+        "slam_toolbox"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "image_raw",
+      "msg_type": "sensor_msgs/msg/Image",
+      "port": "image_raw",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "sensor_data",
+      "qos_profile": {
+        "depth": 5,
+        "durability": "volatile",
+        "history": "keep_last",
+        "reliability": "best_effort"
+      },
+      "source": "camera_front",
+      "source_port": "image_raw",
+      "target": "vision_node",
+      "target_port": "image_raw",
+      "topic": "/sensors/camera_front/image_raw"
+    },
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "odom",
+      "msg_type": "nav_msgs/msg/Odometry",
+      "port": "odom",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "reliable",
+      "qos_profile": {
+        "depth": 10,
+        "durability": "volatile",
+        "history": "keep_last",
+        "reliability": "reliable"
+      },
+      "source": "diff_drive_ctrl",
+      "source_port": "odom",
+      "target": "ekf_odom",
+      "target_port": "odom",
+      "topic": "/odom"
+    },
+    {
+      "interface": "velocity",
+      "kind": "control",
+      "label": "",
+      "msg_type": null,
+      "port": "velocity",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": null,
+      "qos_profile": null,
+      "source": "diff_drive_ctrl",
+      "source_port": null,
+      "target": "wheel_left",
+      "target_port": "velocity",
+      "topic": null
+    },
+    {
+      "interface": "velocity",
+      "kind": "control",
+      "label": "",
+      "msg_type": null,
+      "port": "velocity",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": null,
+      "qos_profile": null,
+      "source": "diff_drive_ctrl",
+      "source_port": null,
+      "target": "wheel_right",
+      "target_port": "velocity",
+      "topic": null
+    },
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "odom",
+      "msg_type": "nav_msgs/msg/Odometry",
+      "port": "odom",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "reliable",
+      "qos_profile": {
+        "depth": 10,
+        "durability": "volatile",
+        "history": "keep_last",
+        "reliability": "reliable"
+      },
+      "source": "ekf_odom",
+      "source_port": "odom",
+      "target": "nav2_controller",
+      "target_port": "odom",
+      "topic": "/odom"
+    },
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "odom",
+      "msg_type": "nav_msgs/msg/Odometry",
+      "port": "odom",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "reliable",
+      "qos_profile": {
+        "depth": 10,
+        "durability": "volatile",
+        "history": "keep_last",
+        "reliability": "reliable"
+      },
+      "source": "ekf_odom",
+      "source_port": "odom",
+      "target": "slam_toolbox",
+      "target_port": "odom",
+      "topic": "/odom"
+    },
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "imu",
+      "msg_type": "sensor_msgs/msg/Imu",
+      "port": "imu",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "sensor_data",
+      "qos_profile": {
+        "depth": 5,
+        "durability": "volatile",
+        "history": "keep_last",
+        "reliability": "best_effort"
+      },
+      "source": "imu_base",
+      "source_port": "imu",
+      "target": "ekf_odom",
+      "target_port": "imu",
+      "topic": "/sensors/imu_base/data"
+    },
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "scan",
+      "msg_type": "sensor_msgs/msg/LaserScan",
+      "port": "scan",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "sensor_data",
+      "qos_profile": {
+        "depth": 5,
+        "durability": "volatile",
+        "history": "keep_last",
+        "reliability": "best_effort"
+      },
+      "source": "lidar_front",
+      "source_port": "scan",
+      "target": "slam_toolbox",
+      "target_port": "scan",
+      "topic": "/sensors/lidar_front/scan"
+    },
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "cmd_vel",
+      "msg_type": "geometry_msgs/msg/TwistStamped",
+      "port": "cmd_vel",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "reliable",
+      "qos_profile": {
+        "depth": 10,
+        "durability": "volatile",
+        "history": "keep_last",
+        "reliability": "reliable"
+      },
+      "source": "nav2_controller",
+      "source_port": "cmd_vel",
+      "target": "diff_drive_ctrl",
+      "target_port": "cmd_vel",
+      "topic": "/cmd_vel"
+    },
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "map",
+      "msg_type": "nav_msgs/msg/OccupancyGrid",
+      "port": "map",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "transient_local",
+      "qos_profile": {
+        "depth": 1,
+        "durability": "transient_local",
+        "history": "keep_last",
+        "reliability": "reliable"
+      },
+      "source": "slam_toolbox",
+      "source_port": "map",
+      "target": "nav2_controller",
+      "target_port": "map",
+      "topic": "/map"
+    },
+    {
+      "interface": null,
+      "kind": "topic",
+      "label": "cmd_vel",
+      "msg_type": "geometry_msgs/msg/TwistStamped",
+      "port": "cmd_vel",
+      "props": {
+        "arrowsize": "0.7",
+        "color": "#374151",
+        "fontcolor": "#1f2937",
+        "fontname": "Helvetica",
+        "fontsize": "10",
+        "penwidth": "1.2"
+      },
+      "qos": "reliable",
+      "qos_profile": {
+        "depth": 10,
+        "durability": "volatile",
+        "history": "keep_last",
+        "reliability": "reliable"
+      },
+      "source": "teleop",
+      "source_port": "cmd_vel",
+      "target": "diff_drive_ctrl",
+      "target_port": "cmd_vel",
+      "topic": "/cmd_vel"
+    }
+  ],
+  "name": "rover1",
+  "nodes": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": [
+        0.4,
+        0.3,
+        0.12
+      ],
+      "category": "structural",
+      "executable": null,
+      "frame_id": "base_link",
+      "group": "cluster_body",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "link",
+      "label": "Base Link",
+      "managed": false,
+      "mass": 5.0,
+      "name": "base_link",
+      "params": {},
+      "parent": null,
+      "pkg": null,
+      "ports": [],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": {
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "damping": null,
+        "effort": null,
+        "friction": null,
+        "geometry": "box",
+        "joint_type": "fixed",
+        "length": null,
+        "lower": null,
+        "mass": 5.0,
+        "props": {},
+        "radius": null,
+        "size": [
+          0.4,
+          0.3,
+          0.12
+        ],
+        "upper": null,
+        "velocity": null
+      },
+      "xyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "sensor",
+      "executable": "rplidar_node",
+      "frame_id": "lidar_front",
+      "group": "cluster_sensors",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "lidar",
+      "label": "Lidar Front",
+      "managed": false,
+      "mass": 0.15,
+      "name": "lidar_front",
+      "params": {
+        "frame_id": "lidar_front",
+        "rate": 10
+      },
+      "parent": "base_link",
+      "pkg": "rplidar_ros",
+      "ports": [
+        {
+          "direction": "output",
+          "interface": null,
+          "kind": "topic",
+          "msg_type": "sensor_msgs/msg/LaserScan",
+          "name": "scan",
+          "props": {},
+          "qos": "sensor_data",
+          "qos_profile": {
+            "depth": 5,
+            "durability": "volatile",
+            "history": "keep_last",
+            "reliability": "best_effort"
+          },
+          "topic": "/sensors/lidar_front/scan",
+          "unit": null
+        }
+      ],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "rate": "10",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": {
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "damping": null,
+        "effort": null,
+        "friction": null,
+        "geometry": "cylinder",
+        "joint_type": "fixed",
+        "length": 0.04,
+        "lower": null,
+        "mass": 0.15,
+        "props": {},
+        "radius": 0.035,
+        "size": null,
+        "upper": null,
+        "velocity": null
+      },
+      "xyz": [
+        0.16,
+        0.0,
+        0.12
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "sensor",
+      "executable": "usb_cam_node_exe",
+      "frame_id": "camera_front",
+      "group": "cluster_sensors",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "camera_rgb",
+      "label": "Camera Front",
+      "managed": false,
+      "mass": 0.08,
+      "name": "camera_front",
+      "params": {
+        "fps": 30,
+        "frame_id": "camera_front"
+      },
+      "parent": "base_link",
+      "pkg": "usb_cam",
+      "ports": [
+        {
+          "direction": "output",
+          "interface": null,
+          "kind": "topic",
+          "msg_type": "sensor_msgs/msg/Image",
+          "name": "image_raw",
+          "props": {},
+          "qos": "sensor_data",
+          "qos_profile": {
+            "depth": 5,
+            "durability": "volatile",
+            "history": "keep_last",
+            "reliability": "best_effort"
+          },
+          "topic": "/sensors/camera_front/image_raw",
+          "unit": null
+        },
+        {
+          "direction": "output",
+          "interface": null,
+          "kind": "topic",
+          "msg_type": "sensor_msgs/msg/CameraInfo",
+          "name": "camera_info",
+          "props": {},
+          "qos": "sensor_data",
+          "qos_profile": {
+            "depth": 5,
+            "durability": "volatile",
+            "history": "keep_last",
+            "reliability": "best_effort"
+          },
+          "topic": "/sensors/camera_front/camera_info",
+          "unit": null
+        }
+      ],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "fps": "30",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": {
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "damping": null,
+        "effort": null,
+        "friction": null,
+        "geometry": "box",
+        "joint_type": "fixed",
+        "length": null,
+        "lower": null,
+        "mass": 0.08,
+        "props": {},
+        "radius": null,
+        "size": [
+          0.03,
+          0.09,
+          0.03
+        ],
+        "upper": null,
+        "velocity": null
+      },
+      "xyz": [
+        0.2,
+        0.0,
+        0.04
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "sensor",
+      "executable": "imu_node",
+      "frame_id": "imu_base",
+      "group": "cluster_sensors",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "imu",
+      "label": "Imu Base",
+      "managed": false,
+      "mass": 0.02,
+      "name": "imu_base",
+      "params": {
+        "frame_id": "imu_base",
+        "rate": 100
+      },
+      "parent": "base_link",
+      "pkg": "imu_tools",
+      "ports": [
+        {
+          "direction": "output",
+          "interface": null,
+          "kind": "topic",
+          "msg_type": "sensor_msgs/msg/Imu",
+          "name": "imu",
+          "props": {},
+          "qos": "sensor_data",
+          "qos_profile": {
+            "depth": 5,
+            "durability": "volatile",
+            "history": "keep_last",
+            "reliability": "best_effort"
+          },
+          "topic": "/sensors/imu_base/data",
+          "unit": null
+        }
+      ],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "rate": "100",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": {
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "damping": null,
+        "effort": null,
+        "friction": null,
+        "geometry": "box",
+        "joint_type": "fixed",
+        "length": null,
+        "lower": null,
+        "mass": 0.02,
+        "props": {},
+        "radius": null,
+        "size": [
+          0.03,
+          0.03,
+          0.01
+        ],
+        "upper": null,
+        "velocity": null
+      },
+      "xyz": [
+        0.0,
+        0.0,
+        0.06
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "actuator",
+      "executable": null,
+      "frame_id": "wheel_left",
+      "group": "cluster_actuators",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "motor",
+      "label": "Wheel Left",
+      "managed": false,
+      "mass": 0.25,
+      "name": "wheel_left",
+      "params": {},
+      "parent": "base_link",
+      "pkg": null,
+      "ports": [
+        {
+          "direction": "output",
+          "interface": "joint_state",
+          "kind": "topic",
+          "msg_type": null,
+          "name": "state",
+          "props": {},
+          "qos": null,
+          "qos_profile": null,
+          "topic": null,
+          "unit": null
+        },
+        {
+          "direction": "input",
+          "interface": "velocity",
+          "kind": "control",
+          "msg_type": null,
+          "name": "velocity",
+          "props": {},
+          "qos": null,
+          "qos_profile": null,
+          "topic": null,
+          "unit": "rad/s"
+        }
+      ],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": {
+        "command_interfaces": [
+          "velocity"
+        ],
+        "hardware_plugin": "mock_components/GenericSystem",
+        "state_interfaces": [
+          "position",
+          "velocity"
+        ]
+      },
+      "rpy": [
+        -1.5708,
+        0.0,
+        0.0
+      ],
+      "urdf": {
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "damping": null,
+        "effort": null,
+        "friction": null,
+        "geometry": "cylinder",
+        "joint_type": "continuous",
+        "length": 0.03,
+        "lower": null,
+        "mass": 0.25,
+        "props": {
+          "length_attr": "0.03"
+        },
+        "radius": 0.05,
+        "size": null,
+        "upper": null,
+        "velocity": null
+      },
+      "xyz": [
+        0.0,
+        0.165,
+        -0.02
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "actuator",
+      "executable": null,
+      "frame_id": "wheel_right",
+      "group": "cluster_actuators",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "motor",
+      "label": "Wheel Right",
+      "managed": false,
+      "mass": 0.25,
+      "name": "wheel_right",
+      "params": {},
+      "parent": "base_link",
+      "pkg": null,
+      "ports": [
+        {
+          "direction": "output",
+          "interface": "joint_state",
+          "kind": "topic",
+          "msg_type": null,
+          "name": "state",
+          "props": {},
+          "qos": null,
+          "qos_profile": null,
+          "topic": null,
+          "unit": null
+        },
+        {
+          "direction": "input",
+          "interface": "velocity",
+          "kind": "control",
+          "msg_type": null,
+          "name": "velocity",
+          "props": {},
+          "qos": null,
+          "qos_profile": null,
+          "topic": null,
+          "unit": "rad/s"
+        }
+      ],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": {
+        "command_interfaces": [
+          "velocity"
+        ],
+        "hardware_plugin": "mock_components/GenericSystem",
+        "state_interfaces": [
+          "position",
+          "velocity"
+        ]
+      },
+      "rpy": [
+        -1.5708,
+        0.0,
+        0.0
+      ],
+      "urdf": {
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "damping": null,
+        "effort": null,
+        "friction": null,
+        "geometry": "cylinder",
+        "joint_type": "continuous",
+        "length": 0.03,
+        "lower": null,
+        "mass": 0.25,
+        "props": {
+          "length_attr": "0.03"
+        },
+        "radius": 0.05,
+        "size": null,
+        "upper": null,
+        "velocity": null
+      },
+      "xyz": [
+        0.0,
+        -0.165,
+        -0.02
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "node",
+      "executable": "spawner",
+      "frame_id": null,
+      "group": "cluster_compute",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "ros_node",
+      "label": "Diff Drive Controller",
+      "managed": false,
+      "mass": null,
+      "name": "diff_drive_ctrl",
+      "params": {
+        "controller_type": "diff_drive_controller/DiffDriveController",
+        "enable_odom_tf": false,
+        "use_stamped_vel": true,
+        "wheel_radius": 0.05,
+        "wheel_separation": 0.33
+      },
+      "parent": null,
+      "pkg": "controller_manager",
+      "ports": [],
+      "props": {
+        "color": "#4b5563",
+        "controller_type": "diff_drive_controller/DiffDriveController",
+        "enable_odom_tf": "false",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled",
+        "use_stamped_vel": "true",
+        "wheel_radius": "0.05",
+        "wheel_separation": "0.33"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": null,
+      "xyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "node",
+      "executable": "teleop_twist_keyboard",
+      "frame_id": null,
+      "group": "cluster_compute",
+      "interactive": true,
+      "joint_name": null,
+      "kind": "ros_node",
+      "label": "Teleop",
+      "managed": false,
+      "mass": null,
+      "name": "teleop",
+      "params": {},
+      "parent": null,
+      "pkg": "teleop_twist_keyboard",
+      "ports": [],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": null,
+      "xyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "node",
+      "executable": "ekf_node",
+      "frame_id": null,
+      "group": "cluster_compute",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "ros_node",
+      "label": "EKF Odometry",
+      "managed": false,
+      "mass": null,
+      "name": "ekf_odom",
+      "params": {},
+      "parent": null,
+      "pkg": "robot_localization",
+      "ports": [],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": null,
+      "xyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "node",
+      "executable": "rectify_node",
+      "frame_id": null,
+      "group": "cluster_compute",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "ros_node",
+      "label": "Vision Node",
+      "managed": true,
+      "mass": null,
+      "name": "vision_node",
+      "params": {},
+      "parent": null,
+      "pkg": "image_proc",
+      "ports": [],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": null,
+      "xyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "node",
+      "executable": "controller_server",
+      "frame_id": null,
+      "group": "cluster_nav",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "ros_node",
+      "label": "Nav2 Controller",
+      "managed": true,
+      "mass": null,
+      "name": "nav2_controller",
+      "params": {
+        "enable_stamped_cmd_vel": true
+      },
+      "parent": null,
+      "pkg": "nav2_controller",
+      "ports": [],
+      "props": {
+        "color": "#4b5563",
+        "enable_stamped_cmd_vel": "true",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": null,
+      "xyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "box": null,
+      "category": "node",
+      "executable": "async_slam_toolbox_node",
+      "frame_id": null,
+      "group": "cluster_nav",
+      "interactive": false,
+      "joint_name": null,
+      "kind": "ros_node",
+      "label": "SLAM Toolbox",
+      "managed": true,
+      "mass": null,
+      "name": "slam_toolbox",
+      "params": {},
+      "parent": null,
+      "pkg": "slam_toolbox",
+      "ports": [],
+      "props": {
+        "color": "#4b5563",
+        "fillcolor": "#f8fafc",
+        "fontcolor": "#111827",
+        "fontname": "Helvetica",
+        "fontsize": "12",
+        "penwidth": "1.2",
+        "shape": "box",
+        "style": "rounded,filled"
+      },
+      "ros2_control": null,
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "urdf": null,
+      "xyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "qos_profiles": {
+    "reliable": {
+      "depth": 10,
+      "durability": "volatile",
+      "history": "keep_last",
+      "reliability": "reliable"
+    },
+    "sensor_data": {
+      "depth": 5,
+      "durability": "volatile",
+      "history": "keep_last",
+      "reliability": "best_effort"
+    },
+    "transient_local": {
+      "depth": 1,
+      "durability": "transient_local",
+      "history": "keep_last",
+      "reliability": "reliable"
+    }
+  },
+  "schema_version": "1"
+}

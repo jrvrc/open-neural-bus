@@ -1,0 +1,4 @@
+camera_front:
+  ros__parameters:
+    frame_id: "camera_front"
+    fps: 30

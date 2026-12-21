@@ -1,0 +1,26 @@
+{
+  "artifact_files": [
+    "controllers.yaml",
+    "gz_bridge.yaml",
+    "params/camera_front.yaml",
+    "params/diff_drive_ctrl.yaml",
+    "params/ekf_odom.yaml",
+    "params/imu_base.yaml",
+    "params/lidar_front.yaml",
+    "params/nav2_controller.yaml",
+    "params/slam_toolbox.yaml",
+    "params/teleop.yaml",
+    "params/vision_node.yaml",
+    "robot.launch.py",
+    "robot.rviz",
+    "robot.urdf.xacro",
+    "robot_manifest.json"
+  ],
+  "dot": "assets/starter/robot.dot",
+  "executive": "Graph plan: build_robot rover1 (diff_drive, 3 sensors, nav mapping, ROS pkg none, gz true); status ok, 15 artifacts.",
+  "manifest": "assets/starter/artifacts/robot_manifest.json",
+  "prompt": "Please build a robot named rover1 using differential drive with a lidar, an RGB camera, and an IMU and using mapping navigation, enabling the gz bridge.",
+  "robot_name": "rover1",
+  "status": "ok",
+  "svg": "assets/starter/robot.svg"
+}

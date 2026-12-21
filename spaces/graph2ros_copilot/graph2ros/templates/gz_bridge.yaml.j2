@@ -1,0 +1,7 @@
+{% for entry in entries %}
+- ros_topic_name: {{ entry.ros_topic_name | yaml_value }}
+  gz_topic_name: {{ entry.gz_topic_name | yaml_value }}
+  ros_type_name: {{ entry.ros_type_name | yaml_value }}
+  gz_type_name: {{ entry.gz_type_name | yaml_value }}
+  direction: {{ entry.direction }}
+{% endfor %}

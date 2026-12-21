@@ -1,0 +1,14 @@
+# ONB Graph2ROS Copilot Space dependencies.
+# ZeroGPU preinstalls torch, gradio, huggingface_hub, and spaces; leave torch
+# unpinned and do not pin platform-managed packages here.
+graph2ros>=0.1.0
+torch
+transformers>=4.40.0
+accelerate
+sentencepiece
+safetensors>=0.4.0
+numpy>=1.24.0
+pydantic>=2.5.0
+pyyaml>=6.0.0
+jinja2>=3.1
+typer>=0.12

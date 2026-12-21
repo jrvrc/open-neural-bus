@@ -1,0 +1,7 @@
+{{ node_name | yaml_key }}:
+  ros__parameters:
+{% if params %}
+{{ params | yaml_param_lines(4) }}
+{% else %}
+    {}
+{% endif %}

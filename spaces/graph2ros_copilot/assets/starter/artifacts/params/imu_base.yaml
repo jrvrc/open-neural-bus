@@ -1,0 +1,4 @@
+imu_base:
+  ros__parameters:
+    frame_id: "imu_base"
+    rate: 100

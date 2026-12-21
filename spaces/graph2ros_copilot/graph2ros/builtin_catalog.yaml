@@ -1,0 +1,120 @@
+# Default Device Catalog for rosloom (Apache-2.0)
+# Placeholders available in templates: {name}, {frame}
+
+version: 1
+
+kinds:
+  link:
+    category: structural
+    frame: "{name}"
+    urdf:
+      joint_type: fixed
+      default_mass: 1.0
+      default_box: [0.1, 0.1, 0.1]
+
+  lidar:
+    category: sensor
+    driver_pkg: rplidar_ros
+    driver_exec: rplidar_node
+    frame: "{name}"
+    urdf:
+      joint_type: fixed
+      geometry: cylinder
+      radius: 0.035
+      length: 0.04
+      mass: 0.15
+    default_params:
+      frame_id: "{frame}"
+      rate: 10
+    outputs:
+      scan:
+        msg_type: sensor_msgs/msg/LaserScan
+        qos: sensor_data
+        topic: "/sensors/{name}/scan"
+
+  camera_rgb:
+    category: sensor
+    driver_pkg: usb_cam
+    driver_exec: usb_cam_node_exe
+    frame: "{name}"
+    urdf:
+      joint_type: fixed
+      geometry: box
+      size: [0.03, 0.09, 0.03]
+      mass: 0.08
+    default_params:
+      frame_id: "{frame}"
+      fps: 30
+    outputs:
+      image_raw:
+        msg_type: sensor_msgs/msg/Image
+        qos: sensor_data
+        topic: "/sensors/{name}/image_raw"
+      camera_info:
+        msg_type: sensor_msgs/msg/CameraInfo
+        qos: sensor_data
+        topic: "/sensors/{name}/camera_info"
+
+  imu:
+    category: sensor
+    driver_pkg: imu_tools
+    driver_exec: imu_node
+    frame: "{name}"
+    urdf:
+      joint_type: fixed
+      geometry: box
+      size: [0.03, 0.03, 0.01]
+      mass: 0.02
+    default_params:
+      frame_id: "{frame}"
+      rate: 100
+    outputs:
+      imu:
+        msg_type: sensor_msgs/msg/Imu
+        qos: sensor_data
+        topic: "/sensors/{name}/data"
+
+  motor:
+    category: actuator
+    frame: "{name}"
+    urdf:
+      joint_type: continuous
+      axis: [0.0, 0.0, 1.0]
+      geometry: cylinder
+      radius: 0.05
+      length: 0.03
+      mass: 0.25
+    ros2_control:
+      hardware_plugin: mock_components/GenericSystem
+      command_interfaces: [velocity]
+      state_interfaces: [position, velocity]
+    inputs:
+      velocity:
+        interface: velocity
+        unit: rad/s
+    outputs:
+      state:
+        interface: joint_state
+
+  ros_node:
+    category: node
+    default_params: {}
+    inputs: {}
+    outputs: {}
+
+qos_profiles:
+  sensor_data:
+    reliability: best_effort
+    durability: volatile
+    history: keep_last
+    depth: 5
+  reliable:
+    reliability: reliable
+    durability: volatile
+    history: keep_last
+    depth: 10
+  transient_local:
+    reliability: reliable
+    durability: transient_local
+    history: keep_last
+    depth: 1

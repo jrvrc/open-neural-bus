@@ -1,0 +1,4 @@
+lidar_front:
+  ros__parameters:
+    frame_id: "lidar_front"
+    rate: 10
