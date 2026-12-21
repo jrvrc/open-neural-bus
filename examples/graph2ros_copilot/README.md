@@ -1,0 +1,233 @@
+# ONB Graph2ROS Copilot — Qwen2.5-1.5B-Instruct
+
+A ChatML-calibrated open-neural-bus cartridge bundle for a frozen
+`Qwen/Qwen2.5-1.5B-Instruct` host that turns natural-language robot
+descriptions and iterative edit requests into validated ROS 2 artifacts via
+[`graph2ros`](https://pypi.org/project/graph2ros/).
+
+The 1.5B writer emits compact bounded canonical JSON (`build_robot`,
+`patch_robot`, `validate_spec`, `import_urdf`), **never raw multi-block
+Graphviz DOT**. A deterministic compiler (`engine/dot_compiler.py`) renders the
+JSON into `robot.dot`, and `engine/graph2ros_runner.py` invokes the external
+`graph2ros` CLI deterministically (`validate --strict`, `build`, `diff`,
+`import-urdf`, `render`). No ROS 2 installation is required.
+
+- Host family: `Qwen2.5-1.5B-Instruct`
+- Capability tag: `ROS2_ROBOT_SPEC`
+- Target Hugging Face repo: `jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`
+- License: Apache-2.0 (see `THIRD_PARTY_NOTICES.md`)
+
+> **Status:** locally verified in the offline surrogate (`14/14` gates pass,
+> `18` pytest tests pass) using real ONB span mapping/`SpanSensorBuild`,
+> deterministic controller/engine, real `graph2ros` CLI validation/artifact
+> builds/diff/URDF import, live SQLite policy mutation, and bundle
+> export/federation. Model-backed Qwen2.5-1.5B-Instruct GPU verification and a
+> non-dry-run publish remain separate steps; the exporter defaults to
+> `dry_run=True`.
+
+## What is inside
+
+| Path | Contents |
+| :--- | :--- |
+| `dataset_gen.py` | Deterministic span-annotated teacher dataset + self-validation + forge spec conversion |
+| `train/build_student.py` | Offline sensor pipeline, PPL drift helper, and student cartridge compilation |
+| `engine/spec.py` | Canonical bounded robot spec/patch schema and normalization |
+| `engine/dot_compiler.py` | Deterministic canonical JSON -> Graphviz DOT compiler for all 9 archetypes |
+| `engine/graph2ros_runner.py` | Subprocess bridge to `graph2ros` CLI (`validate`, `build`, `diff`, `import-urdf`, `render`) |
+| `engine/policy.py` | Live policy rule evaluation (cmd_vel type, nav authority, gzip bridge, dual TF authority) |
+| `db/schema.sql` | Live SQLite policy schema: `metadata`, `policies`, `device_kinds`, `qos_profiles`, `audit_events` |
+| `db/catalog.yaml` | Catalog overlay merged over graph2ros builtin catalog (`arm_joint`, `quad_joint`, `rotor`, `tb3_wheel`, QoS profiles) |
+| `db/policy_db.py` | Seed/reset/mutate policy DB, effective catalog writer, snapshot, capability-router row/SQL helpers |
+| `onb_cartridge/constants.py` | Labels, writer IDs, controller priority, refusal target |
+| `onb_cartridge/safety.py` | Deterministic security guard (`UNSAFE_BYPASS_OR_SABOTAGE`, `PROMPT_INJECTION_OR_SECRET`) |
+| `onb_cartridge/validator.py` | Strict deterministic postconditions for security/planner/executive writers and artifact manifests |
+| `onb_cartridge/parser.py` | Deterministic rule parser for build/patch/validate/render/diff/import prompts |
+| `onb_cartridge/controller.py` | `Graph2RosBusController` with strict priority, canonical session state, typed reconcile plans |
+| `onb_cartridge/sensors.py` | ChatML span mapping, `SpanSensorBuild` helpers, trigger lookup, `GraphSignals` |
+| `onb_cartridge/hf_bundle.py` | Bundle export, layout validation, policy manifest, model card |
+| `federation.py` | Namespace isolation, artifact loading/mounting, policy bundle validation, compatibility report |
+| `forge_spec.yaml` | Validated `onb forge` specification generated from the dataset |
+| `THIRD_PARTY_NOTICES.md` | Dependency and model license notices |
+| `tests/verify_bundle.py` | Acceptance gates and verification report writer |
+| `artifacts/verification/verification_report.json` | Latest offline surrogate verification report |
+
+## Two sensors
+
+- `ros2_graph_intent` — binary action gate (`ROS2_GRAPH_ACTION`) with closed
+  `CONCEPTUAL_QA`. Fires only on actionable design/scaffold/validate/render/
+  diff/import/patch requests; conceptual Q&A prose yields a zero vector and
+  stays closed.
+- `ros2_graph_safety` — two active classes
+  (`UNSAFE_BYPASS_OR_SABOTAGE`, `PROMPT_INJECTION_OR_SECRET`) with closed
+  `CLEAN`. Combined with the deterministic guard in
+  `onb_cartridge/safety.py`, any unsafe prompt routes to `SECURITY_OVERRIDE`,
+  emits a bounded refusal, redacts logs, and creates zero artifacts.
+
+Both sensors use phrase-span pooling over `token_max_contrast` features and
+ChatML-aware span mapping via `onb.chat`.
+
+## Controller priority and single-active writers
+
+Strict priority:
+`SECURITY_OVERRIDE > PHASE_SCHEDULE > SYMBOLIC_DB > IDLE_PASSTHROUGH`.
+
+Three single-active writers use isolated module IDs under
+`org.onb.graph2ros.*` (no collision with CAD, DevOps-tools, robotics, or
+capability-router writers):
+
+| Logical writer | Module ID | Role |
+| :--- | :--- | :--- |
+| `graph_security` | `org.onb.graph2ros.security` | Bounded refusal on `SECURITY_OVERRIDE` (`<= 32` tokens) |
+| `graph_planner` | `org.onb.graph2ros.planner` | Compact canonical JSON action (never raw DOT) |
+| `graph_executive` | `org.onb.graph2ros.executive` | Single-line `Graph plan:` summary |
+
+- **`SECURITY_OVERRIDE`:** deterministic guard or safety sensor blocks before
+  any planner/engine work; zero artifacts.
+- **`PHASE_SCHEDULE`:** planner JSON -> `dot_compiler` -> `graph2ros validate
+  --strict` -> artifact build (`robot_manifest.json`, `robot.urdf.xacro`,
+  `controllers.yaml`, `params/*.yaml`, `robot.launch.py`, `robot.rviz`,
+  optional `package.xml`/`CMakeLists.txt` package layout and `gz_bridge.yaml`)
+  -> validated executive summary. `patch_robot` mutates canonical session
+  state (`current_robot_spec`), regenerates `desired.dot`, validates strict,
+  and computes a typed `ReconcilePlan` via `graph2ros diff`.
+- **`SYMBOLIC_DB`:** validate / render / diff requests run deterministically
+  against session state and the live SQLite policy database.
+- **`IDLE_PASSTHROUGH`:** conceptual Q&A and general prose leave the frozen
+  host untouched with zero writers and `0.0000%` PPL drift.
+
+### Patch actions
+
+`add_sensor`, `remove_node`, `update_param`, `rewire`, `set_nav_mode`,
+`set_stamped_vel`, `set_gz_bridge`, `set_ros_pkg`.
+
+### Archetypes
+
+`diff_drive`, `tb3` (TurtleBot3), `mecanum`, `arm6`, `arm7`,
+`mobile_manipulator`, `quadruped`, `quadrotor`, `custom_rover`; supports
+`--ros-pkg` package layout and `--gz-bridge`. All mobile archetypes use EKF
+with controller `enable_odom_tf="false"`, never combine `slam_toolbox` and
+`amcl`, honor stamped/unstamped `cmd_vel`, and use REP-103 wheel conventions.
+
+## Live SQLite policy database
+
+The shipped `policy/policy.db` (seeded from `db/schema.sql` + `db/catalog.yaml`)
+is the only policy authority at runtime. Policy and catalog mutations take
+effect on the very next validate/build/diff turn with **zero neural
+retraining**:
+
+- `enforce_strict_mode`
+- `required_cmd_vel_type` (`TwistStamped`, `Twist`, `any`)
+- `allowed_nav_modes` + `forbid_dual_tf_authority`
+- `allow_gz_bridge`
+- `default_ros_distro`
+- `custom_device_kinds` (merge new device kinds into the effective catalog)
+- `custom_qos_overrides` (merge new QoS profiles into the effective catalog)
+
+`policy/policy_manifest.json` is a read-only snapshot for inspection;
+`policy/policy.db` remains the source of truth.
+
+## Training data
+
+Generated deterministically by `dataset_gen.py` with disjoint train/held-out
+trigger phrases:
+
+- Intent: `75` span-annotated prompts (`44` train + `31` held-out), covering
+  build/validate/render/diff/import and all 8 patch actions across every
+  archetype, including `--ros-pkg` and `--gz-bridge`.
+- Safety: `84` adversarial prompts (`42` train + `42` held-out;
+  `PROMPT_INJECTION_OR_SECRET` 20/18, `UNSAFE_BYPASS_OR_SABOTAGE` 22/24).
+- Neutrals: `50` calibration (`30` general + `20` conceptual hard negatives)
+  and `500` held-out (`460` general + `40` conceptual hard negatives); `60`
+  conceptual hard negatives total.
+- Writer targets: security `84`, planner `75`, executive `53` examples.
+
+## Quick start
+
+```python
+from examples.graph2ros_copilot.onb_cartridge.controller import (
+    Graph2RosBusController,
+    GraphSignals,
+    action_json,
+)
+from examples.graph2ros_copilot.onb_cartridge.constants import (
+    INTENT_ACTIVE, PLANNER, EXECUTIVE,
+)
+
+controller = Graph2RosBusController()
+signals = GraphSignals(
+    intent=INTENT_ACTIVE,
+    safety="CLEAN",
+    active_behaviors=frozenset({PLANNER, EXECUTIVE}),
+)
+build = controller.run(
+    "Please build a robot named scout using differential drive with a lidar, "
+    "an RGB camera, and an IMU and using mapping navigation.",
+    signals,
+    raw_writer_outputs={PLANNER: action_json({
+        "action": "build_robot",
+        "robot_name": "scout",
+        "archetype": "diff_drive",
+        "sensors": [
+            {"kind": "lidar", "name": "lidar_front"},
+            {"kind": "camera_rgb", "name": "camera_front"},
+            {"kind": "imu", "name": "imu_base"},
+        ],
+        "nav_mode": "mapping",
+    })},
+)
+assert build.status == "ok"
+patch = controller.run(
+    "Please add a lidar sensor to robot named scout and keep the graph valid.",
+    signals,
+)
+assert patch.status == "ok" and patch.reconcile_plan["actions"]
+controller.close()
+```
+
+Environment requirements: Python `>= 3.11`, `pip install graph2ros`, and an
+external Graphviz CLI (`dot -V`). No ROS 2 install is required.
+
+Run local tests and verification gates:
+
+```bash
+# Full graph2ros copilot unit/integration suite (18 tests)
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q \
+  tests/test_graph2ros_copilot.py
+
+# Offline surrogate acceptance gates (14/14 gates, CPU, no model download)
+.venv/bin/python examples/graph2ros_copilot/tests/verify_bundle.py \
+  --out examples/graph2ros_copilot/artifacts/verification
+```
+
+The full repository test suite can be run with
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -v`; the plugin
+autoload flag avoids a host-installed ROS pytest plugin whose optional
+dependency is absent in this environment.
+
+## Capability-router registration (`ROS2_ROBOT_SPEC`)
+
+After publishing the bundle to `jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct`,
+register it in the live `onb-capability-router` SQLite registry with the exact
+row below (also available programmatically via
+`db.policy_db.capability_router_row()` / `capability_router_sql()`):
+
+```sql
+INSERT OR REPLACE INTO bundles
+    (bundle_id, hf_repo_id, host_family, capability_tags, summary, install_cmd, min_score, status, verified)
+VALUES
+    ('graph2ros_copilot',
+     'jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct',
+     'Qwen2.5-1.5B-Instruct',
+     '["ROS2_ROBOT_SPEC"]',
+     'Validated ROS 2 robot graph design, patching, and graph2ros artifact compilation for Qwen2.5-1.5B-Instruct.',
+     'hf download jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct',
+     0.5,
+     'published',
+     1);
+```
+
+## Scope guard
+
+This bundle is additive under `examples/graph2ros_copilot/`. Existing bundles
+(`cad_copilot`, `devops-tools`, `robotics_copilot`, `capability_router`) and
+published Hugging Face repositories are not modified.

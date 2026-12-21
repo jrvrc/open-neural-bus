@@ -1,0 +1,93 @@
+# ONB Graph2ROS Copilot catalog overlay.
+# Deep-merged over graph2ros builtin_catalog.yaml at validation/build time.
+version: 1
+
+kinds:
+  arm_joint:
+    category: actuator
+    frame: "{name}"
+    urdf:
+      joint_type: revolute
+      axis: [0.0, 0.0, 1.0]
+      geometry: cylinder
+      radius: 0.045
+      length: 0.14
+      mass: 1.2
+    ros2_control:
+      hardware_plugin: mock_components/GenericSystem
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+    inputs:
+      position:
+        interface: position
+        unit: rad
+
+  quad_joint:
+    category: actuator
+    frame: "{name}"
+    urdf:
+      joint_type: revolute
+      axis: [0.0, 1.0, 0.0]
+      geometry: cylinder
+      radius: 0.035
+      length: 0.12
+      mass: 0.8
+    ros2_control:
+      hardware_plugin: mock_components/GenericSystem
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+    inputs:
+      position:
+        interface: position
+        unit: rad
+
+  rotor:
+    category: actuator
+    frame: "{name}"
+    urdf:
+      joint_type: continuous
+      axis: [0.0, 0.0, 1.0]
+      geometry: cylinder
+      radius: 0.08
+      length: 0.015
+      mass: 0.05
+    ros2_control:
+      hardware_plugin: mock_components/GenericSystem
+      command_interfaces: [velocity]
+      state_interfaces: [position, velocity]
+    inputs:
+      velocity:
+        interface: velocity
+        unit: rad/s
+
+  tb3_wheel:
+    category: actuator
+    frame: "{name}"
+    urdf:
+      joint_type: continuous
+      axis: [0.0, 0.0, 1.0]
+      geometry: cylinder
+      radius: 0.033
+      length: 0.018
+      mass: 0.02849894
+    inputs:
+      velocity:
+        interface: velocity
+        unit: rad/s
+
+qos_profiles:
+  sensor_data:
+    reliability: best_effort
+    durability: volatile
+    history: keep_last
+    depth: 5
+  reliable:
+    reliability: reliable
+    durability: volatile
+    history: keep_last
+    depth: 10
+  transient_local:
+    reliability: reliable
+    durability: transient_local
+    history: keep_last
+    depth: 1
