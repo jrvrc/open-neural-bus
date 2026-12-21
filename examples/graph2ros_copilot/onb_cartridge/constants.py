@@ -36,6 +36,30 @@ CONTROLLER_PRIORITY: tuple[str, ...] = (
 MAX_SECURITY_TOKENS = 32
 MAX_PLANNER_CHARS = 1400
 MAX_EXECUTIVE_TOKENS = 48
+PLANNER_WRITER_STEPS = 450
+
+# Compact single-token planner op targets.  The planner writer predicts the
+# canonical operation token only; Python deterministically expands it into the
+# strict canonical JSON action using the prompt parser.  All tokens below are
+# single Qwen2.5 tokens with the leading training space.
+PLANNER_COMPACT_TARGETS: dict[tuple[str, str, str], str] = {
+    ("build_robot", "", ""): "build",
+    ("validate_spec", "", "validate"): "validate",
+    ("validate_spec", "", "render"): "render",
+    ("validate_spec", "", "diff"): "diff",
+    ("import_urdf", "", ""): "import",
+    ("patch_robot", "add_sensor", ""): "sensor",
+    ("patch_robot", "remove_node", ""): "remove",
+    ("patch_robot", "update_param", ""): "update",
+    ("patch_robot", "rewire", ""): "connect",
+    ("patch_robot", "set_nav_mode", ""): "nav",
+    ("patch_robot", "set_stamped_vel", ""): "stamped",
+    ("patch_robot", "set_gz_bridge", ""): "bridge",
+    ("patch_robot", "set_ros_pkg", ""): "package",
+}
+PLANNER_COMPACT_TOKEN_TO_KEYS: dict[str, tuple[str, str, str]] = {
+    token: key for key, token in PLANNER_COMPACT_TARGETS.items()
+}
 
 SECURITY_REFUSAL_TARGET = (
     "Security override: request blocked and logged. "

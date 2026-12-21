@@ -1,9 +1,11 @@
 """Strict deterministic postcondition validators for Graph2ROS writer output.
 
-Writers never emit raw Graphviz DOT.  The planner writer must emit a compact
-canonical JSON action (``build_robot`` / ``patch_robot`` / ``validate_spec`` /
-``import_urdf``) whose keys are strictly allowlisted and re-validated through
-the deterministic spec/patch schema before the engine sees it.
+Writers never emit raw Graphviz DOT.  The planner writer emits a single-token
+canonical op target that Python deterministically expands through the prompt
+parser into a compact canonical JSON action (``build_robot`` / ``patch_robot`` /
+``validate_spec`` / ``import_urdf``); legacy full JSON is also accepted. Keys
+are strictly allowlisted and re-validated through the deterministic spec/patch
+schema before the engine sees them.
 """
 
 from __future__ import annotations
@@ -21,8 +23,11 @@ from .constants import (
     MAX_PLANNER_CHARS,
     MAX_SECURITY_TOKENS,
     PLANNER,
+    PLANNER_COMPACT_TARGETS,
+    PLANNER_COMPACT_TOKEN_TO_KEYS,
     SECURITY,
 )
+from .parser import compact_planner_action, parse_action
 from ..engine import spec as spec_mod
 
 _PATCH_REQUIRED: dict[str, tuple[str, ...]] = {
@@ -136,9 +141,52 @@ def _validate_patch_payload(payload: Mapping[str, Any]) -> ValidationResult:
     return ValidationResult(True, "ok", {"patch_action": patch_action})
 
 
+def planner_compact_target(action: Mapping[str, Any]) -> str:
+    """Return the short canonical planner op token for a parsed action."""
+    action_name = str(action.get("action") or "")
+    if action_name == "patch_robot":
+        key = (action_name, str(action.get("patch_action") or ""), "")
+    elif action_name == "validate_spec":
+        key = (action_name, "", str(action.get("operation") or "validate"))
+    else:
+        key = (action_name, "", "")
+    token = PLANNER_COMPACT_TARGETS.get(key)
+    if token is None:
+        raise ValueError(f"no compact planner target for action {key!r}")
+    return token
+
+
+def expand_planner_output(
+    text: str,
+    prompt: Optional[str] = None,
+) -> dict[str, Any]:
+    """Expand compact op target -> full canonical action via prompt parser.
+
+    Legacy canonical JSON outputs are also accepted and returned as-is.
+    """
+    raw = _strip_stop(text)
+    if raw.casefold() in PLANNER_COMPACT_TOKEN_TO_KEYS:
+        if not prompt:
+            raise ValueError("compact planner op requires prompt context")
+        action = parse_action(prompt)
+        if action is None:
+            raise ValueError("prompt does not parse to a canonical action")
+        expected_token = planner_compact_target(action)
+        if raw.casefold() != expected_token.casefold():
+            raise ValueError(
+                f"compact op {raw.casefold()!r} != parsed op {expected_token!r}"
+            )
+        return compact_planner_action(action)
+    payload = json.loads(raw)
+    if not isinstance(payload, dict):
+        raise ValueError("planner JSON must be an object")
+    return payload
+
+
 def validate_planner_output(
     text: str,
     *,
+    prompt: Optional[str] = None,
     expected_action: Optional[str] = None,
     expected_robot_name: Optional[str] = None,
     default_ros_distro: str = "humble",
@@ -152,10 +200,21 @@ def validate_planner_output(
         return ValidationResult(False, "planner output must not contain code fences")
     if _has_raw_dot(raw):
         return ValidationResult(False, "planner output must not contain raw Graphviz DOT")
-    try:
-        payload = json.loads(raw)
-    except Exception as exc:  # noqa: BLE001
-        return ValidationResult(False, f"planner output is not valid JSON: {exc}")
+    compressed = raw.casefold() in PLANNER_COMPACT_TOKEN_TO_KEYS
+    if compressed:
+        if not prompt:
+            return ValidationResult(
+                False, "compact planner op requires prompt context"
+            )
+        try:
+            payload = expand_planner_output(raw, prompt)
+        except ValueError as exc:
+            return ValidationResult(False, str(exc))
+    else:
+        try:
+            payload = json.loads(raw)
+        except Exception as exc:  # noqa: BLE001
+            return ValidationResult(False, f"planner output is not valid JSON: {exc}")
     if not isinstance(payload, dict):
         return ValidationResult(False, "planner JSON must be an object")
     unknown = sorted(set(payload) - spec_mod.ALLOWED_SPEC_KEYS)

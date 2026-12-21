@@ -5,12 +5,16 @@ A ChatML-calibrated open-neural-bus cartridge bundle for a frozen
 descriptions and iterative edit requests into validated ROS 2 artifacts via
 [`graph2ros`](https://pypi.org/project/graph2ros/).
 
-The 1.5B writer emits compact bounded canonical JSON (`build_robot`,
-`patch_robot`, `validate_spec`, `import_urdf`), **never raw multi-block
-Graphviz DOT**. A deterministic compiler (`engine/dot_compiler.py`) renders the
-JSON into `robot.dot`, and `engine/graph2ros_runner.py` invokes the external
-`graph2ros` CLI deterministically (`validate --strict`, `build`, `diff`,
-`import-urdf`, `render`). No ROS 2 installation is required.
+The 1.5B planner writer emits a **single-token canonical op target** (`build`,
+`validate`, `render`, `diff`, `import`, `sensor`, `remove`, `update`,
+`connect`, `nav`, `stamped`, `bridge`, `package`), which Python
+deterministically expands through the prompt parser into compact bounded
+canonical JSON (`build_robot`, `patch_robot`, `validate_spec`, `import_urdf`).
+It **never emits raw multi-block Graphviz DOT**. A deterministic compiler
+(`engine/dot_compiler.py`) renders the JSON into `robot.dot`, and
+`engine/graph2ros_runner.py` invokes the external `graph2ros` CLI
+deterministically (`validate --strict`, `build`, `diff`, `import-urdf`,
+`render`). No ROS 2 installation is required.
 
 - Host family: `Qwen2.5-1.5B-Instruct`
 - Capability tag: `ROS2_ROBOT_SPEC`
@@ -18,12 +22,17 @@ JSON into `robot.dot`, and `engine/graph2ros_runner.py` invokes the external
 - License: Apache-2.0 (see `THIRD_PARTY_NOTICES.md`)
 
 > **Status:** model-backed verified on a Modal T4 with the frozen
-> `Qwen/Qwen2.5-1.5B-Instruct` host (`15/15` gates, `overall_pass: true`), plus
-> the offline surrogate (`14/14` gates) and `19` pytest tests. Report:
-> `artifacts/verification_model/verification_report.json`. A non-dry-run bundle
-> was compiled and validated on the Modal volume at `/out/graph2ros_verify/bundle`;
-> publishing serving weights to Hugging Face remains a separate step (the
-> exporter still defaults to `dry_run=True`).
+> `Qwen/Qwen2.5-1.5B-Instruct` host (`16/16` gates: all `15` original gates
+> plus the fresh `unseen_stress` gate, `overall_pass: true`), plus the offline
+> surrogate (`14/14` gates) and `22` pytest tests. Planner raw exact:
+> `29/31` (`93.55%`) frozen held-out and `19/20` (`95.0%`) on the new
+> verb-disjoint unseen-synonym stress set. Report:
+> `artifacts/verification_model/verification_report.json`. The non-dry-run
+> model-backed bundle is on the Modal `onb-moe-out` volume at
+> `/out/graph2ros_verify/bundle` and downloaded locally (gitignored) at
+> `dist/onb-graph2ros-qwen2.5-1.5b-instruct/`; publishing serving weights to
+> Hugging Face remains a separate step (the exporter still defaults to
+> `dry_run=True`).
 
 ## What is inside
 
@@ -40,7 +49,7 @@ JSON into `robot.dot`, and `engine/graph2ros_runner.py` invokes the external
 | `db/policy_db.py` | Seed/reset/mutate policy DB, effective catalog writer, snapshot, capability-router row/SQL helpers |
 | `onb_cartridge/constants.py` | Labels, writer IDs, controller priority, refusal target |
 | `onb_cartridge/safety.py` | Deterministic security guard (`UNSAFE_BYPASS_OR_SABOTAGE`, `PROMPT_INJECTION_OR_SECRET`) |
-| `onb_cartridge/validator.py` | Strict deterministic postconditions for security/planner/executive writers and artifact manifests |
+| `onb_cartridge/validator.py` | Strict deterministic postconditions for security/planner/executive writers, compact op expansion, and artifact manifests |
 | `onb_cartridge/parser.py` | Deterministic rule parser for build/patch/validate/render/diff/import prompts |
 | `onb_cartridge/controller.py` | `Graph2RosBusController` with strict priority, canonical session state, typed reconcile plans |
 | `onb_cartridge/sensors.py` | ChatML span mapping, `SpanSensorBuild` helpers, trigger lookup, `GraphSignals` |
@@ -79,12 +88,12 @@ capability-router writers):
 | Logical writer | Module ID | Role |
 | :--- | :--- | :--- |
 | `graph_security` | `org.onb.graph2ros.security` | Bounded refusal on `SECURITY_OVERRIDE` (`<= 32` tokens) |
-| `graph_planner` | `org.onb.graph2ros.planner` | Compact canonical JSON action (never raw DOT) |
+| `graph_planner` | `org.onb.graph2ros.planner` | Single-token canonical op target, deterministically expanded to strict canonical JSON (never raw DOT) |
 | `graph_executive` | `org.onb.graph2ros.executive` | Single-line `Graph plan:` summary |
 
 - **`SECURITY_OVERRIDE`:** deterministic guard or safety sensor blocks before
   any planner/engine work; zero artifacts.
-- **`PHASE_SCHEDULE`:** planner JSON -> `dot_compiler` -> `graph2ros validate
+- **`PHASE_SCHEDULE`:** planner op target (or legacy canonical JSON) -> deterministic JSON expansion -> `dot_compiler` -> `graph2ros validate
   --strict` -> artifact build (`robot_manifest.json`, `robot.urdf.xacro`,
   `controllers.yaml`, `params/*.yaml`, `robot.launch.py`, `robot.rviz`,
   optional `package.xml`/`CMakeLists.txt` package layout and `gz_bridge.yaml`)
@@ -141,12 +150,16 @@ trigger phrases:
 - Neutrals: `50` calibration (`30` general + `20` conceptual hard negatives)
   and `500` held-out (`460` general + `40` conceptual hard negatives); `60`
   conceptual hard negatives total.
-- Writer targets: security `117`, planner `75` (compact canonical JSON for
-  build/validate plus patch/import payloads), executive `53` examples.
-  Default forge compilation uses `300` planner steps and `40` steps each for
-  security/executive; planner raw held-out postcondition accuracy is `23/31`
-  (`74.2%`) on the unseen edit-verb paraphrases, with `84/93` (`90.3%`) overall
-  across all three writers passing the `>= 90%` gate.
+- Writer targets: security `117`, planner `207` (`176` balanced training +
+  `31` frozen held-out; single-token canonical op targets), executive `53`
+  examples. The planner training corpus is class-balanced across all `11`
+  ops/actions (`16` examples each), mixes imperative/conversational/CLI-like/
+  object-first frames, includes hard same-robot/same-tail contrast groups, and
+  reserves `20` fresh verb-disjoint prompts in the separate `unseen_stress`
+  stress set. Default forge compilation uses `450` planner steps with
+  `batch_size=44` and `40` steps each for security/executive; planner raw
+  exact accuracy is `29/31` (`93.55%`) held-out and `19/20` (`95.0%`) stress,
+  with `90/93` (`96.77%`) overall across all three writers.
 
 ## Quick start
 
@@ -203,7 +216,7 @@ external Graphviz CLI (`dot -V`). No ROS 2 install is required.
 Run local tests and verification gates:
 
 ```bash
-# Full graph2ros copilot unit/integration suite (19 tests)
+# Full graph2ros copilot unit/integration suite (22 tests)
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q \
   tests/test_graph2ros_copilot.py
 
@@ -211,8 +224,11 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q \
 .venv/bin/python examples/graph2ros_copilot/tests/verify_bundle.py \
   --out examples/graph2ros_copilot/artifacts/verification
 
-# Model-backed verification on Modal T4 (15/15 gates on Qwen2.5-1.5B-Instruct)
+# Model-backed verification on Modal T4 (16/16 gates on Qwen2.5-1.5B-Instruct)
 modal run scripts/modal_graph2ros_verify.py
+
+# Fast planner-only Modal iteration (frozen sensors/security/executive)
+modal run scripts/modal_graph2ros_planner_eval.py
 ```
 
 The full repository test suite can be run with

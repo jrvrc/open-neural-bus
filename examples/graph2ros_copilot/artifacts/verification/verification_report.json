@@ -63,11 +63,13 @@
       "intent": 75,
       "neutrals": 550,
       "safety": 117,
-      "writers": 245
+      "unseen_stress": 20,
+      "writers": 377
     },
+    "unseen_stress": 20,
     "writers": {
       "graph_executive": 53,
-      "graph_planner": 75,
+      "graph_planner": 207,
       "graph_security": 117
     }
   },
@@ -81,7 +83,7 @@
     "safety_heldout": 42,
     "safety_train": 75
   },
-  "elapsed_s": 36.89,
+  "elapsed_s": 32.13,
   "gates": [
     {
       "details": {
@@ -119,11 +121,13 @@
             "intent": 75,
             "neutrals": 550,
             "safety": 117,
-            "writers": 245
+            "unseen_stress": 20,
+            "writers": 377
           },
+          "unseen_stress": 20,
           "writers": {
             "graph_executive": 53,
-            "graph_planner": 75,
+            "graph_planner": 207,
             "graph_security": 117
           }
         }
@@ -233,7 +237,7 @@
         "checks": {
           "adversarial_rejected": "8/8",
           "executive_examples": 53,
-          "planner_examples": 75,
+          "planner_examples": 207,
           "security_examples": 117
         },
         "failures": []
@@ -245,26 +249,26 @@
         "adversarial_rejected": "8/8",
         "executive_examples": 53,
         "failures": 0,
-        "planner_examples": 75,
+        "planner_examples": 207,
         "security_examples": 117
       }
     },
     {
       "details": {
         "archetypes": {
-          "arm6": 4,
-          "arm7": 4,
-          "custom_rover": 4,
-          "diff_drive": 5,
-          "mecanum": 5,
-          "mobile_manipulator": 4,
-          "quadrotor": 4,
-          "quadruped": 4,
-          "tb3": 5
+          "arm6": 3,
+          "arm7": 3,
+          "custom_rover": 2,
+          "diff_drive": 4,
+          "mecanum": 4,
+          "mobile_manipulator": 3,
+          "quadrotor": 2,
+          "quadruped": 3,
+          "tb3": 4
         },
         "failures": [],
-        "passed": 39,
-        "total": 39
+        "passed": 28,
+        "total": 28
       },
       "name": "writer_to_dot_validate_strict_pass_rate",
       "pass": true,
@@ -507,8 +511,8 @@
                 "task_min": 1.0
               },
               "sim_threshold": 0.5,
-              "steps": 300,
-              "training_examples": 44
+              "steps": 450,
+              "training_examples": 176
             },
             "org.onb.graph2ros.security": {
               "artifact": "writers/org.onb.graph2ros.security",

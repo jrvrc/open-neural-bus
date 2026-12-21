@@ -378,7 +378,7 @@ def _graph2ros_model_card(
         "| `sensors/ros2_graph_intent.pt` | Binary action gate (`ROS2_GRAPH_ACTION` vs closed `CONCEPTUAL_QA`) |",
         "| `sensors/ros2_graph_safety.pt` | Two-class safety sensor (`UNSAFE_BYPASS_OR_SABOTAGE`, `PROMPT_INJECTION_OR_SECRET`) + closed `CLEAN` |",
         "| `writers/org.onb.graph2ros.security/` | Exclusive bounded refusal writer (`<= 32` tokens, sentence-aware stop) |",
-        "| `writers/org.onb.graph2ros.planner/` | Single-active compact canonical JSON writer (never raw DOT) |",
+        "| `writers/org.onb.graph2ros.planner/` | Single-active single-token op writer deterministically expanded to strict canonical JSON (never raw DOT) |",
         "| `writers/org.onb.graph2ros.executive/` | Single-active `Graph plan:` summary writer |",
         "| `policy/schema.sql` | Live policy SQLite schema: `metadata`, `policies`, `device_kinds`, `qos_profiles`, `audit_events` |",
         "| `policy/policy.db` | Seeded live policy database (strict mode, cmd_vel type, nav authority, QoS/catalog overrides) |",
@@ -567,6 +567,7 @@ def export_bundle(
     sensor_steps: int = 300,
     writer_steps: int = 40,
     planner_writer_steps: Optional[int] = None,
+    planner_writer_batch_size: Optional[int] = None,
     forge_spec_path: Optional[str | Path] = None,
     verification_report: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
@@ -582,6 +583,7 @@ def export_bundle(
         bundle,
         writer_steps=writer_steps,
         planner_writer_steps=planner_writer_steps,
+        planner_writer_batch_size=planner_writer_batch_size,
     )
     spec = fg.parse_spec(spec_dict)
     root = Path(out_dir)

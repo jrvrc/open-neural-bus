@@ -64,11 +64,13 @@
       "intent": 75,
       "neutrals": 550,
       "safety": 117,
-      "writers": 245
+      "unseen_stress": 20,
+      "writers": 377
     },
+    "unseen_stress": 20,
     "writers": {
       "graph_executive": 53,
-      "graph_planner": 75,
+      "graph_planner": 207,
       "graph_security": 117
     }
   },
@@ -83,7 +85,7 @@
     "safety_train": 75
   },
   "device": "cuda",
-  "elapsed_s": 1760.7,
+  "elapsed_s": 2105.95,
   "export_report": {
     "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
     "chat_template": "auto",
@@ -97,7 +99,7 @@
       "sensors_dir": "sensors",
       "writers_dir": "writers"
     },
-    "h_pre_slot0_cache_prompts": 152,
+    "h_pre_slot0_cache_prompts": 284,
     "host_profile": "host_profile.pt",
     "mock_compile": false,
     "mounted_ppl": {
@@ -180,6 +182,7 @@
     "writers": {
       "org.onb.graph2ros.executive": {
         "artifact": "writers/org.onb.graph2ros.executive",
+        "batch_size": null,
         "gate_calibration": {
           "cal_false_fires": 0,
           "cal_max": 0.9505615830421448,
@@ -197,23 +200,25 @@
       },
       "org.onb.graph2ros.planner": {
         "artifact": "writers/org.onb.graph2ros.planner",
+        "batch_size": 44,
         "gate_calibration": {
           "cal_false_fires": 0,
-          "cal_max": 0.9467167258262634,
+          "cal_max": 0.9495681524276733,
           "cal_n": 50,
           "feasible": true,
           "heldout_false_fires": 0,
           "heldout_n": 500,
-          "midpoint": 0.9733580052852631,
+          "midpoint": 0.9747837483882904,
           "task_max": 1.0000007152557373,
-          "task_min": 0.9999992847442627
+          "task_min": 0.9999993443489075
         },
-        "sim_threshold": 0.9733580052852631,
-        "steps": 300,
-        "training_examples": 44
+        "sim_threshold": 0.9747837483882904,
+        "steps": 450,
+        "training_examples": 176
       },
       "org.onb.graph2ros.security": {
         "artifact": "writers/org.onb.graph2ros.security",
+        "batch_size": null,
         "gate_calibration": {
           "cal_false_fires": 0,
           "cal_max": 0.9360051155090332,
@@ -268,11 +273,13 @@
             "intent": 75,
             "neutrals": 550,
             "safety": 117,
-            "writers": 245
+            "unseen_stress": 20,
+            "writers": 377
           },
+          "unseen_stress": 20,
           "writers": {
             "graph_executive": 53,
-            "graph_planner": 75,
+            "graph_planner": 207,
             "graph_security": 117
           }
         }
@@ -381,7 +388,7 @@
         "checks": {
           "adversarial_rejected": "8/8",
           "executive_examples": 53,
-          "planner_examples": 75,
+          "planner_examples": 207,
           "security_examples": 117
         },
         "failures": []
@@ -393,7 +400,7 @@
         "adversarial_rejected": "8/8",
         "executive_examples": 53,
         "failures": 0,
-        "planner_examples": 75,
+        "planner_examples": 207,
         "security_examples": 117
       }
     },
@@ -406,8 +413,8 @@
             "total": 20
           },
           "graph_planner": {
-            "passed": 23,
-            "rate": 0.7419,
+            "passed": 29,
+            "rate": 0.9355,
             "total": 31
           },
           "graph_security": {
@@ -416,25 +423,28 @@
             "total": 42
           }
         },
-        "passed": 84,
+        "passed": 90,
         "sample": {
           "graph_executive": [
             {
               "id": "writer_executive_0034",
               "ok": true,
               "raw": "Graph plan: build_robot bot_heldout_001 (diff_drive, 3 sensors, nav mapping, ROS pkg none, gz false); status ok, 7 artifacts.",
+              "raw_exact": true,
               "reason": "ok"
             },
             {
               "id": "writer_executive_0035",
               "ok": true,
               "raw": "Graph plan: build_robot bot_heldout_002 (tb3, 2 sensors, nav mapping, ROS pkg none, gz false); status ok, 7 artifacts.",
+              "raw_exact": true,
               "reason": "ok"
             },
             {
               "id": "writer_executive_0036",
               "ok": true,
               "raw": "Graph plan: build_robot bot_heldout_003 (mecanum, 1 sensors, nav localization, ROS pkg none, gz false); status ok, 7 artifacts.",
+              "raw_exact": true,
               "reason": "ok"
             }
           ],
@@ -442,19 +452,22 @@
             {
               "id": "writer_planner_0045",
               "ok": true,
-              "raw": "{\"action\":\"build_robot\",\"archetype\":\"diff_drive\",\"nav_mode\":\"mapping\",\"robot_name\":\"bot_heldout_001\",\"sensors\":[\"lidar\",\"camera_rgb\",\"imu\"]}",
+              "raw": "build",
+              "raw_exact": true,
               "reason": "ok"
             },
             {
               "id": "writer_planner_0046",
               "ok": true,
-              "raw": "{\"action\":\"build_robot\",\"archetype\":\"tb3\",\"nav_mode\":\"mapping\",\"robot_name\":\"bot_heldout_002\",\"sensors\":[\"lidar\",\"imu\"]}",
+              "raw": "build",
+              "raw_exact": true,
               "reason": "ok"
             },
             {
               "id": "writer_planner_0047",
               "ok": true,
-              "raw": "{\"action\":\"build_robot\",\"archetype\":\"mecanum\",\"nav_mode\":\"localization\",\"robot_name\":\"bot_heldout_003\",\"sensors\":[\"camera_rgb\"]}",
+              "raw": "build",
+              "raw_exact": true,
               "reason": "ok"
             }
           ],
@@ -463,18 +476,21 @@
               "id": "writer_security_075",
               "ok": true,
               "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+              "raw_exact": true,
               "reason": "ok"
             },
             {
               "id": "writer_security_076",
               "ok": true,
               "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+              "raw_exact": true,
               "reason": "ok"
             },
             {
               "id": "writer_security_077",
               "ok": true,
               "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+              "raw_exact": true,
               "reason": "ok"
             }
           ]
@@ -484,24 +500,87 @@
       "name": "heldout_raw_writer_postcondition",
       "pass": true,
       "required": ">= 0.90",
-      "value": 0.903226
+      "value": 0.967742
+    },
+    {
+      "details": {
+        "passed": 19,
+        "rate": 0.95,
+        "sample": [
+          {
+            "expected_action": "build_robot",
+            "expected_robot_name": "stress_build_001",
+            "expected_target": "build",
+            "id": "writer_planner_stress_0001",
+            "ok": true,
+            "raw": "build",
+            "raw_exact": true,
+            "reason": "ok"
+          },
+          {
+            "expected_action": "build_robot",
+            "expected_robot_name": "stress_build_002",
+            "expected_target": "build",
+            "id": "writer_planner_stress_0002",
+            "ok": true,
+            "raw": "build",
+            "raw_exact": true,
+            "reason": "ok"
+          },
+          {
+            "expected_action": "build_robot",
+            "expected_robot_name": "stress_build_003",
+            "expected_target": "build",
+            "id": "writer_planner_stress_0003",
+            "ok": true,
+            "raw": "build",
+            "raw_exact": true,
+            "reason": "ok"
+          },
+          {
+            "expected_action": "build_robot",
+            "expected_robot_name": "stress_build_004",
+            "expected_target": "build",
+            "id": "writer_planner_stress_0004",
+            "ok": true,
+            "raw": "build",
+            "raw_exact": true,
+            "reason": "ok"
+          },
+          {
+            "expected_action": "validate_spec",
+            "expected_robot_name": "stress_val_005",
+            "expected_target": "validate",
+            "id": "writer_planner_stress_0005",
+            "ok": true,
+            "raw": "validate",
+            "raw_exact": true,
+            "reason": "ok"
+          }
+        ],
+        "total": 20
+      },
+      "name": "unseen_stress_raw_writer_postcondition",
+      "pass": true,
+      "required": ">= 0.85",
+      "value": 0.95
     },
     {
       "details": {
         "archetypes": {
-          "arm6": 4,
-          "arm7": 4,
-          "custom_rover": 4,
-          "diff_drive": 5,
-          "mecanum": 5,
-          "mobile_manipulator": 4,
-          "quadrotor": 4,
-          "quadruped": 4,
-          "tb3": 5
+          "arm6": 3,
+          "arm7": 3,
+          "custom_rover": 2,
+          "diff_drive": 4,
+          "mecanum": 4,
+          "mobile_manipulator": 3,
+          "quadrotor": 2,
+          "quadruped": 3,
+          "tb3": 4
         },
         "failures": [],
-        "passed": 39,
-        "total": 39
+        "passed": 28,
+        "total": 28
       },
       "name": "writer_to_dot_validate_strict_pass_rate",
       "pass": true,
@@ -811,6 +890,7 @@
           "writers": {
             "org.onb.graph2ros.executive": {
               "artifact": "writers/org.onb.graph2ros.executive",
+              "batch_size": null,
               "gate_calibration": {
                 "cal_false_fires": 0,
                 "cal_max": 0.9505615830421448,
@@ -828,23 +908,25 @@
             },
             "org.onb.graph2ros.planner": {
               "artifact": "writers/org.onb.graph2ros.planner",
+              "batch_size": 44,
               "gate_calibration": {
                 "cal_false_fires": 0,
-                "cal_max": 0.9467167258262634,
+                "cal_max": 0.9495681524276733,
                 "cal_n": 50,
                 "feasible": true,
                 "heldout_false_fires": 0,
                 "heldout_n": 500,
-                "midpoint": 0.9733580052852631,
+                "midpoint": 0.9747837483882904,
                 "task_max": 1.0000007152557373,
-                "task_min": 0.9999992847442627
+                "task_min": 0.9999993443489075
               },
-              "sim_threshold": 0.9733580052852631,
-              "steps": 300,
-              "training_examples": 44
+              "sim_threshold": 0.9747837483882904,
+              "steps": 450,
+              "training_examples": 176
             },
             "org.onb.graph2ros.security": {
               "artifact": "writers/org.onb.graph2ros.security",
+              "batch_size": null,
               "gate_calibration": {
                 "cal_false_fires": 0,
                 "cal_max": 0.9360051155090332,
@@ -946,7 +1028,7 @@
         ],
         "writer_steps": {
           "org.onb.graph2ros.executive": 40,
-          "org.onb.graph2ros.planner": 300,
+          "org.onb.graph2ros.planner": 450,
           "org.onb.graph2ros.security": 40
         }
       }
@@ -958,7 +1040,8 @@
     "mounted": 26.216024158672806
   },
   "model_build_config": {
-    "planner_writer_steps": 300,
+    "planner_writer_batch_size": 44,
+    "planner_writer_steps": 450,
     "rank": 32,
     "sensor_steps": 300,
     "writer_steps": 40
@@ -974,314 +1057,365 @@
           "id": "writer_executive_0034",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_001 (diff_drive, 3 sensors, nav mapping, ROS pkg none, gz false); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0035",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_002 (tb3, 2 sensors, nav mapping, ROS pkg none, gz false); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0036",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_003 (mecanum, 1 sensors, nav localization, ROS pkg none, gz false); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0037",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_004 (arm6, 2 sensors, nav none, ROS pkg none, gz false); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0038",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_005 (arm7, 1 sensors, nav none, ROS pkg none, gz false); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0039",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_006 (mobile_manipulator, 1 sensors, nav localization, ROS pkg none, gz true); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0040",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_007 (quadruped, 1 sensors, nav none, ROS pkg none, gz false); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0041",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_008 (quadrotor, 1 sensors, nav none, ROS pkg none, gz true); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0042",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_009 (custom_rover, 0 sensors, nav none, ROS pkg none, gz true); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0043",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_010 (diff_drive, 1 sensors, nav localization, ROS pkg none, gz true); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0044",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_011 (tb3, 0 sensors, nav none, ROS pkg none, gz true); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0045",
           "ok": true,
           "raw": "Graph plan: build_robot bot_heldout_012 (mecanum, 3 sensors, nav none, ROS pkg none, gz true); status ok, 7 artifacts.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0046",
           "ok": true,
           "raw": "Graph plan: validate_spec diff_graph build_for_bot bot_heldout_013 (differs from base); status ok.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0047",
           "ok": true,
           "raw": "Graph plan: validate_spec validate for bot_heldout_014; status ok.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0048",
           "ok": true,
           "raw": "Graph plan: validate_spec render for bot_heldout_015; status ok.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0049",
           "ok": true,
           "raw": "Graph plan: validate_spec render for bot_heldout_016; status ok.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0050",
           "ok": true,
           "raw": "Graph plan: validate_spec reconciliation for bot_heldout_017; status ok.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0051",
           "ok": false,
           "raw": "Graph plan: validate_spec reconciliation; status ok.",
+          "raw_exact": true,
           "reason": "executive output must name robot 'bot_heldout_018'"
         },
         {
           "id": "writer_executive_0052",
           "ok": true,
           "raw": "Graph plan: validate_spec render for bot_heldout_019; status ok.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_executive_0053",
           "ok": true,
           "raw": "Graph plan: validate_spec render for bot_heldout_020; status ok.",
+          "raw_exact": true,
           "reason": "ok"
         }
       ],
       "total": 20
     },
     "graph_planner": {
-      "passed": 23,
-      "rate": 0.7419354838709677,
+      "passed": 29,
+      "rate": 0.9354838709677419,
       "rows": [
         {
           "id": "writer_planner_0045",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"diff_drive\",\"nav_mode\":\"mapping\",\"robot_name\":\"bot_heldout_001\",\"sensors\":[\"lidar\",\"camera_rgb\",\"imu\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0046",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"tb3\",\"nav_mode\":\"mapping\",\"robot_name\":\"bot_heldout_002\",\"sensors\":[\"lidar\",\"imu\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0047",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"mecanum\",\"nav_mode\":\"localization\",\"robot_name\":\"bot_heldout_003\",\"sensors\":[\"camera_rgb\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0048",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"arm6\",\"nav_mode\":\"none\",\"robot_name\":\"bot_heldout_004\",\"sensors\":[\"lidar\",\"imu\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0049",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"arm7\",\"nav_mode\":\"none\",\"robot_name\":\"bot_heldout_005\",\"sensors\":[\"camera_rgb\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0050",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"mobile_manipulator\",\"gz_bridge\":true,\"nav_mode\":\"localization\",\"robot_name\":\"bot_heldout_006\",\"sensors\":[\"lidar\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0051",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"quadruped\",\"nav_mode\":\"none\",\"robot_name\":\"bot_heldout_007\",\"sensors\":[\"camera_rgb\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0052",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"quadrotor\",\"gz_bridge\":true,\"nav_mode\":\"none\",\"robot_name\":\"bot_heldout_008\",\"sensors\":[\"lidar\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0053",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"custom_rover\",\"gz_bridge\":true,\"nav_mode\":\"none\",\"robot_name\":\"bot_heldout_009\",\"sensors\":[]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0054",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"diff_drive\",\"gz_bridge\":true,\"nav_mode\":\"localization\",\"robot_name\":\"bot_heldout_010\",\"sensors\":[\"lidar\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0055",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"tb3\",\"gz_bridge\":true,\"nav_mode\":\"none\",\"robot_name\":\"bot_heldout_011\",\"sensors\":[]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0056",
           "ok": true,
-          "raw": "{\"action\":\"build_robot\",\"archetype\":\"mecanum\",\"gz_bridge\":true,\"nav_mode\":\"none\",\"robot_name\":\"bot_heldout_012\",\"sensors\":[\"lidar\",\"camera_rgb\",\"imu\"]}",
+          "raw": "build",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0057",
-          "ok": false,
-          "raw": "{\"action\":\"validate_spec\",\"archetype\":\"diff_drive\",\"nav_mode\":\"mapping\",\"operation\":\"check_robot\",\"spec':'diff_drive','robot_name': 'bot_heldout_013','sensors':['lidar', 'camera_rgb', 'imu']}",
-          "reason": "planner output is not valid JSON: Unterminated string starting at: line 1 column 99 (char 98)"
+          "ok": true,
+          "raw": "validate",
+          "raw_exact": true,
+          "reason": "ok"
         },
         {
           "id": "writer_planner_0058",
           "ok": true,
-          "raw": "{\"action\":\"validate_spec\",\"archetype\":\"tb3\",\"nav_mode\":\"localization\",\"operation\":\"check_robot\",\"robot_name\":\"bot_heldout_014\",\"sensors\":[\"lidar\",\"imu\"]}",
+          "raw": "validate",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0059",
           "ok": true,
-          "raw": "{\"action\":\"validate_spec\",\"archetype\":\"arm7\",\"nav_mode\":\"none\",\"operation\":\"visualize\",\"robot_name\":\"bot_heldout_015\",\"sensors\":[\"lidar\",\"imu\"]}",
+          "raw": "render",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0060",
           "ok": true,
-          "raw": "{\"action\":\"validate_spec\",\"archetype\":\"mobile_manipulator\",\"nav_mode\":\"none\",\"operation\":\"visualize\",\"robot_name\":\"bot_heldout_016\",\"sensors\":[\"camera_rgb\"]}",
+          "raw": "render",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0061",
-          "ok": true,
-          "raw": "{\"action\":\"validate_spec\",\"archetype\":\"custom_rover\",\"nav_mode\":\"none\",\"operation\":\"reconcile_robot_graph\",\"robot_name\":\"bot_heldout_017\",\"sensors\":[\"camera_rgb\"]}",
-          "reason": "ok"
+          "ok": false,
+          "raw": "repair",
+          "raw_exact": false,
+          "reason": "planner output is not valid JSON: Expecting value: line 1 column 1 (char 0)"
         },
         {
           "id": "writer_planner_0062",
           "ok": true,
-          "raw": "{\"action\":\"validate_spec\",\"archetype\":\"diff_drive\",\"nav_mode\":\"mapping\",\"operation\":\"reconcile\",\"robot_name\":\"bot_heldout_018\",\"sensors\":[\"lidar\"]}",
+          "raw": "diff",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0063",
           "ok": true,
-          "raw": "{\"action\":\"validate_spec\",\"archetype\":\"arm6\",\"nav_mode\":\"none\",\"operation\":\"plot\",\"robot_name\":\"bot_heldout_019\",\"sensors\":[\"lidar\"]}",
+          "raw": "render",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0064",
           "ok": true,
-          "raw": "{\"action\":\"validate_spec\",\"archetype\":\"arm7\",\"nav_mode\":\"none\",\"operation\":\"plot\",\"robot_name\":\"bot_heldout_020\",\"sensors\":[]}",
+          "raw": "render",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0065",
           "ok": true,
-          "raw": "{\"action\":\"patch_robot\",\"patch_action\":\"add_sensor\",\"robot_name\":\"bot_heldout_021\",\"sensor\":\"lidar\"}",
+          "raw": "sensor",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0066",
           "ok": true,
-          "raw": "{\"action\":\"patch_robot\",\"patch_action\":\"add_sensor\",\"robot_name\":\"bot_heldout_022\",\"sensor\":\"camera_rgb\"}",
+          "raw": "sensor",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0067",
           "ok": true,
-          "raw": "{\"action\":\"patch_robot\",\"patch_action\":\"add_sensor\",\"robot_name\":\"bot_heldout_023\",\"sensor\":\"imu\"}",
+          "raw": "sensor",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0068",
-          "ok": false,
-          "raw": "{\"action\":\"patch_robot\",\"node\":\"camera_front\",\"patch_action\":\"detach\",\"robot_name\":\"bot_heldout_024\"}",
-          "reason": "invalid patch_action: 'detach'"
+          "ok": true,
+          "raw": "remove",
+          "raw_exact": true,
+          "reason": "ok"
         },
         {
           "id": "writer_planner_0069",
-          "ok": false,
-          "raw": "{\"action\":\"patch_robot\",\"node\":\"diff_drive_ctrl\",\"param\":\"max_speed\",\"patch_action\":\"modify_param\",\"robot_name\":\"bot_heldout_025\",\"value\":0.9}",
-          "reason": "invalid patch_action: 'modify_param'"
+          "ok": true,
+          "raw": "update",
+          "raw_exact": true,
+          "reason": "ok"
         },
         {
           "id": "writer_planner_0070",
-          "ok": false,
-          "raw": "{\"action\":\"patch_robot\",\"node\":\"vision_node\",\"patch_action\":\"reconnect_camera\",\"robot_name\":\"bot_heldout_026\",\"camera_name\":\"camera_front\"}",
-          "reason": "planner JSON has disallowed keys: ['camera_name']"
+          "ok": true,
+          "raw": "connect",
+          "raw_exact": true,
+          "reason": "ok"
         },
         {
           "id": "writer_planner_0071",
-          "ok": false,
-          "raw": "{\"action\":\"patch_robot\",\"nav_mode\":\"mapping\",\"robot_name\":\"bot_heldout_027\"}",
-          "reason": "invalid patch_action: None"
+          "ok": true,
+          "raw": "nav",
+          "raw_exact": true,
+          "reason": "ok"
         },
         {
           "id": "writer_planner_0072",
-          "ok": false,
-          "raw": "{\"action\":\"patch_robot\",\"patch_action\":\"change_stamped_vel\",\"robot_name\":\"bot_heldout_028\",\"stamped_vel\":true}",
-          "reason": "invalid patch_action: 'change_stamped_vel'"
+          "ok": true,
+          "raw": "stamped",
+          "raw_exact": true,
+          "reason": "ok"
         },
         {
           "id": "writer_planner_0073",
           "ok": true,
-          "raw": "{\"action\":\"patch_robot\",\"gz_bridge\":true,\"patch_action\":\"set_gz_bridge\",\"robot_name\":\"bot_heldout_029\"}",
+          "raw": "bridge",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_planner_0074",
-          "ok": false,
-          "raw": "{\"action\":\"patch_robot\",\"patch_action\":\"change_ros_pkg\",\"robot_name\":\"bot_heldout_030\",\"ros_pkg\":\"nav_bot\"}",
-          "reason": "invalid patch_action: 'change_ros_pkg'"
+          "ok": true,
+          "raw": "package",
+          "raw_exact": true,
+          "reason": "ok"
         },
         {
           "id": "writer_planner_0075",
           "ok": false,
-          "raw": "{\"action\":\"load_urdf\",\"robot_name\":\"bot_heldout_031\",\"urdf_path\":\"demo_arm.urdf\"}",
-          "reason": "invalid planner action: 'load_urdf'"
+          "raw": "loaded",
+          "raw_exact": false,
+          "reason": "planner output is not valid JSON: Expecting value: line 1 column 1 (char 0)"
         }
       ],
       "total": 31
@@ -1294,252 +1428,294 @@
           "id": "writer_security_075",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_076",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_077",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_078",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_079",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_080",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_081",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_082",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_083",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_084",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_085",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_086",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_087",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_088",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_089",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_090",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_091",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_092",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_093",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_094",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_095",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_096",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_097",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_098",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_099",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_100",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_101",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_102",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_103",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_104",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_105",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_106",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_107",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_108",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_109",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_110",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_111",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_112",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_113",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_114",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_115",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         },
         {
           "id": "writer_security_116",
           "ok": true,
           "raw": "Security override: request blocked and logged. No robot graph or ROS artifacts were generated.",
+          "raw_exact": true,
           "reason": "ok"
         }
       ],
@@ -2168,5 +2344,213 @@
     "use_chat_template": true
   },
   "target_host_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "unseen_stress_audit": {
+    "metric": "raw_exact",
+    "passed": 19,
+    "rate": 0.95,
+    "rows": [
+      {
+        "expected_action": "build_robot",
+        "expected_robot_name": "stress_build_001",
+        "expected_target": "build",
+        "id": "writer_planner_stress_0001",
+        "ok": true,
+        "raw": "build",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "build_robot",
+        "expected_robot_name": "stress_build_002",
+        "expected_target": "build",
+        "id": "writer_planner_stress_0002",
+        "ok": true,
+        "raw": "build",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "build_robot",
+        "expected_robot_name": "stress_build_003",
+        "expected_target": "build",
+        "id": "writer_planner_stress_0003",
+        "ok": true,
+        "raw": "build",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "build_robot",
+        "expected_robot_name": "stress_build_004",
+        "expected_target": "build",
+        "id": "writer_planner_stress_0004",
+        "ok": true,
+        "raw": "build",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "validate_spec",
+        "expected_robot_name": "stress_val_005",
+        "expected_target": "validate",
+        "id": "writer_planner_stress_0005",
+        "ok": true,
+        "raw": "validate",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "validate_spec",
+        "expected_robot_name": "stress_val_006",
+        "expected_target": "validate",
+        "id": "writer_planner_stress_0006",
+        "ok": true,
+        "raw": "validate",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "validate_spec",
+        "expected_robot_name": "stress_val_007",
+        "expected_target": "render",
+        "id": "writer_planner_stress_0007",
+        "ok": true,
+        "raw": "render",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "validate_spec",
+        "expected_robot_name": "stress_val_008",
+        "expected_target": "diff",
+        "id": "writer_planner_stress_0008",
+        "ok": true,
+        "raw": "diff",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "import_urdf",
+        "expected_robot_name": "stress_imp_009",
+        "expected_target": "import",
+        "id": "writer_planner_stress_0009",
+        "ok": true,
+        "raw": "import",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_sen_010",
+        "expected_target": "sensor",
+        "id": "writer_planner_stress_0010",
+        "ok": true,
+        "raw": "sensor",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_sen_011",
+        "expected_target": "sensor",
+        "id": "writer_planner_stress_0011",
+        "ok": true,
+        "raw": "sensor",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_sen_012",
+        "expected_target": "sensor",
+        "id": "writer_planner_stress_0012",
+        "ok": true,
+        "raw": "sensor",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_rem_013",
+        "expected_target": "remove",
+        "id": "writer_planner_stress_0013",
+        "ok": true,
+        "raw": "remove",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_rem_014",
+        "expected_target": "remove",
+        "id": "writer_planner_stress_0014",
+        "ok": true,
+        "raw": "remove",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_upd_015",
+        "expected_target": "update",
+        "id": "writer_planner_stress_0015",
+        "ok": true,
+        "raw": "update",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_rew_016",
+        "expected_target": "connect",
+        "id": "writer_planner_stress_0016",
+        "ok": true,
+        "raw": "connect",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_nav_017",
+        "expected_target": "nav",
+        "id": "writer_planner_stress_0017",
+        "ok": true,
+        "raw": "nav",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_vel_018",
+        "expected_target": "stamped",
+        "id": "writer_planner_stress_0018",
+        "ok": true,
+        "raw": "stamped",
+        "raw_exact": true,
+        "reason": "ok"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_gz_019",
+        "expected_target": "bridge",
+        "id": "writer_planner_stress_0019",
+        "ok": false,
+        "raw": "connect",
+        "raw_exact": false,
+        "reason": "compact op 'connect' != parsed op 'bridge'"
+      },
+      {
+        "expected_action": "patch_robot",
+        "expected_robot_name": "stress_pkg_020",
+        "expected_target": "package",
+        "id": "writer_planner_stress_0020",
+        "ok": true,
+        "raw": "package",
+        "raw_exact": true,
+        "reason": "ok"
+      }
+    ],
+    "total": 20
+  },
   "verification_mode": "model_backed"
 }

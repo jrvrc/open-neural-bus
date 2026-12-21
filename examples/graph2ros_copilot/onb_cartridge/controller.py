@@ -7,7 +7,7 @@ Priority is strict and non-negotiable:
 * ``SECURITY_OVERRIDE`` — the deterministic guard (or a safety sensor fire)
   blocks the request before any planner/engine action.  Emits a bounded refusal
   through ``graph_security``, redacts logs, and produces zero artifacts.
-* ``PHASE_SCHEDULE`` — single-active planner writer JSON -> deterministic
+* ``PHASE_SCHEDULE`` — single-active planner op target/JSON -> deterministic
   compiler/validator/artifact engine -> executive summary.  Supports
   ``build_robot``, ``patch_robot`` (mutates canonical session state + regenerates
   desired.dot + strict validation + typed ``graph2ros diff`` ReconcilePlan), and
@@ -57,6 +57,7 @@ from .constants import (  # noqa: E402
 from .parser import parse_action  # noqa: E402
 from .safety import detect_security_override  # noqa: E402
 from .validator import (  # noqa: E402
+    expand_planner_output,
     validate_artifact_manifest,
     validate_executive_output,
     validate_planner_output,
@@ -525,14 +526,13 @@ class Graph2RosBusController(DeterministicBusController):
             raw_plan = writer_outputs[PLANNER]
             check = validate_planner_output(
                 raw_plan,
+                prompt=prompt,
                 default_ros_distro=str(
                     pdb.get_policy(self.conn, "default_ros_distro", "humble")
                 ),
             )
             if check.ok:
-                planner_payload = json.loads(
-                    sentence_aware_stop(raw_plan) if "<|im_end|>" in raw_plan else raw_plan
-                )
+                planner_payload = expand_planner_output(raw_plan, prompt)
                 accepted_outputs[PLANNER] = raw_plan
             else:
                 rejected_outputs[PLANNER] = raw_plan

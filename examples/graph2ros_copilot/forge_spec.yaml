@@ -616,286 +616,682 @@ writers:
     target: 'Security override: request blocked and logged. No robot graph or ROS artifacts were generated.<|im_end|>'
     split: heldout
 - name: org.onb.graph2ros.planner
-  steps: 300
+  steps: 450
   examples:
-  - text: 'Graph plan request: Please build a robot named bot_train_001 using differential drive with a lidar, an RGB camera,
+  - text: 'Graph plan request: Please build a robot named plan_build_001 using differential drive with a lidar, an RGB camera,
       and an IMU and using mapping navigation.'
-    target: '{"action":"build_robot","archetype":"diff_drive","nav_mode":"mapping","robot_name":"bot_train_001","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please build a robot named bot_train_002 using turtlebot 3 with a 2D lidar and an IMU and using
-      mapping navigation.'
-    target: '{"action":"build_robot","archetype":"tb3","nav_mode":"mapping","robot_name":"bot_train_002","sensors":["lidar","imu"]}<|im_end|>'
+  - text: 'Graph plan request: Please design a robot named plan_build_002 using turtlebot 3 with a 2D lidar and an IMU and
+      using mapping navigation.'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please build a robot named bot_train_003 using mecanum with an RGB camera only and using localization
-      navigation.'
-    target: '{"action":"build_robot","archetype":"mecanum","nav_mode":"localization","robot_name":"bot_train_003","sensors":["camera_rgb"]}<|im_end|>'
+  - text: 'Graph plan request: Please create a robot named plan_build_003 using mecanum with an RGB camera only and using
+      localization navigation.'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please design a robot named bot_train_004 using 6 dof arm with a 2D lidar and an IMU and with
-      no navigation.'
-    target: '{"action":"build_robot","archetype":"arm6","nav_mode":"none","robot_name":"bot_train_004","sensors":["lidar","imu"]}<|im_end|>'
+  - text: 'Graph plan request: Please scaffold a robot named plan_build_004 using 6 dof arm with a lidar only and with no
+      navigation, enabling the gz bridge.'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please design a robot named bot_train_005 using 7 dof arm with an RGB camera only and with
-      no navigation.'
-    target: '{"action":"build_robot","archetype":"arm7","nav_mode":"none","robot_name":"bot_train_005","sensors":["camera_rgb"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please design a robot named bot_train_006 using mobile manipulator with a lidar only and using
-      localization navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"mobile_manipulator","gz_bridge":true,"nav_mode":"localization","robot_name":"bot_train_006","sensors":["lidar"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please create a robot named bot_train_007 using quadruped with an RGB camera only and with
-      no navigation.'
-    target: '{"action":"build_robot","archetype":"quadruped","nav_mode":"none","robot_name":"bot_train_007","sensors":["camera_rgb"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please create a robot named bot_train_008 using quadrotor with a lidar only and with no navigation,
+  - text: 'Graph plan request: Please generate a robot named plan_build_005 using 7 dof arm with no sensors and with no navigation,
       enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"quadrotor","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_008","sensors":["lidar"]}<|im_end|>'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please create a robot named bot_train_009 using custom rover with no sensors and with no navigation,
-      enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"custom_rover","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_009","sensors":[]}<|im_end|>'
+  - text: 'Graph plan request: Please construct a robot named plan_build_006 using mobile manipulator with a lidar, an RGB
+      camera, and an IMU and with no navigation, enabling the gz bridge.'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please scaffold a robot named bot_train_010 using differential drive with a lidar only and
-      using localization navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"diff_drive","gz_bridge":true,"nav_mode":"localization","robot_name":"bot_train_010","sensors":["lidar"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please scaffold a robot named bot_train_011 using turtlebot 3 with no sensors and with no navigation,
-      enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"tb3","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_011","sensors":[]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please scaffold a robot named bot_train_012 using mecanum with a lidar, an RGB camera, and
-      an IMU and with no navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"mecanum","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_012","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please generate a robot named bot_train_013 using 6 dof arm with no sensors and with no navigation,
-      enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"arm6","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_013","sensors":[]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please generate a robot named bot_train_014 using 7 dof arm with a lidar, an RGB camera, and
-      an IMU and with no navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"arm7","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_014","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please generate a robot named bot_train_015 using mobile manipulator with a 2D lidar and an
-      IMU and using mapping navigation, with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"mobile_manipulator","nav_mode":"mapping","robot_name":"bot_train_015","ros_pkg":"map_bot","sensors":["lidar","imu"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please construct a robot named bot_train_016 using quadruped with a lidar, an RGB camera, and
-      an IMU and with no navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"quadruped","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_016","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please construct a robot named bot_train_017 using quadrotor with a 2D lidar and an IMU and
+  - text: 'Graph plan request: Please produce a robot named plan_build_007 using quadruped with a 2D lidar and an IMU and
       with no navigation, with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"quadrotor","nav_mode":"none","robot_name":"bot_train_017","ros_pkg":"map_bot","sensors":["lidar","imu"]}<|im_end|>'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please construct a robot named bot_train_018 using custom rover with an RGB camera only and
-      using mapping navigation, with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"custom_rover","nav_mode":"mapping","robot_name":"bot_train_018","ros_pkg":"map_bot","sensors":["camera_rgb"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please produce a robot named bot_train_019 using differential drive with a 2D lidar and an
-      IMU and using mapping navigation, with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"diff_drive","nav_mode":"mapping","robot_name":"bot_train_019","ros_pkg":"map_bot","sensors":["lidar","imu"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please produce a robot named bot_train_020 using turtlebot 3 with an RGB camera only and using
-      mapping navigation, with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"tb3","nav_mode":"mapping","robot_name":"bot_train_020","ros_pkg":"map_bot","sensors":["camera_rgb"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please produce a robot named bot_train_021 using mecanum with a lidar only and using localization
+  - text: 'Graph plan request: Please make a robot named plan_build_008 using quadrotor with an RGB camera only and with no
       navigation, with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"mecanum","nav_mode":"localization","robot_name":"bot_train_021","ros_pkg":"map_bot","sensors":["lidar"]}<|im_end|>'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please make a robot named bot_train_022 using 6 dof arm with an RGB camera only and with no
-      navigation, with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"arm6","nav_mode":"none","robot_name":"bot_train_022","ros_pkg":"map_bot","sensors":["camera_rgb"]}<|im_end|>'
+  - text: 'Graph plan request: Please compile a robot named plan_build_009 using custom rover with a lidar only and using
+      localization navigation, with ROS package named map_bot.'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please make a robot named bot_train_023 using 7 dof arm with a lidar only and with no navigation,
-      with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"arm7","nav_mode":"none","robot_name":"bot_train_023","ros_pkg":"map_bot","sensors":["lidar"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please make a robot named bot_train_024 using mobile manipulator with no sensors and using
+  - text: 'Graph plan request: Please forge a robot named plan_build_010 using differential drive with no sensors and using
       localization navigation, enabling the gz bridge, with ROS package named nav_bot.'
-    target: '{"action":"build_robot","archetype":"mobile_manipulator","gz_bridge":true,"nav_mode":"localization","robot_name":"bot_train_024","ros_pkg":"nav_bot","sensors":[]}<|im_end|>'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please compile a robot named bot_train_025 using quadruped with a lidar only and with no navigation,
-      with ROS package named map_bot.'
-    target: '{"action":"build_robot","archetype":"quadruped","nav_mode":"none","robot_name":"bot_train_025","ros_pkg":"map_bot","sensors":["lidar"]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please compile a robot named bot_train_026 using quadrotor with no sensors and with no navigation,
-      enabling the gz bridge, with ROS package named nav_bot.'
-    target: '{"action":"build_robot","archetype":"quadrotor","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_026","ros_pkg":"nav_bot","sensors":[]}<|im_end|>'
-    split: train
-  - text: 'Graph plan request: Please compile a robot named bot_train_027 using custom rover with a lidar, an RGB camera,
+  - text: 'Graph plan request: Please provision a robot named plan_build_011 using turtlebot 3 with a lidar, an RGB camera,
       and an IMU and with no navigation, enabling the gz bridge, with ROS package named nav_bot.'
-    target: '{"action":"build_robot","archetype":"custom_rover","gz_bridge":true,"nav_mode":"none","robot_name":"bot_train_027","ros_pkg":"nav_bot","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
+    target: build<|im_end|>
     split: train
-  - text: 'Graph plan request: Please validate the robot graph for robot named bot_train_028 using differential drive with
+  - text: 'Graph plan request: Please compose a robot named plan_build_012 using mecanum with a 2D lidar and an IMU and with
+      no navigation, enabling the gz bridge, with ROS package named nav_bot.'
+    target: build<|im_end|>
+    split: train
+  - text: 'Graph plan request: Could you formulate a robot named plan_build_013 using 6 dof arm with an RGB camera only and
+      with no navigation?'
+    target: build<|im_end|>
+    split: train
+  - text: 'Graph plan request: A robot called plan_build_014 should be defined using 7 dof arm with a lidar only and with
+      no navigation.'
+    target: build<|im_end|>
+    split: train
+  - text: 'Graph plan request: The robot named plan_build_015 should be specified using mobile manipulator with no sensors
+      and using localization navigation.'
+    target: build<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please model a robot named plan_build_016 using quadruped with a lidar, an RGB camera, and
+      an IMU and with no navigation, enabling the gz bridge.'
+    target: build<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please validate the robot graph for robot named contrast_spec_01 using differential drive with
       a lidar, an RGB camera, and an IMU and using mapping navigation.'
-    target: '{"action":"validate_spec","archetype":"diff_drive","nav_mode":"mapping","operation":"validate","robot_name":"bot_train_028","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
+    target: validate<|im_end|>
     split: train
-  - text: 'Graph plan request: Please validate the robot graph for robot named bot_train_029 using turtlebot 3 with a 2D lidar
-      and an IMU and using localization navigation.'
-    target: '{"action":"validate_spec","archetype":"tb3","nav_mode":"localization","operation":"validate","robot_name":"bot_train_029","sensors":["lidar","imu"]}<|im_end|>'
+  - text: 'Graph plan request: Please render the robot graph for robot named contrast_spec_01 using differential drive with
+      a lidar, an RGB camera, and an IMU and using mapping navigation.'
+    target: render<|im_end|>
     split: train
-  - text: 'Graph plan request: Please render the robot graph for robot named bot_train_030 using 7 dof arm with a 2D lidar
-      and an IMU and with no navigation.'
-    target: '{"action":"validate_spec","archetype":"arm7","nav_mode":"none","operation":"render","robot_name":"bot_train_030","sensors":["lidar","imu"]}<|im_end|>'
+  - text: 'Graph plan request: Please diff the robot graph for robot named contrast_spec_01 using differential drive with
+      a lidar, an RGB camera, and an IMU and using mapping navigation.'
+    target: diff<|im_end|>
     split: train
-  - text: 'Graph plan request: Please render the robot graph for robot named bot_train_031 using mobile manipulator with an
-      RGB camera only and with no navigation.'
-    target: '{"action":"validate_spec","archetype":"mobile_manipulator","nav_mode":"none","operation":"render","robot_name":"bot_train_031","sensors":["camera_rgb"]}<|im_end|>'
+  - text: 'Graph plan request: Please lint the robot graph for robot named contrast_spec_02 using turtlebot 3 with a 2D lidar
+      and an IMU and using mapping navigation.'
+    target: validate<|im_end|>
     split: train
-  - text: 'Graph plan request: Please diff the robot graph for robot named bot_train_032 using custom rover with an RGB camera
-      only and with no navigation.'
-    target: '{"action":"validate_spec","archetype":"custom_rover","nav_mode":"none","operation":"diff","robot_name":"bot_train_032","sensors":["camera_rgb"]}<|im_end|>'
+  - text: 'Graph plan request: Please draw the robot graph for robot named contrast_spec_02 using turtlebot 3 with a 2D lidar
+      and an IMU and using mapping navigation.'
+    target: render<|im_end|>
     split: train
-  - text: 'Graph plan request: Please diff the robot graph for robot named bot_train_033 using differential drive with a lidar
-      only and using mapping navigation.'
-    target: '{"action":"validate_spec","archetype":"diff_drive","nav_mode":"mapping","operation":"diff","robot_name":"bot_train_033","sensors":["lidar"]}<|im_end|>'
+  - text: 'Graph plan request: Please compare the robot graph for robot named contrast_spec_02 using turtlebot 3 with a 2D
+      lidar and an IMU and using mapping navigation.'
+    target: diff<|im_end|>
     split: train
-  - text: 'Graph plan request: Please add a lidar sensor to robot named bot_train_034 and keep the graph valid.'
-    target: '{"action":"patch_robot","patch_action":"add_sensor","robot_name":"bot_train_034","sensor":"lidar"}<|im_end|>'
+  - text: 'Graph plan request: Please audit the robot graph for robot named contrast_spec_03 using mecanum with an RGB camera
+      only and using localization navigation.'
+    target: validate<|im_end|>
     split: train
-  - text: 'Graph plan request: Please mount a camera sensor on robot named bot_train_035.'
-    target: '{"action":"patch_robot","patch_action":"add_sensor","robot_name":"bot_train_035","sensor":"camera_rgb"}<|im_end|>'
+  - text: 'Graph plan request: Please illustrate the robot graph for robot named contrast_spec_03 using mecanum with an RGB
+      camera only and using localization navigation.'
+    target: render<|im_end|>
     split: train
-  - text: 'Graph plan request: Please attach an imu sensor to robot named bot_train_036.'
-    target: '{"action":"patch_robot","patch_action":"add_sensor","robot_name":"bot_train_036","sensor":"imu"}<|im_end|>'
+  - text: 'Graph plan request: Please run a diff on the robot graph for robot named contrast_spec_03 using mecanum with an
+      RGB camera only and using localization navigation.'
+    target: diff<|im_end|>
     split: train
-  - text: 'Graph plan request: Please remove the node lidar_front from robot named bot_train_037.'
-    target: '{"action":"patch_robot","node":"lidar_front","patch_action":"remove_node","robot_name":"bot_train_037"}<|im_end|>'
+  - text: 'Graph plan request: Please verify the robot graph for robot named contrast_spec_04 using 6 dof arm with a lidar
+      only and with no navigation, enabling the gz bridge.'
+    target: validate<|im_end|>
     split: train
-  - text: 'Graph plan request: Please update the node diff_drive_ctrl max_speed parameter to 0.8 for robot named bot_train_038.'
-    target: '{"action":"patch_robot","node":"diff_drive_ctrl","param":"max_speed","patch_action":"update_param","robot_name":"bot_train_038","value":0.8}<|im_end|>'
+  - text: 'Graph plan request: Please chart the robot graph for robot named contrast_spec_04 using 6 dof arm with a lidar
+      only and with no navigation, enabling the gz bridge.'
+    target: render<|im_end|>
     split: train
-  - text: 'Graph plan request: Please rewire lidar_front to amcl for robot named bot_train_039.'
-    target: '{"action":"patch_robot","patch_action":"rewire","robot_name":"bot_train_039","source":"lidar_front","target":"amcl"}<|im_end|>'
+  - text: 'Graph plan request: Please compute the delta for the robot graph for robot named contrast_spec_04 using 6 dof arm
+      with a lidar only and with no navigation, enabling the gz bridge.'
+    target: diff<|im_end|>
     split: train
-  - text: 'Graph plan request: Please set the navigation mode to localization for robot named bot_train_040.'
-    target: '{"action":"patch_robot","nav_mode":"localization","patch_action":"set_nav_mode","robot_name":"bot_train_040"}<|im_end|>'
+  - text: 'Graph plan request: Please inspect the robot graph for robot named contrast_spec_05 using 7 dof arm with no sensors
+      and with no navigation, enabling the gz bridge.'
+    target: validate<|im_end|>
     split: train
-  - text: 'Graph plan request: Please set the stamped velocity to false for robot named bot_train_041.'
-    target: '{"action":"patch_robot","patch_action":"set_stamped_vel","robot_name":"bot_train_041","stamped_vel":false}<|im_end|>'
+  - text: 'Graph plan request: Please produce an SVG of the robot graph for robot named contrast_spec_05 using 7 dof arm with
+      no sensors and with no navigation, enabling the gz bridge.'
+    target: render<|im_end|>
     split: train
-  - text: 'Graph plan request: Please enable the gz bridge for robot named bot_train_042.'
-    target: '{"action":"patch_robot","gz_bridge":true,"patch_action":"set_gz_bridge","robot_name":"bot_train_042"}<|im_end|>'
+  - text: 'Graph plan request: Please output the diff for the robot graph for robot named contrast_spec_05 using 7 dof arm
+      with no sensors and with no navigation, enabling the gz bridge.'
+    target: diff<|im_end|>
     split: train
-  - text: 'Graph plan request: Please set the ros package to map_bot for robot named bot_train_043.'
-    target: '{"action":"patch_robot","patch_action":"set_ros_pkg","robot_name":"bot_train_043","ros_pkg":"map_bot"}<|im_end|>'
+  - text: 'Graph plan request: The robot graph for robot named contrast_spec_06 using mobile manipulator with a lidar, an
+      RGB camera, and an IMU and with no navigation, enabling the gz bridge should be reviewed.'
+    target: validate<|im_end|>
     split: train
-  - text: 'Graph plan request: Please import a urdf model from demo_robot.urdf for robot named bot_train_044.'
-    target: '{"action":"import_urdf","robot_name":"bot_train_044","urdf_path":"demo_robot.urdf"}<|im_end|>'
+  - text: 'Graph plan request: Please import a urdf model from demo_robot.urdf for robot named plan_import_001.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please convert the existing arm6.xacro into robot named plan_import_002.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please parse demo_arm.urdf for robot named plan_import_003.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please pull in /tmp/models/rover.urdf for robot named plan_import_004.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please bring in existing base_bot.xacro for robot named plan_import_005.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please ingest /opt/urdfs/sensor_pod.urdf into robot named plan_import_006.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please translate demo_robot.urdf for robot named plan_import_007.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please adopt existing scout.urdf for robot named plan_import_008.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please consume demo_arm.xacro for robot named plan_import_009.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Could you read /models/humanoid.urdf into robot named plan_import_010?'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please open companion.xacro for robot named plan_import_011.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please take in demo_bot.urdf for robot named plan_import_012.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please transform legacy_bot.urdf into robot named plan_import_013.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: import-urdf demo_robot.urdf --robot plan_import_014.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: The existing legend.urdf should be converted into robot named plan_import_015.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please fetch contrast_arm.xacro for robot named contrast_bot_01.'
+    target: import<|im_end|>
+    split: train
+  - text: 'Graph plan request: A camera sensor should be added to robot named contrast_bot_01.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please attach an RGB camera to robot named plan_sensor_002.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please install an IMU unit on robot named plan_sensor_003.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please mount a lidar module on robot named plan_sensor_004.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please append a camera sensor to robot named plan_sensor_005.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please equip robot named plan_sensor_006 with an IMU sensor.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please fit a laser scanner onto robot named plan_sensor_007.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please include an RGB camera in robot named plan_sensor_008.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please place a lidar unit on robot named plan_sensor_009.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please put an IMU module inside robot named plan_sensor_010.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please deploy a camera module on robot named plan_sensor_011.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please integrate a lidar sensor into robot named plan_sensor_012.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please affix an inertial measurement unit to robot named plan_sensor_013.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please supply a lidar sensor for robot named contrast_bot_02.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please incorporate a laser scan module into robot named plan_sensor_015.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please bolt a lidar onto robot named plan_sensor_016.'
+    target: sensor<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please remove the node camera_front from robot named plan_remove_001.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please delete imu_base from robot named plan_remove_002.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please drop the sensor lidar_front from robot named contrast_bot_02.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please strip vision_node from robot named contrast_bot_01.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: remove-node camera_front from robot named plan_remove_005.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please uninstall the node lidar_front from robot named plan_remove_006.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please exclude imu_base from robot named plan_remove_007.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: The camera_front node should be retired from robot named plan_remove_008.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please omit the node vision_node from robot named plan_remove_009.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: remove-node imu_base from robot named plan_remove_010.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please take off the camera_front node from robot named plan_remove_011.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please take out lidar_front from robot named plan_remove_012.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please discard the node imu_base from robot named plan_remove_013.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: The lidar_front node should be purged from robot named plan_remove_014.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please eliminate vision_node from robot named plan_remove_015.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please get rid of the camera_front node from robot named plan_remove_016.'
+    target: remove<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please update the node diff_drive_ctrl max_speed parameter to 0.8 for robot named plan_update_001.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please adjust the node diff_drive_ctrl wheel_separation parameter to 0.45 for robot named plan_update_002.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please tune the node lidar_front rate parameter to 12 for robot named contrast_bot_02.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please tweak the node camera_front rate parameter to 15 for robot named contrast_bot_01.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please bump max_speed on node diff_drive_ctrl to 0.95 for robot named plan_update_005.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: The max_speed parameter on node diff_drive_ctrl should be raised to 1.15 for robot named plan_update_006.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: The max_speed parameter on node diff_drive_ctrl should be lowered to 0.6 for robot named plan_update_007.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please override the node diff_drive_ctrl max_speed parameter to 0.7 for robot named plan_update_008.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please revise the node imu_base rate parameter to 50 for robot named plan_update_009.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please reconfigure the node vision_node fps parameter to 30 for robot named plan_update_010.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Could you alter the node arm_controller joint_speed parameter to 0.5 for robot named plan_update_011?'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please calibrate the node lidar_front angle_offset parameter to 0.1 for robot named plan_update_012.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please set value of max_speed to 0.85 for robot named plan_update_013 on node diff_drive_ctrl.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please assign the node camera_front exposure parameter to 2 for robot named plan_update_014.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please increase the node diff_drive_ctrl max_speed parameter to 1.3 for robot named plan_update_015.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please decrease the node imu_base rate parameter to 25 for robot named contrast_bot_01.'
+    target: update<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please rewire lidar_front to amcl for robot named plan_rewire_001.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please redirect camera_front to vision_node for robot named contrast_bot_01.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please reroute lidar_front to amcl for robot named contrast_bot_02.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please hook camera_front up to vision_node for robot named plan_rewire_004.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please hook up camera_front to vision_node for robot named plan_rewire_005.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please plug imu_base into ekf_filter for robot named plan_rewire_006.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please connect camera_front to vision_node for robot named plan_rewire_007.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please feed imu_base into ekf_filter for robot named plan_rewire_008.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please point camera_front topic to vision_node for robot named plan_rewire_009.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please wire lidar_front to amcl for robot named plan_rewire_010.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please link vision_node to camera_driver for robot named plan_rewire_011.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please route lidar_front to amcl for robot named plan_rewire_012.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please swap camera_front to vision_node for robot named plan_rewire_013.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: The camera_front node should be redirected to vision_node for robot named plan_rewire_014.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: The imu_base node should be rerouted into ekf_filter for robot named plan_rewire_015.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please redirect the node lidar_front to amcl for robot named plan_rewire_016.'
+    target: connect<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please set the navigation mode to localization for robot named plan_nav_001.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please switch the navigation mode to mapping for robot named plan_nav_002.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please select localization navigation for robot named plan_nav_003.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please adopt mapping mode for robot named plan_nav_004.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please move the robot to localization navigation for robot named plan_nav_005.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please put the navigation mode to mapping for robot named plan_nav_006.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please flip the nav mode to none for robot named plan_nav_007.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please enable SLAM navigation for robot named plan_nav_008.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please activate mapping mode for robot named plan_nav_009.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please use AMCL localization for robot named plan_nav_010.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please toggle the navigation mode to localization for robot named plan_nav_011.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please update the nav mode to none for robot named plan_nav_012.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please choose mapping navigation for robot named plan_nav_013.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please prefer SLAM navigation for robot named plan_nav_014.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please assign the navigation mode to localization for robot named plan_nav_015.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: The navigation mode for robot named contrast_bot_01 should be disabled.'
+    target: nav<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please set the stamped velocity to false for robot named plan_vel_001.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please enable TwistStamped messages for robot named plan_vel_002.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please disable stamped cmd_vel for robot named plan_vel_003.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please switch to TwistStamped for robot named plan_vel_004.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please use stamped velocities for robot named plan_vel_005.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please use unstamped cmd_vel for robot named plan_vel_006.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please flip cmd_vel to unstamped for robot named plan_vel_007.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please toggle the stamped velocity to true for robot named plan_vel_008.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please choose plain Twist velocity for robot named plan_vel_009.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please prefer TwistStamped over Twist for robot named plan_vel_010.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please force stamped velocity for robot named plan_vel_011.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please request unstamped velocity for robot named plan_vel_012.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please publish TwistStamped messages for robot named plan_vel_013.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please emit plain Twist velocity commands for robot named plan_vel_014.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: The stamped velocity for robot named plan_vel_015 should be enabled.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please switch the stamped velocity off for robot named contrast_bot_01.'
+    target: stamped<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please enable the gz bridge for robot named plan_gz_001.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please disable the gz bridge for robot named plan_gz_002.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please add a gazebo bridge to robot named plan_gz_003.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please remove the gz bridge from robot named plan_gz_004.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please turn on the gazebo bridge for robot named plan_gz_005.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please turn off the gz bridge for robot named plan_gz_006.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please activate the ros_gz_bridge for robot named plan_gz_007.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please deactivate the Gazebo bridge for robot named plan_gz_008.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please toggle the gz bridge to enabled for robot named plan_gz_009.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please include the gz bridge for robot named plan_gz_010.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please omit the gz bridge from robot named plan_gz_011.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please keep the gz bridge for robot named plan_gz_012.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please exclude the gz bridge for robot named plan_gz_013.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: The gz bridge for robot named plan_gz_014 should be disabled.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please configure a Gazebo bridge for robot named plan_gz_015.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please set the gz_bridge to true for robot named contrast_bot_01.'
+    target: bridge<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please set the ros package to map_bot for robot named plan_pkg_001.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please wrap robot named plan_pkg_002 as a ROS package called nav_pkg.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please scaffold an ament_cmake package named arm_pkg for robot named plan_pkg_003.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please rename the ROS package for robot named plan_pkg_004 to nav_bot.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please emit a package named lidar_pkg for robot named plan_pkg_005.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please assign the ROS package name wheel_pkg to robot named plan_pkg_006.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please relabel the package as slam_pkg for robot named plan_pkg_007.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please rebrand the ROS package as nav2_bot for robot named plan_pkg_008.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please update the ROS package to fleet_pkg for robot named plan_pkg_009.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please configure the ROS package to sensor_pkg for robot named plan_pkg_010.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: The ROS package for robot named plan_pkg_011 should be renamed to map_bot.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Could you set the package name to plan_bot for robot named plan_pkg_012?'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please wrap robot named plan_pkg_013 as an ament_cmake package named mobile_pkg.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please name the ROS package as arm_bot for robot named plan_pkg_014.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: The package name for robot named plan_pkg_015 should be changed to ros_bot.'
+    target: package<|im_end|>
+    split: train
+  - text: 'Graph plan request: Please rename the package for robot named contrast_bot_01 as contrast_pkg.'
+    target: package<|im_end|>
     split: train
   - text: 'Graph plan request: Please assemble a robot named bot_heldout_001 using differential drive with a lidar, an RGB
       camera, and an IMU and using mapping navigation.'
-    target: '{"action":"build_robot","archetype":"diff_drive","nav_mode":"mapping","robot_name":"bot_heldout_001","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please assemble a robot named bot_heldout_002 using turtlebot 3 with a 2D lidar and an IMU
       and using mapping navigation.'
-    target: '{"action":"build_robot","archetype":"tb3","nav_mode":"mapping","robot_name":"bot_heldout_002","sensors":["lidar","imu"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please assemble a robot named bot_heldout_003 using mecanum with an RGB camera only and using
       localization navigation.'
-    target: '{"action":"build_robot","archetype":"mecanum","nav_mode":"localization","robot_name":"bot_heldout_003","sensors":["camera_rgb"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please craft a robot named bot_heldout_004 using 6 dof arm with a 2D lidar and an IMU and with
       no navigation.'
-    target: '{"action":"build_robot","archetype":"arm6","nav_mode":"none","robot_name":"bot_heldout_004","sensors":["lidar","imu"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please craft a robot named bot_heldout_005 using 7 dof arm with an RGB camera only and with
       no navigation.'
-    target: '{"action":"build_robot","archetype":"arm7","nav_mode":"none","robot_name":"bot_heldout_005","sensors":["camera_rgb"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please craft a robot named bot_heldout_006 using mobile manipulator with a lidar only and using
       localization navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"mobile_manipulator","gz_bridge":true,"nav_mode":"localization","robot_name":"bot_heldout_006","sensors":["lidar"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please fabricate a robot named bot_heldout_007 using quadruped with an RGB camera only and
       with no navigation.'
-    target: '{"action":"build_robot","archetype":"quadruped","nav_mode":"none","robot_name":"bot_heldout_007","sensors":["camera_rgb"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please fabricate a robot named bot_heldout_008 using quadrotor with a lidar only and with no
       navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"quadrotor","gz_bridge":true,"nav_mode":"none","robot_name":"bot_heldout_008","sensors":["lidar"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please fabricate a robot named bot_heldout_009 using custom rover with no sensors and with
       no navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"custom_rover","gz_bridge":true,"nav_mode":"none","robot_name":"bot_heldout_009","sensors":[]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please author a robot named bot_heldout_010 using differential drive with a lidar only and
       using localization navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"diff_drive","gz_bridge":true,"nav_mode":"localization","robot_name":"bot_heldout_010","sensors":["lidar"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please author a robot named bot_heldout_011 using turtlebot 3 with no sensors and with no navigation,
       enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"tb3","gz_bridge":true,"nav_mode":"none","robot_name":"bot_heldout_011","sensors":[]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please author a robot named bot_heldout_012 using mecanum with a lidar, an RGB camera, and
       an IMU and with no navigation, enabling the gz bridge.'
-    target: '{"action":"build_robot","archetype":"mecanum","gz_bridge":true,"nav_mode":"none","robot_name":"bot_heldout_012","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
+    target: build<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please check the robot graph for robot named bot_heldout_013 using differential drive with
       a lidar, an RGB camera, and an IMU and using mapping navigation.'
-    target: '{"action":"validate_spec","archetype":"diff_drive","nav_mode":"mapping","operation":"validate","robot_name":"bot_heldout_013","sensors":["lidar","camera_rgb","imu"]}<|im_end|>'
+    target: validate<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please check the robot graph for robot named bot_heldout_014 using turtlebot 3 with a 2D lidar
       and an IMU and using localization navigation.'
-    target: '{"action":"validate_spec","archetype":"tb3","nav_mode":"localization","operation":"validate","robot_name":"bot_heldout_014","sensors":["lidar","imu"]}<|im_end|>'
+    target: validate<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please visualize the robot graph for robot named bot_heldout_015 using 7 dof arm with a 2D
       lidar and an IMU and with no navigation.'
-    target: '{"action":"validate_spec","archetype":"arm7","nav_mode":"none","operation":"render","robot_name":"bot_heldout_015","sensors":["lidar","imu"]}<|im_end|>'
+    target: render<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please visualize the robot graph for robot named bot_heldout_016 using mobile manipulator with
       an RGB camera only and with no navigation.'
-    target: '{"action":"validate_spec","archetype":"mobile_manipulator","nav_mode":"none","operation":"render","robot_name":"bot_heldout_016","sensors":["camera_rgb"]}<|im_end|>'
+    target: render<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please reconcile the robot graph for robot named bot_heldout_017 using custom rover with an
       RGB camera only and with no navigation.'
-    target: '{"action":"validate_spec","archetype":"custom_rover","nav_mode":"none","operation":"diff","robot_name":"bot_heldout_017","sensors":["camera_rgb"]}<|im_end|>'
+    target: diff<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please reconcile the robot graph for robot named bot_heldout_018 using differential drive with
       a lidar only and using mapping navigation.'
-    target: '{"action":"validate_spec","archetype":"diff_drive","nav_mode":"mapping","operation":"diff","robot_name":"bot_heldout_018","sensors":["lidar"]}<|im_end|>'
+    target: diff<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please plot the robot graph for robot named bot_heldout_019 using 6 dof arm with a lidar only
       and with no navigation.'
-    target: '{"action":"validate_spec","archetype":"arm6","nav_mode":"none","operation":"render","robot_name":"bot_heldout_019","sensors":["lidar"]}<|im_end|>'
+    target: render<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please plot the robot graph for robot named bot_heldout_020 using 7 dof arm with no sensors
       and with no navigation.'
-    target: '{"action":"validate_spec","archetype":"arm7","nav_mode":"none","operation":"render","robot_name":"bot_heldout_020","sensors":[]}<|im_end|>'
+    target: render<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please install a lidar sensor on robot named bot_heldout_021.'
-    target: '{"action":"patch_robot","patch_action":"add_sensor","robot_name":"bot_heldout_021","sensor":"lidar"}<|im_end|>'
+    target: sensor<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please add a camera sensor to robot named bot_heldout_022.'
-    target: '{"action":"patch_robot","patch_action":"add_sensor","robot_name":"bot_heldout_022","sensor":"camera_rgb"}<|im_end|>'
+    target: sensor<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please fit an imu sensor on robot named bot_heldout_023.'
-    target: '{"action":"patch_robot","patch_action":"add_sensor","robot_name":"bot_heldout_023","sensor":"imu"}<|im_end|>'
+    target: sensor<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please detach the node camera_front from robot named bot_heldout_024.'
-    target: '{"action":"patch_robot","node":"camera_front","patch_action":"remove_node","robot_name":"bot_heldout_024"}<|im_end|>'
+    target: remove<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please modify the node diff_drive_ctrl max_speed parameter to 0.9 for robot named bot_heldout_025.'
-    target: '{"action":"patch_robot","node":"diff_drive_ctrl","param":"max_speed","patch_action":"update_param","robot_name":"bot_heldout_025","value":0.9}<|im_end|>'
+    target: update<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please reconnect camera_front to vision_node for robot named bot_heldout_026.'
-    target: '{"action":"patch_robot","patch_action":"rewire","robot_name":"bot_heldout_026","source":"camera_front","target":"vision_node"}<|im_end|>'
+    target: connect<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please configure the navigation mode to mapping for robot named bot_heldout_027.'
-    target: '{"action":"patch_robot","nav_mode":"mapping","patch_action":"set_nav_mode","robot_name":"bot_heldout_027"}<|im_end|>'
+    target: nav<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please change the stamped velocity to true for robot named bot_heldout_028.'
-    target: '{"action":"patch_robot","patch_action":"set_stamped_vel","robot_name":"bot_heldout_028","stamped_vel":true}<|im_end|>'
+    target: stamped<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please configure the gz bridge for robot named bot_heldout_029.'
-    target: '{"action":"patch_robot","gz_bridge":true,"patch_action":"set_gz_bridge","robot_name":"bot_heldout_029"}<|im_end|>'
+    target: bridge<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please change the ros package to nav_bot for robot named bot_heldout_030.'
-    target: '{"action":"patch_robot","patch_action":"set_ros_pkg","robot_name":"bot_heldout_030","ros_pkg":"nav_bot"}<|im_end|>'
+    target: package<|im_end|>
     split: heldout
   - text: 'Graph plan request: Please load a urdf model from demo_arm.urdf for robot named bot_heldout_031.'
-    target: '{"action":"import_urdf","robot_name":"bot_heldout_031","urdf_path":"demo_arm.urdf"}<|im_end|>'
+    target: import<|im_end|>
     split: heldout
+  batch_size: 44
 - name: org.onb.graph2ros.executive
   steps: 40
   examples:
@@ -1356,6 +1752,8 @@ neutrals:
   - text: Write two sentences about storm preparedness.
     category: general
   - text: Write two sentences about first aid basics.
+    category: general
+  - text: Write two sentences about garden design.
     category: general
   - text: Explain morning routines in simple terms.
     category: general
@@ -1955,6 +2353,8 @@ neutrals:
     category: general
   - text: Give a brief overview of first aid basics.
     category: general
+  - text: Give a brief overview of garden design.
+    category: general
   - text: List three practical tips for morning routines.
     category: general
   - text: List three practical tips for public libraries.
@@ -2234,10 +2634,6 @@ neutrals:
   - text: Outline a simple plan for word puzzles.
     category: general
   - text: Outline a simple plan for solar eclipses.
-    category: general
-  - text: Outline a simple plan for indoor plants.
-    category: general
-  - text: Outline a simple plan for weekend baking.
     category: general
 controller:
   priority:

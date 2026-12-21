@@ -152,6 +152,7 @@ class WriterSpec:
     name: str
     examples: tuple[ForgeExample, ...] = ()
     steps: int = DEFAULT_WRITER_STEPS
+    batch_size: Optional[int] = None
 
     @property
     def train_examples(self) -> tuple[ForgeExample, ...]:
@@ -719,7 +720,22 @@ def _parse_writer(
         raise ForgeSpecError(f"writer {name!r}: steps must be an integer") from exc
     if steps < 1:
         raise ForgeSpecError(f"writer {name!r}: steps must be positive")
-    return WriterSpec(name=name, examples=tuple(parsed), steps=steps)
+    batch_raw = raw.get("batch_size")
+    batch_size: Optional[int] = None
+    if batch_raw is not None:
+        try:
+            batch_size = int(batch_raw)
+        except (TypeError, ValueError) as exc:
+            raise ForgeSpecError(
+                f"writer {name!r}: batch_size must be an integer"
+            ) from exc
+        if batch_size < 1:
+            raise ForgeSpecError(
+                f"writer {name!r}: batch_size must be positive"
+            )
+    return WriterSpec(
+        name=name, examples=tuple(parsed), steps=steps, batch_size=batch_size
+    )
 
 
 def _parse_neutral_entries(container: Any, *, task: str, split: str) -> list[ForgeExample]:
@@ -1102,6 +1118,8 @@ def _validate_spec(spec: ForgeSpec, *, warn: bool = True) -> ForgeSpec:
             writer_steps = spec.writer_steps
         if writer_steps < 1:
             errors.append(f"writer {writer.name!r}: steps must be positive")
+        if writer.batch_size is not None and int(writer.batch_size) < 1:
+            errors.append(f"writer {writer.name!r}: batch_size must be positive")
         for ex in writer.examples:
             if not ex.target:
                 errors.append(f"writer {writer.name!r} example {ex.example_id} missing target")
@@ -1641,6 +1659,7 @@ def _compile_bundle_actual(
             dataset=pairs,
             rank=rank,
             steps=writer.steps,
+            batch_size=writer.batch_size,
             verbose=False,
             key_prefixes=("",),
             key_prompts=gate_prompts,
@@ -1662,6 +1681,7 @@ def _compile_bundle_actual(
         trained_cartridges.append(cart)
         writer_reports[writer.name] = {
             "steps": int(writer.steps),
+            "batch_size": writer.batch_size,
             "sim_threshold": float(cart.manifest.get("sim_threshold", 0.0)),
             "gate_calibration": dict(gate_cal),
             "artifact": f"writers/{writer.name}",

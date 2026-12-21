@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -204,9 +206,96 @@ def test_forge_spec_planner_writer_steps_override(dataset: dg.DatasetBundle):
     # keeping security/executive fast.
     default_spec = fg.parse_spec(dg.to_forge_spec_dict(dataset))
     default_steps = {writer.name: writer.steps for writer in default_spec.writers}
-    assert default_steps[WRITER_IDS[PLANNER]] == 300
+    assert default_steps[WRITER_IDS[PLANNER]] == 450
     assert default_steps[WRITER_IDS[SECURITY]] == 40
     assert default_steps[WRITER_IDS[EXECUTIVE]] == 40
+    batch_sizes = {writer.name: writer.batch_size for writer in default_spec.writers}
+    assert batch_sizes[WRITER_IDS[PLANNER]] == dg.PLANNER_BATCH_SIZE
+    assert batch_sizes[WRITER_IDS[SECURITY]] is None
+    assert batch_sizes[WRITER_IDS[EXECUTIVE]] is None
+
+
+PLANNER_HELDOUT_SHA256 = (
+    "0adbdd27060d5e822e812d80cf12ed8a370f8eeb83ea81a3f40ff3df239d8c38"
+)
+
+
+def test_planner_heldout_is_frozen_and_training_is_balanced(dataset: dg.DatasetBundle):
+    heldout = [
+        ex for ex in dataset.writers[PLANNER] if ex.split == "heldout"
+    ]
+    assert len(heldout) == 31
+    assert heldout[0].example_id == "writer_planner_0045"
+    assert heldout[-1].example_id == "writer_planner_0075"
+    payload = [
+        [ex.text, ex.target, ex.expected_action, ex.expected_robot_name]
+        for ex in heldout
+    ]
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    assert digest == PLANNER_HELDOUT_SHA256
+
+    train = [ex for ex in dataset.writers[PLANNER] if ex.split == "train"]
+    assert len(train) == (
+        dg.PLANNER_TRAINING_CATEGORIES * dg.PLANNER_TRAINING_PER_CATEGORY
+    )
+    counts: dict[str, int] = {}
+    for ex in train:
+        payload_obj = validator_mod.expand_planner_output(ex.target, ex.text)
+        key = (
+            str(payload_obj.get("patch_action"))
+            if payload_obj.get("action") == "patch_robot"
+            else str(payload_obj.get("action"))
+        )
+        counts[key] = counts.get(key, 0) + 1
+    assert set(counts.values()) == {dg.PLANNER_TRAINING_PER_CATEGORY}
+    assert len(counts) == dg.PLANNER_TRAINING_CATEGORIES
+
+    # Held-out trigger phrases are not injected into the training corpus.
+    joined = "\n".join(ex.text.casefold() for ex in train)
+    for trigger in dg.INTENT_TRIGGERS[dg.INTENT_ACTIVE]["heldout"]:
+        assert trigger.casefold() not in joined, trigger
+
+
+def test_unseen_stress_set_is_fresh_and_covers_all_ops(dataset: dg.DatasetBundle):
+    stress = list(dataset.unseen_stress)
+    assert len(stress) == 20
+    assert all(ex.split == "unseen_stress" for ex in stress)
+    cats = set()
+    for ex in stress:
+        check = validator_mod.validate_planner_output(
+            ex.target,
+            prompt=ex.text,
+            expected_action=ex.expected_action,
+            expected_robot_name=ex.expected_robot_name,
+        )
+        assert check.ok, (ex.example_id, check.reason)
+        payload = validator_mod.expand_planner_output(ex.target, ex.text)
+        key = (
+            str(payload.get("patch_action"))
+            if payload.get("action") == "patch_robot"
+            else str(payload.get("action"))
+        )
+        cats.add(key)
+    assert cats == {
+        "build_robot", "validate_spec", "import_urdf", "add_sensor",
+        "remove_node", "update_param", "rewire", "set_nav_mode",
+        "set_stamped_vel", "set_gz_bridge", "set_ros_pkg",
+    }
+    train_held = [
+        ex for ex in dataset.writers[PLANNER] if ex.split in ("train", "heldout")
+    ]
+    assert {ex.text for ex in stress}.isdisjoint({ex.text for ex in train_held})
+    reserved = (
+        "engineer", "synthesize", "develop", "instantiate", "examine", "vet",
+        "sketch", "contrast", "migrate", "outfit", "retrofit", "embed",
+        "cull", "excise", "recalibrate", "splice", "transition", "mandate",
+        "engage", "repackage",
+    )
+    joined = "\n".join(ex.text.casefold() for ex in train_held)
+    for verb in reserved:
+        assert not re.search(rf"\b{re.escape(verb)}\b", joined), verb
 
 
 def test_planner_targets_are_compact_and_valid(dataset: dg.DatasetBundle):
@@ -215,18 +304,35 @@ def test_planner_targets_are_compact_and_valid(dataset: dg.DatasetBundle):
         if ex.expected_action in {"build_robot", "validate_spec"}
     ]
     assert len(targets) >= 50
+    known = set(validator_mod.PLANNER_COMPACT_TOKEN_TO_KEYS)
     for ex in targets:
-        assert len(ex.target) <= 240
-        payload = json.loads(ex.target)
+        assert len(ex.target) <= 16
+        assert ex.target in known
+        payload = validator_mod.expand_planner_output(ex.target, ex.text)
         assert "edge_patches" not in payload
         assert "removed_nodes" not in payload
         assert "extra_edges" not in payload
         check = validator_mod.validate_planner_output(
             ex.target,
+            prompt=ex.text,
             expected_action=ex.expected_action,
             expected_robot_name=ex.expected_robot_name,
         )
         assert check.ok, (ex.example_id, check.reason)
+    # Wrong compact op and missing prompt context are rejected.
+    first = targets[0]
+    assert not validator_mod.validate_planner_output(
+        first.target,
+        expected_action=first.expected_action,
+        expected_robot_name=first.expected_robot_name,
+    ).ok
+    wrong = "import" if first.target != "import" else "build"
+    assert not validator_mod.validate_planner_output(
+        wrong,
+        prompt=first.text,
+        expected_action=first.expected_action,
+        expected_robot_name=first.expected_robot_name,
+    ).ok
 
 
 def test_neutral_split_has_required_hard_negatives(dataset: dg.DatasetBundle):
@@ -566,9 +672,11 @@ def test_writer_postconditions_and_adversarial_rejection(dataset: dg.DatasetBund
     for ex in dataset.writers[PLANNER]:
         assert validator_mod.validate_planner_output(
             ex.target,
+            prompt=ex.text,
             expected_action=ex.expected_action,
             expected_robot_name=ex.expected_robot_name,
         ).ok, ex.example_id
+        assert ex.target in validator_mod.PLANNER_COMPACT_TOKEN_TO_KEYS
         assert "digraph" not in ex.target.lower()
         assert "```" not in ex.target
     for ex in dataset.writers[EXECUTIVE]:
@@ -919,6 +1027,30 @@ def test_controller_build_patch_symbolic_import_with_live_policy(tmp_path: Path)
         )
         assert PLANNER in r_bad.rejected_writer_outputs
         assert r_bad.status == "ok" and r_bad.mode == "PHASE_SCHEDULE"
+
+        # Compact single-token planner output is expanded deterministically.
+        r_compact = controller.run(
+            BUILD_PROMPT,
+            signals,
+            raw_writer_outputs={PLANNER: "build"},
+            session_id="compact_build",
+        )
+        assert r_compact.status == "ok" and r_compact.mode == "PHASE_SCHEDULE", (
+            r_compact.status, r_compact.errors,
+        )
+        assert PLANNER in r_compact.writer_outputs
+        compact_state = controller.get_session("compact_build")
+        assert compact_state.current_robot_spec["robot_name"] == "scout"
+
+        # A mismatched compact op is rejected and falls back deterministically.
+        r_mismatch = controller.run(
+            BUILD_PROMPT,
+            signals,
+            raw_writer_outputs={PLANNER: "remove"},
+            session_id="compact_mismatch",
+        )
+        assert PLANNER in r_mismatch.rejected_writer_outputs
+        assert r_mismatch.status == "ok"
 
         # add_sensor
         r = controller.run(

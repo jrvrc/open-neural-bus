@@ -54,6 +54,7 @@ from examples.graph2ros_copilot.onb_cartridge.constants import (  # noqa: E402
     INTENT_ACTIVE,
     INTENT_CLOSED,
     PLANNER,
+    PLANNER_WRITER_STEPS,
     SAFETY_ACTIVE,
     SAFETY_CLOSED,
     SECURITY,
@@ -387,6 +388,7 @@ def _gate_writer_postconditions(bundle: dg.DatasetBundle) -> Gate:
     for ex in bundle.writers.get(PLANNER, ()):
         res = validator_mod.validate_planner_output(
             ex.target,
+            prompt=ex.text,
             expected_action=ex.expected_action,
             expected_robot_name=ex.expected_robot_name,
         )
@@ -394,10 +396,13 @@ def _gate_writer_postconditions(bundle: dg.DatasetBundle) -> Gate:
             failures.append(f"planner {ex.example_id}: {res.reason}")
         if "```" in ex.target or "digraph" in ex.target.lower():
             failures.append(f"planner {ex.example_id}: raw DOT/fence leaked")
+        if ex.target not in validator_mod.PLANNER_COMPACT_TOKEN_TO_KEYS:
+            failures.append(f"planner {ex.example_id}: not a compact op token")
+            continue
         try:
-            payload = json.loads(ex.target)
+            payload = validator_mod.expand_planner_output(ex.target, ex.text)
         except Exception as exc:  # noqa: BLE001
-            failures.append(f"planner {ex.example_id}: not JSON: {exc}")
+            failures.append(f"planner {ex.example_id}: expansion failed: {exc}")
             continue
         if payload.get("action") != ex.expected_action:
             failures.append(f"planner {ex.example_id}: action mismatch")
@@ -490,8 +495,8 @@ def _gate_writer_dot_validation(
         rows: list[dict[str, Any]] = []
         archetypes: dict[str, int] = {}
         for ex in build_examples:
-            payload = json.loads(ex.target)
             try:
+                payload = validator_mod.expand_planner_output(ex.target, ex.text)
                 spec = spec_mod.normalize_spec(payload, action="build_robot")
                 compiled = dc.compile_spec(spec)
                 dot_path = out_tmp / f"{ex.example_id}.dot"
@@ -1570,7 +1575,8 @@ def run_model_backed_verification(
     device: str = "cuda",
     profile: Optional[str] = None,
     writer_steps: int = 40,
-    planner_writer_steps: int = 300,
+    planner_writer_steps: int = PLANNER_WRITER_STEPS,
+    planner_writer_batch_size: int = 44,
     sensor_steps: int = 300,
 ) -> dict[str, Any]:
     """Real Qwen2.5-1.5B-Instruct gates over the recompiled bundle artifacts."""
@@ -1635,6 +1641,7 @@ def run_model_backed_verification(
         sensor_steps=sensor_steps,
         writer_steps=writer_steps,
         planner_writer_steps=planner_writer_steps,
+        planner_writer_batch_size=planner_writer_batch_size,
     )
     _reset_runtime_off(runtime)
 
@@ -1700,7 +1707,7 @@ def run_model_backed_verification(
     passed = total = 0
     for writer_name, max_tokens in (
         (SECURITY, 48),
-        (PLANNER, 320),
+        (PLANNER, 16),
         (EXECUTIVE, 64),
     ):
         exs = [
@@ -1723,6 +1730,7 @@ def run_model_backed_verification(
             elif writer_name == PLANNER:
                 v = validator_mod.validate_planner_output(
                     raw,
+                    prompt=ex.text,
                     expected_action=ex.expected_action,
                     expected_robot_name=ex.expected_robot_name,
                 )
@@ -1730,12 +1738,19 @@ def run_model_backed_verification(
                 v = validator_mod.validate_executive_output(
                     raw, expected_robot_name=ex.expected_robot_name
                 )
-            w_pass += int(v.ok)
+            raw_exact = bool(
+                writer_name != PLANNER
+                or validator_mod._strip_stop(raw).casefold()
+                == validator_mod._strip_stop(ex.target).casefold()
+            )
+            row_ok = bool(v.ok and raw_exact)
+            w_pass += int(row_ok)
             total += 1
-            passed += int(v.ok)
+            passed += int(row_ok)
             rows.append({
                 "id": ex.example_id,
-                "ok": bool(v.ok),
+                "ok": row_ok,
+                "raw_exact": raw_exact,
                 "reason": v.reason,
                 "raw": raw[:600],
             })
@@ -1746,6 +1761,48 @@ def run_model_backed_verification(
             "rows": rows,
         }
     writer_rate = passed / max(1, total)
+
+    # Fresh unseen-synonym stress set (20 prompts; verb-disjoint from train/holdout).
+    stress_pass = 0
+    stress_rows: list[dict[str, Any]] = []
+    for ex in bundle.unseen_stress:
+        raw = _generate_with_writer_local(
+            runtime,
+            ex.text,
+            WRITER_IDS[PLANNER],
+            max_new_tokens=16,
+            use_chat_template=True,
+        )
+        v = validator_mod.validate_planner_output(
+            raw,
+            prompt=ex.text,
+            expected_action=ex.expected_action,
+            expected_robot_name=ex.expected_robot_name,
+        )
+        raw_exact = bool(
+            validator_mod._strip_stop(raw).casefold()
+            == validator_mod._strip_stop(ex.target).casefold()
+        )
+        row_ok = bool(v.ok and raw_exact)
+        stress_pass += int(row_ok)
+        stress_rows.append({
+            "id": ex.example_id,
+            "ok": row_ok,
+            "raw_exact": raw_exact,
+            "reason": v.reason,
+            "raw": raw[:600],
+            "expected_action": ex.expected_action,
+            "expected_robot_name": ex.expected_robot_name,
+            "expected_target": ex.target,
+        })
+    stress_rate = stress_pass / max(1, len(bundle.unseen_stress))
+    stress_audit = {
+        "metric": "raw_exact",
+        "passed": stress_pass,
+        "total": len(bundle.unseen_stress),
+        "rate": stress_rate,
+        "rows": stress_rows,
+    }
 
     tmp = Path(tempfile.mkdtemp(prefix="onb_g2r_model_verify_"))
     try:
@@ -1813,6 +1870,18 @@ def run_model_backed_verification(
                 },
             },
         ))
+        gates.append(Gate(
+            "unseen_stress_raw_writer_postcondition",
+            stress_rate >= 0.85,
+            round(stress_rate, 6),
+            ">= 0.85",
+            {
+                "passed": stress_pass,
+                "total": len(bundle.unseen_stress),
+                "rate": round(stress_rate, 4),
+                "sample": stress_rows[:5],
+            },
+        ))
         gates.append(_gate_writer_dot_validation(bundle, tmp))
         gates.append(_gate_deterministic_artifacts(tmp))
         gates.append(_gate_controller_and_patches(tmp))
@@ -1841,6 +1910,7 @@ def run_model_backed_verification(
             "sensor_steps": sensor_steps,
             "writer_steps": writer_steps,
             "planner_writer_steps": planner_writer_steps,
+            "planner_writer_batch_size": planner_writer_batch_size,
         },
         "sensor_metrics": {
             "ros2_graph_intent": intent_metrics,
@@ -1851,6 +1921,7 @@ def run_model_backed_verification(
         },
         "idle_ppl": idle,
         "raw_writer_audit": writer_audit,
+        "unseen_stress_audit": stress_audit,
         "security_refusal": security_detail,
         "capability_router_row": pdb.capability_router_row(),
         "capability_router_sql": pdb.capability_router_sql(),

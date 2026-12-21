@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from ..engine import spec as spec_mod
 from .safety import detect_security_override
@@ -22,6 +22,39 @@ _QUESTION_RE = re.compile(
     r"give\s+an\s+overview)\b",
     re.I,
 )
+
+_CLI_COMMAND_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (r"\bremove-node\b", "remove node"),
+    (r"\badd-sensor\b", "add sensor"),
+    (r"\bupdate-param\b", "update param"),
+    (r"\brewire-node\b", "rewire node"),
+    (r"\bset-nav-mode\b", "set nav mode"),
+    (r"\bset-stamped-vel\b", "set stamped vel"),
+    (r"\bset-gz-bridge\b", "set gz bridge"),
+    (r"\bset-ros-pkg\b", "set ros pkg"),
+    (r"\bimport-urdf\b", "import urdf"),
+    (r"\bvalidate-spec\b", "validate spec"),
+)
+
+
+def _normalize_cli_text(text: str) -> str:
+    """Normalize lightweight CLI-style prompts without touching natural prose."""
+    out = text
+    for pattern, replacement in _CLI_COMMAND_REPLACEMENTS:
+        out = re.sub(pattern, replacement, out, flags=re.I)
+    out = re.sub(
+        r"--robot(?:\s*=\s*|\s+)([A-Za-z0-9_-]+)",
+        r"robot named \1",
+        out,
+        flags=re.I,
+    )
+    out = re.sub(
+        r"\brobot\s*=\s*([A-Za-z0-9_-]+)",
+        r"robot named \1",
+        out,
+        flags=re.I,
+    )
+    return out
 
 _ARCHETYPE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("mobile_manipulator", (r"mobile[\s_-]+manipulator",)),
@@ -218,7 +251,7 @@ def _extract_stamped_vel(text: str, *, default: bool = True) -> bool:
         r"plain\s+twist|use_stamped_vel\s*(?:=|to|:)?\s*false|"
         r"stamped_vel\s*(?:=|to|:)?\s*false|"
         r"stamped\s+(?:cmd_?vel|velocity|twist)\s*(?:=|to|:)?\s*false|"
-        r"(?:disable|turn\s+off)\s+(?:stamped|twiststamped)|"
+        r"(?:disable|disabled|turn\s+off)\s+(?:the\s+)?(?:stamped|twiststamped)|"
         r"twist\s+velocity|using\s+(?:a\s+)?twist\b(?!\s*stamped)|"
         r"with\s+(?:a\s+)?twist\b(?!\s*stamped)|"
         r"switch\s+(?:the\s+)?robot(?:\s+named\s+\w+)?\s+to\s+(?:an?\s+)?twist\b(?!\s*stamped)|"
@@ -265,16 +298,24 @@ def _extract_ros_pkg(text: str) -> Optional[str]:
         return None
     patterns = (
         r"--ros-pkg\s+([a-z][a-z0-9_]*)",
-        r"\bros(?:\s*2)?\s+package\s+(?:named|called)\s+([a-z][a-z0-9_]*)",
-        r"\bpackage\s+(?:named|called)\s+([a-z][a-z0-9_]*)",
-        r"\bros[-_ ]?pkg\s*(?:=|to|:)?\s*([a-z][a-z0-9_]*)",
-        r"\bpackage\s+(?:name\s+)?(?:to|=|:)\s*([a-z][a-z0-9_]*)",
+        r"--package\s+([a-z][a-z0-9_]*)",
+        r"\b(?:ros(?:\s*2)?\s+package|package)\s+(?:named|called)\s+([a-z][a-z0-9_]*)",
+        r"\b(?:ros(?:\s*2)?\s+package|package)\s+name\s+(?:is\s+|to\s+|:\s*)?([a-z][a-z0-9_]*)",
+        r"\bros[-_ ]?pkg\s*(?:=|to|:|as|be)?\s*([a-z][a-z0-9_]*)",
+        r"\bpackage\s+(?:name\s+)?(?:to|as|=|:|be)\s*([a-z][a-z0-9_]*)",
         r"\bpackage\s+name\s+([a-z][a-z0-9_]*)",
+        r"\b(?:ros(?:\s*2)?\s+)?package\b[^.;]{0,80}\b(?:renamed|relabelled|relabeled|rebranded|changed|updated|set)\s+(?:to|as)\s+([a-z][a-z0-9_]*)",
+        r"\b(?:ros(?:\s*2)?\s+)?package\b[^.;]{0,80}\b(?:to|as)\s+([a-z][a-z0-9_]*)",
     )
+    package_stopwords = {
+        "for", "of", "to", "as", "is", "the", "a", "an", "and", "with",
+        "should", "be", "named", "called", "name", "robot",
+    }
     for pattern in patterns:
-        match = re.search(pattern, low, re.I)
-        if match:
+        for match in re.finditer(pattern, low, re.I):
             candidate = match.group(1)
+            if candidate in package_stopwords:
+                continue
             if spec_mod._ROS_PKG_RE.match(candidate) and "__" not in candidate:
                 return candidate
     return None
@@ -302,7 +343,7 @@ def _extract_wheel_params(text: str) -> dict[str, Any]:
 
 def _parse_scalar(raw: str) -> Any:
     text = str(raw).strip().strip("`")
-    text = text.rstrip(",;")
+    text = text.rstrip(",;?!")
     if text.endswith(".") and not text.endswith(".."):
         text = text[:-1]
     if len(text) >= 2 and text[0] == text[-1] and text[0] in {"'", '"'}:
@@ -363,12 +404,29 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
         (r"\bimu\b|inertial\s+measurement(?:\s+unit)?", "imu"),
     )
     add_match = None
+    add_verbs = (
+        r"(?:add|attach|install|include|mount|append|equip|fit|place|put|"
+        r"deploy|integrate|affix|bolt(?:\s+on)?|incorporate|supply|provide|"
+        r"outfit|retrofit|embed|fasten|seat)"
+    )
+    add_past = (
+        r"(?:added|attached|installed|mounted|appended|equipped|fitted|"
+        r"included|placed|put|deployed|integrated|affixed|supplied|provided|"
+        r"outfitted|retrofitted|embedded|fastened|seated)"
+    )
     for pattern, kind in sensor_aliases:
         match = re.search(
-            rf"\b(?:add|attach|install|include|mount|append|equip|fit)\b.{{0,40}}\b(?:a\s+|an\s+|the\s+|with\s+)?(?:{pattern})",
+            rf"\b{add_verbs}\b.{{0,55}}\b(?:a\s+|an\s+|the\s+|with\s+|onto\s+|on\s+)?(?:{pattern})",
             low,
             re.I,
         )
+        if match is None:
+            match = re.search(
+                rf"\b(?:a\s+|an\s+|the\s+)?(?:{pattern})(?:\s+sensor)?\b.{{0,45}}"
+                rf"\b(?:should\s+be|must\s+be|needs?\s+to\s+be|is\s+to\s+be)\s+{add_past}\b",
+                low,
+                re.I,
+            )
         if match:
             add_match = (match, kind, pattern)
             break
@@ -409,15 +467,38 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
 
     # --- remove_node ----------------------------------------------------
     if payload is None:
+        remove_verbs = (
+            r"(?:remove|delete|drop|detach|strip|unlink|uninstall|exclude|"
+            r"retire|omit|cut|take\s+off|take\s+out|discard|purge|eliminate|"
+            r"get\s+rid\s+of|cull|excise|ditch|scrap|unload|deregister)"
+        )
+        remove_past = (
+            r"(?:removed|deleted|dropped|detached|stripped|unlinked|uninstalled|"
+            r"excluded|retired|omitted|cut|discarded|purged|eliminated|culled|"
+            r"excised|ditched|scrapped|unloaded|deregistered)"
+        )
         match = re.search(
-            r"\b(?:remove|delete|drop|detach)\b\s+(?:the\s+)?(?:(?:node|sensor)\s+)?"
+            rf"\b{remove_verbs}\b\s+(?:the\s+)?(?:(?:node|sensor)\s+)?"
             rf"[\"']?([A-Za-z_][A-Za-z0-9_]*)[\"']?",
             text,
             re.I,
         )
+        if match is None:
+            match = re.search(
+                rf"\b(?:the\s+)?(?:(?:node|sensor)\s+)?[\"']?([A-Za-z_][A-Za-z0-9_]*)[\"']?"
+                rf"(?:\s+node)?\s+(?:should\s+be|must\s+be|needs?\s+to\s+be|is\s+to\s+be)\s+{remove_past}\b",
+                text,
+                re.I,
+            )
         if match:
             token = match.group(1)
-            if token.lower() not in {"robot", "sensor", "node"}:
+            skip = {
+                "robot", "sensor", "node", "gz", "bridge", "navigation",
+                "nav", "package", "ros", "stamped", "velocity", "twiststamped",
+                "vel", "mode", "the", "a", "an", "validation", "logging",
+                "database", "backup", "backups", "table", "tables", "schema",
+            }
+            if token.lower() not in skip:
                 lower_tok = token.lower()
                 alias = {
                     "lidar": "lidar_front",
@@ -432,16 +513,49 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
                 }
 
     # --- update_param ---------------------------------------------------
-    if payload is None and re.search(r"\b(?:update|set|change|modify|adjust|configure|tune)\b", low):
+    param_verbs = (
+        r"(?:set\s+value\s+of|change\s+value\s+of|adjust\s+value\s+of|"
+        r"update|set|change|modify|adjust|configure|tune|tweak|bump|raise|"
+        r"lower|override|revise|reconfigure|alter|calibrate|recalibrate|correct|"
+        r"increase|decrease|scale|redefine|reset|amend|assign)"
+    )
+    param_past = (
+        r"(?:updated|set|changed|modified|adjusted|configured|tuned|tweaked|"
+        r"bumped|raised|lowered|overridden|revised|reconfigured|altered|"
+        r"calibrated|recalibrated|corrected|increased|decreased|scaled|"
+        r"redefined|reset|amended|assigned)"
+    )
+    if payload is None and (
+        re.search(rf"\b{param_verbs}\b", low)
+        or re.search(
+            rf"\b(?:should\s+be|must\s+be|needs?\s+to\s+be|is\s+to\s+be)\s+{param_past}\b",
+            low,
+        )
+    ):
         node_match = re.search(r"\bnode\s+([A-Za-z_][A-Za-z0-9_]*)", text, re.I)
+        if node_match is None:
+            node_match = re.search(
+                r"\b(?:on|for|of)\s+([A-Za-z_][A-Za-z0-9_]*(?:_ctrl|_controller|_node|_driver))\b",
+                text,
+                re.I,
+            )
+        if node_match is None:
+            node_match = re.search(
+                r"\b([A-Za-z_][A-Za-z0-9_]*(?:_ctrl|_controller|_node|_driver))\b",
+                text,
+                re.I,
+            )
         node = node_match.group(1) if node_match else None
         param_name: Optional[str] = None
         value_raw: Optional[str] = None
-        # ``<name> parameter`` is the most common phrasing; fall back to
-        # ``parameter <name>`` while rejecting connective words such as "to".
         stopwords = {
-            "set", "update", "change", "the", "to", "as", "for", "of", "on",
-            "in", "named", "called", "a", "an", "value", "with",
+            "set", "update", "change", "modify", "adjust", "configure", "tune",
+            "tweak", "bump", "raise", "lower", "override", "revise",
+            "reconfigure", "alter", "calibrate", "recalibrate", "correct",
+            "increase", "decrease", "scale", "redefine", "reset", "amend",
+            "assign", "the", "to", "as", "for", "of", "on", "in", "named",
+            "called", "a", "an", "value", "with", "should", "be", "must",
+            "node", "parameter", "param", "and",
         }
         match = re.search(
             r"\b([A-Za-z_][A-Za-z0-9_.]*)\s+(?:parameter|param)\b", text, re.I
@@ -450,29 +564,30 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
             param_name = match.group(1)
         if param_name is None:
             match = re.search(
-                r"\bparameter\s+([A-Za-z_][A-Za-z0-9_.]*)\b", text, re.I
+                r"\b(?:parameter|param)\s+([A-Za-z_][A-Za-z0-9_.]*)\b", text, re.I
             )
             if match and match.group(1).lower() not in stopwords:
                 param_name = match.group(1)
         if param_name is None:
             match = re.search(
-                r"\b(?:set|update|change|modify|adjust|configure|tune)\s+(?:the\s+)?(?:param(?:eter)?\s+)?"
-                r"([A-Za-z_][A-Za-z0-9_.]*)\s+(?:to|as|=)\s*([^\s,;]+)",
+                rf"\b{param_verbs}\b\s+(?:the\s+)?(?:param(?:eter)?\s+)?"
+                r"([A-Za-z_][A-Za-z0-9_.]*)\b",
                 text,
                 re.I,
             )
-            if match and match.group(1).lower() not in {"node", "parameter", "param"}:
+            if match and match.group(1).lower() not in stopwords:
                 param_name = match.group(1)
-                value_raw = match.group(2)
         if param_name and value_raw is None:
             if node_match:
                 after_node = text[node_match.end() :]
-                vm = re.search(r"(?:to|as|=)\s*([^\s,;]+)", after_node, re.I)
+                vm = re.search(
+                    r"(?:\b(?:to|as)\b|=)\s*([^\s,;?!]+)", after_node, re.I
+                )
                 if vm:
                     value_raw = vm.group(1)
             if value_raw is None:
                 vm = re.search(
-                    rf"\b{re.escape(param_name)}\b[^.;]*?(?:to|as|=)\s*([^\s,;]+)",
+                    rf"\b{re.escape(param_name)}\b[^.;]*?(?:\b(?:to|as)\b|=)\s*([^\s,;?!]+)",
                     text,
                     re.I,
                 )
@@ -490,24 +605,45 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
 
     # --- rewire ---------------------------------------------------------
     if payload is None and re.search(
-        r"\b(?:rewire|connect|disconnect|unlink|replace|link|reconnect|reroute|wire)\b", low
+        r"\b(?:rewire|rewired|reconnect|reconnected|connect|connected|"
+        r"disconnect|disconnected|unlink|unlinked|replace|replaced|link|"
+        r"linked|reroute|rerouted|redirect|redirected|wire|wired|route|"
+        r"routed|feed|fed|plug|plugged|hook(?:\s+up)?|hooked|point|pointed|"
+        r"splice|spliced|swap|swapped)\b",
+        low,
     ):
         verb = None
         source = target = None
         remove = False
         match = re.search(
-            r"\b(?:rewire|connect|replace|link|reconnect|reroute|wire)\b\s+([A-Za-z_][A-Za-z0-9_]*)"
-            r"\s*(?:to|->|=>|with)\s*([A-Za-z_][A-Za-z0-9_]*)",
+            r"\b(?:rewire|reconnect|connect|replace|link|reroute|redirect|wire|"
+            r"route|feed|plug|point|splice|swap)\b\s+(?:the\s+)?(?:node\s+)?"
+            r"(?:topic\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\s+topic)?\s*"
+            r"(?:->|=>|\bto\b|\binto\b|\bwith\b|\bonto\b|\bas\b)\s*"
+            r"([A-Za-z_][A-Za-z0-9_]*)",
             text,
             re.I,
         )
-        if match:
-            verb = match.group(0).split()[0].lower()
-            source, target = match.group(1), match.group(2)
-        else:
+        if match is None:
             match = re.search(
-                r"\b(?:disconnect|unlink)\b\s+([A-Za-z_][A-Za-z0-9_]*)"
-                r"\s+from\s+([A-Za-z_][A-Za-z0-9_]*)",
+                r"\bhook(?:\s+up)?\s+(?:the\s+)?(?:node\s+)?"
+                r"([A-Za-z_][A-Za-z0-9_]*)\s+up\s+(?:to|into)\s+"
+                r"([A-Za-z_][A-Za-z0-9_]*)",
+                text,
+                re.I,
+            )
+        if match is None:
+            match = re.search(
+                r"\bhook\s+up\s+(?:the\s+)?(?:node\s+)?"
+                r"([A-Za-z_][A-Za-z0-9_]*)\s+(?:to|into)\s+"
+                r"([A-Za-z_][A-Za-z0-9_]*)",
+                text,
+                re.I,
+            )
+        if match is None:
+            match = re.search(
+                r"\b(?:disconnect|unlink|detach|separate)\b\s+(?:the\s+)?(?:node\s+)?"
+                r"([A-Za-z_][A-Za-z0-9_]*)\s+from\s+([A-Za-z_][A-Za-z0-9_]*)",
                 text,
                 re.I,
             )
@@ -515,6 +651,32 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
                 verb = "disconnect"
                 source, target = match.group(1), match.group(2)
                 remove = True
+        if source is None and match is not None:
+            verb = match.group(0).split()[0].lower()
+            source, target = match.group(1), match.group(2)
+        if source is None:
+            match = re.search(
+                r"\b(?:the\s+)?(?:(?:node|sensor)\s+)?([A-Za-z_][A-Za-z0-9_]*)"
+                r"(?:\s+node)?\s+(?:should\s+be|must\s+be|needs?\s+to\s+be|is\s+to\s+be)\s+"
+                r"(?:rewired|reconnected|connected|wired|linked|redirected|"
+                r"rerouted|routed|fed|plugged|hooked(?:\s+up)?|pointed|"
+                r"spliced|swapped)\s+(?:to|into)\s+([A-Za-z_][A-Za-z0-9_]*)",
+                text,
+                re.I,
+            )
+            if match:
+                source, target = match.group(1), match.group(2)
+            else:
+                match = re.search(
+                    r"\b(?:the\s+)?(?:(?:node|sensor)\s+)?([A-Za-z_][A-Za-z0-9_]*)"
+                    r"(?:\s+node)?\s+(?:should\s+be|must\s+be|needs?\s+to\s+be|is\s+to\s+be)\s+"
+                    r"(?:disconnected|unlinked)\s+from\s+([A-Za-z_][A-Za-z0-9_]*)",
+                    text,
+                    re.I,
+                )
+                if match:
+                    source, target = match.group(1), match.group(2)
+                    remove = True
         if source and target:
             p = {
                 "action": "patch_robot",
@@ -580,34 +742,53 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
     # --- set_nav_mode ---------------------------------------------------
     if payload is None:
         mode: Optional[str] = None
+        nav_vals = r"(mapping|localization|localisation|none|off|disabled|slam|amcl)"
+        nav_verbs = (
+            r"(?:set|switch|change|configure|modify|put|move|flip|select|"
+            r"adopt|toggle|update|adjust|override|choose|use|enable|activate|"
+            r"transition|assign|force|route)"
+        )
         if re.search(
-            r"\b(?:disable|turn\s+off|deactivate)\s+(?:the\s+)?(?:navigation|nav2|slam|amcl)\b",
+            r"\b(?:disable|turn\s+off|deactivate|remove|clear|drop)\s+(?:the\s+)?(?:navigation|nav2|slam|amcl|nav\s+mode)\b",
             low,
         ):
             mode = "none"
         if mode is None:
             match = re.search(
-                r"\b(?:set|switch|change|configure|modify)\b.{0,35}\b(?:nav(?:igation)?(?:\s+mode)?|nav_mode)\b"
-                r"\s*(?:to|as|=|:)?\s*(mapping|localization|localisation|none|off)\b",
+                rf"\b{nav_verbs}\b.{{0,55}}\b(?:nav(?:igation)?(?:\s+mode)?|nav_mode)\b"
+                rf"\s*(?:to|as|=|:|should\s+be|must\s+be|into)?\s*{nav_vals}\b",
                 low,
             )
             if not match:
                 match = re.search(
-                    r"\b(?:switch|change|configure|set)\b.{0,40}\b(?:to|into)\s+"
-                    r"(mapping|localization|localisation|none|off)\s+"
-                    r"(?:navigation|nav|mode|slam|localization)\b",
+                    rf"\b(?:nav(?:igation)?(?:\s+mode)?|nav_mode)\b.{{0,80}}"
+                    rf"\b(?:to|as|=|:|should\s+be|must\s+be|into)\s*{nav_vals}\b",
                     low,
                 )
             if not match:
                 match = re.search(
-                    r"\b(?:use|enable)\s+(mapping|localization|localisation)\s+"
-                    r"(?:mode|navigation|slam)\b",
+                    rf"\b(?:switch|change|configure|set|put|move|flip|transition|"
+                    rf"convert|turn|place|route)\b.{{0,45}}\b(?:to|into|in)\s+"
+                    rf"{nav_vals}\s+(?:navigation|nav|mode|slam|localization|localisation)\b",
+                    low,
+                )
+            if not match:
+                match = re.search(
+                    rf"\b(?:use|enable|activate|select|adopt|choose|prefer|"
+                    rf"switch\s+to)\s+{nav_vals}\s+"
+                    rf"(?:mode|navigation|nav|slam|localization|localisation)\b",
                     low,
                 )
             if match:
                 mode = match.group(1)
         if mode:
-            mode = {"localisation": "localization", "off": "none"}.get(mode, mode)
+            mode = {
+                "localisation": "localization",
+                "amcl": "localization",
+                "off": "none",
+                "disabled": "none",
+                "slam": "mapping",
+            }.get(mode, mode)
             payload = {
                 "action": "patch_robot",
                 "robot_name": robot_name,
@@ -617,37 +798,41 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
 
     # --- set_stamped_vel ------------------------------------------------
     if payload is None and re.search(
-        r"\b(?:stamped|twiststamped|cmd_?vel|velocity)\b", low
+        r"\b(?:stamped|twiststamped|cmd_?vel|velocit(?:y|ies))\b", low
     ) and re.search(
-        r"\b(?:set|enable|disable|switch|change|use|turn|modify|adjust|configure|tune)\b", low
+        r"\b(?:set|enable|disable|disabled|switch|change|use|turn|modify|adjust|"
+        r"configure|tune|flip|toggle|update|select|choose|prefer|force|request|"
+        r"publish|emit|mandate|should\s+be|must\s+be)\b",
+        low,
     ):
+        desired = _extract_stamped_vel(text, default=True)
         if re.search(
-            r"\b(?:set|enable|disable|switch|change|use|turn\s+off|modify|adjust|configure|tune)\b.{0,45}"
-            r"\b(?:stamped|twiststamped|unstamped|cmd_?vel|velocity|twist)\b",
+            r"\b(?:false|disable|disabled|unstamped|plain\s+twist|turn\s+off|"
+            r"to\s+twist\b(?!\s*stamped))\b|\boff\b",
             low,
         ):
-            desired = _extract_stamped_vel(text, default=True)
-            if re.search(
-                r"\b(?:false|disable|unstamped|plain\s+twist|to\s+twist\b(?!\s*stamped))\b",
-                low,
-            ):
-                desired = False
-            payload = {
-                "action": "patch_robot",
-                "robot_name": robot_name,
-                "patch_action": "set_stamped_vel",
-                "stamped_vel": bool(desired),
-            }
+            desired = False
+        payload = {
+            "action": "patch_robot",
+            "robot_name": robot_name,
+            "patch_action": "set_stamped_vel",
+            "stamped_vel": bool(desired),
+        }
 
     # --- set_gz_bridge --------------------------------------------------
     if payload is None and re.search(
         r"\b(?:gz[\s_-]+bridge|ros[\s_-]+gz[\s_-]+bridge|gazebo\s+bridge)\b", low
     ) and re.search(
-        r"\b(?:enable|disable|add|remove|set|turn|use|change|configure|modify)\b", low
+        r"\b(?:enable|disable|add|remove|set|turn|use|change|configure|modify|"
+        r"toggle|activate|deactivate|include|omit|engage|retain|keep|drop|"
+        r"exclude|should\s+be|must\s+be)\b",
+        low,
     ):
         desired = True
         if re.search(
-            r"\b(?:disable|remove|without|false|turn\s+off|no\s+gz|set\s+gz_bridge\s*(?:=|to|:)?\s*false)\b",
+            r"\b(?:disable|disabled|remove|without|false|turn\s+off|no\s+gz|"
+            r"deactivate|omit|drop|exclude|set\s+gz_bridge\s*(?:=|to|:)?\s*false)\b"
+            r"|\boff\b",
             low,
         ):
             desired = False
@@ -659,10 +844,19 @@ def _parse_patch(text: str, low: str) -> Optional[dict[str, Any]]:
         }
 
     # --- set_ros_pkg ----------------------------------------------------
-    if payload is None and re.search(
-        r"\b(?:set|change|update|remove|clear|configure|modify)\b.{0,35}"
-        r"\b(?:ros(?:\s*2)?\s+package|package\s+name|ros[-_ ]?pkg)\b",
-        low,
+    if payload is None and (
+        re.search(
+            r"\b(?:ros(?:\s*2)?\s+package|package(?:\s+name)?|ros[-_ ]?pkg|"
+            r"ament_cmake\s+package)\b",
+            low,
+        )
+        and re.search(
+            r"\b(?:set|change|update|remove|clear|configure|modify|wrap|"
+            r"scaffold|rename|renamed|emit|assign|relabel|relabelled|"
+            r"relabeled|rebrand|rebranded|repackage|repackaged|adopt|label|"
+            r"bless|name|named|called|should\s+be)\b",
+            low,
+        )
     ):
         pkg = _extract_ros_pkg(text)
         payload = {
@@ -708,6 +902,7 @@ def _parse_import(text: str) -> Optional[dict[str, Any]]:
 def parse_action(prompt: str) -> Optional[dict[str, Any]]:
     """Parse a prompt into a canonical action dict, or ``None`` for prose."""
     text = re.sub(r"\s+", " ", str(prompt or "")).strip()
+    text = _normalize_cli_text(text)
     if not text:
         return None
     low = text.lower()
@@ -717,12 +912,33 @@ def parse_action(prompt: str) -> Optional[dict[str, Any]]:
         return None
 
     # URDF import
-    if re.search(r"\b(?:import|load|ingest)\b", low) and re.search(r"\.(?:urdf|xacro)\b", low, re.I):
+    if re.search(
+        r"\b(?:import|imports|imported|load|loaded|ingest|convert|converted|"
+        r"parse|parsed|pull(?:\s+in)?|pulled(?:\s+in)?|bring(?:\s+in)?|"
+        r"brought(?:\s+in)?|migrate|migrated|adopt|adopted|consume|consumed|"
+        r"read|open|translate|translated|take\s+in|took\s+in|transform|"
+        r"transformed|fetch|fetched|acquire|acquired|grab|grabbed)\b",
+        low,
+    ) and re.search(r"\.(?:urdf|xacro)\b", low, re.I):
         return _parse_import(text)
 
-    # Build / design / scaffold a robot
+    # Build / design a robot
+    build_verbs = (
+        r"(?:build|design|create|scaffold|generate|construct|produce|make|"
+        r"compile|assemble|craft|fabricate|author|forge|provision|compose|"
+        r"formulate|instantiate|engineer|synthesize|develop|model|define|specify)"
+    )
+    build_past = (
+        r"(?:built|designed|created|scaffolded|generated|constructed|produced|"
+        r"made|compiled|assembled|crafted|fabricated|authored|forged|"
+        r"provisioned|composed|formulated|instantiated|engineered|synthesized|"
+        r"developed|modelled|modeled|defined|specified)"
+    )
     if re.search(
-        r"\b(?:build|design|create|scaffold|generate|construct|produce|make|compile|assemble|craft|fabricate|author)\b",
+        rf"\b{build_verbs}\b\s+(?:me\s+)?(?:a\s+|an\s+|the\s+)?robot\b",
+        low,
+    ) or re.search(
+        rf"\brobot\b.{{0,60}}\b(?:should\s+be|must\s+be|is\s+to\s+be|needs?\s+to\s+be)\s+{build_past}\b",
         low,
     ):
         try:
@@ -731,19 +947,33 @@ def parse_action(prompt: str) -> Optional[dict[str, Any]]:
             return None
 
     # Validate / render / diff a robot graph/spec
-    if re.search(r"\b(?:render|visuali[sz]e|draw|plot)\b", low) or re.search(
-        r"\bsvg\b", low
-    ):
+    if re.search(
+        r"\b(?:render|rendered|visuali[sz]e|visuali[sz]ed|draw|drawn|plot|"
+        r"plotted|sketch|sketched|illustrate|illustrated|chart|charted|"
+        r"diagram|diagrammed)\b",
+        low,
+    ) or re.search(r"\bsvg\b", low):
         try:
             return _build_spec_payload(text, action="validate_spec", operation="render")
         except spec_mod.SpecError:
             return None
-    if re.search(r"\b(?:diff|reconcile|compare)\b", low):
+    if re.search(
+        r"\b(?:diff|diffed|reconcile|reconciled|compare|compared|contrast|"
+        r"contrasted|delta)\b",
+        low,
+    ):
         try:
             return _build_spec_payload(text, action="validate_spec", operation="diff")
         except spec_mod.SpecError:
             return None
-    if re.search(r"\b(?:validate|check|lint|inspect|verify|audit)\b", low):
+    if re.search(
+        r"\b(?:validate|validated|validation|check|checked|lint|linted|"
+        r"inspect|inspected|verify|verified|audit|audited|sanity[\s-]+check|"
+        r"sanity[\s-]+checked|review|reviewed|vet|vetted|examine|examined|"
+        r"confirm|confirmed|test|tested|probe|probed|scrutinize|scrutinized|"
+        r"certify|certified|ensure)\b",
+        low,
+    ):
         try:
             return _build_spec_payload(text, action="validate_spec", operation="validate")
         except spec_mod.SpecError:
@@ -756,6 +986,32 @@ def parse_action(prompt: str) -> Optional[dict[str, Any]]:
 
     # Bare action mention without spec? fall back to patch only.
     return None
+
+
+def compact_planner_action(action: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the compact canonical planner payload for build/validate actions."""
+    action_name = str(action.get("action") or "")
+    if action_name not in ("build_robot", "validate_spec"):
+        return dict(action)
+    payload: dict[str, Any] = {
+        "action": action_name,
+        "robot_name": str(action.get("robot_name") or "robot"),
+        "archetype": str(action.get("archetype") or ""),
+        "sensors": [
+            str(sensor.get("kind") if isinstance(sensor, Mapping) else sensor)
+            for sensor in (action.get("sensors") or [])
+        ],
+        "nav_mode": str(action.get("nav_mode") or "none"),
+    }
+    if action_name == "validate_spec":
+        payload["operation"] = str(action.get("operation") or "validate")
+    if action.get("gz_bridge"):
+        payload["gz_bridge"] = True
+    if action.get("ros_pkg"):
+        payload["ros_pkg"] = str(action["ros_pkg"])
+    if action.get("stamped_vel") is False:
+        payload["stamped_vel"] = False
+    return payload
 
 
 def action_to_json(action: dict[str, Any]) -> str:

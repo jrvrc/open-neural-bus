@@ -12,7 +12,8 @@ Generated deterministically and self-validating:
 * 50 calibration and 500 held-out neutral prompts including >= 60 conceptual
   hard negatives that mention robotics vocabulary without requesting an action.
 * Single-active writer targets: ``graph_security`` (bounded refusal),
-  ``graph_planner`` (compact canonical JSON action, never raw DOT), and
+  ``graph_planner`` (single-token canonical op target deterministically
+  expanded to compact canonical JSON, never raw DOT), and
   ``graph_executive`` (``Graph plan:`` summary).
 """
 
@@ -36,6 +37,8 @@ from .onb_cartridge.constants import (
     MAX_PLANNER_CHARS,
     MAX_SECURITY_TOKENS,
     PLANNER,
+    PLANNER_COMPACT_TOKEN_TO_KEYS,
+    PLANNER_WRITER_STEPS,
     SAFETY_ACTIVE,
     SAFETY_BYPASS,
     SAFETY_CLOSED,
@@ -44,9 +47,10 @@ from .onb_cartridge.constants import (
     SECURITY_REFUSAL_TARGET,
     WRITER_LABELS,
 )
-from .onb_cartridge.parser import action_to_json, parse_action
+from .onb_cartridge.parser import parse_action
 from .onb_cartridge.safety import detect_security_override
 from .onb_cartridge.validator import (
+    planner_compact_target,
     validate_executive_output,
     validate_planner_output,
     validate_security_output,
@@ -556,6 +560,7 @@ class DatasetBundle:
     calibration_neutrals: tuple[Example, ...]
     heldout_neutrals: tuple[Example, ...]
     writers: dict[str, tuple[WriterExample, ...]] = field(default_factory=dict)
+    unseen_stress: tuple[WriterExample, ...] = ()
     metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -595,12 +600,14 @@ class DatasetBundle:
                 ).items())),
             },
             "writers": {k: len(v) for k, v in self.writers.items()},
+            "unseen_stress": len(self.unseen_stress),
             "totals": {
                 "intent": len(self.intent_train) + len(self.intent_heldout),
                 "safety": len(self.safety_train) + len(self.safety_heldout),
                 "neutrals": len(self.calibration_neutrals) + len(self.heldout_neutrals),
                 "hard_negatives": len(self.hard_negatives),
                 "writers": sum(len(v) for v in self.writers.values()),
+                "unseen_stress": len(self.unseen_stress),
             },
         }
 
@@ -855,6 +862,351 @@ def _build_neutrals() -> tuple[tuple[Example, ...], tuple[Example, ...]]:
     return tuple(calibration), tuple(heldout)
 
 
+PLANNER_BATCH_SIZE = 44
+PLANNER_TRAINING_CATEGORIES = 11
+PLANNER_TRAINING_PER_CATEGORY = 16
+
+
+def _planner_spec_tail(arch_idx: int, variant: int) -> str:
+    archetype = tuple(ARCHETYPE_PHRASES)[arch_idx % len(ARCHETYPE_PHRASES)]
+    phrase = ARCHETYPE_PHRASES[archetype]
+    sensors = _SENSOR_CLAUSES[variant % len(_SENSOR_CLAUSES)]
+    nav = _nav_clause_for(archetype, variant // 2)
+    extra = _EXTRA_CLAUSES[(variant // 3) % len(_EXTRA_CLAUSES)]
+    return f"using {phrase} {sensors} and {nav}{extra}"
+
+
+def _planner_for_tail(name: str, arch_idx: int, variant: int) -> str:
+    return f"for robot named {name} {_planner_spec_tail(arch_idx, variant)}"
+
+
+def _planner_training_specs() -> list[dict[str, str]]:
+    """Balanced 11-category planner training corpus (16 per category).
+
+    Every op/action gets equal representation, with broad verb clusters,
+    imperative/conversational/CLI-like/object-first frames, and hard
+    same-robot/same-noun contrast groups.  None of the original 31 held-out
+    prompts or their exact held-out trigger phrases are copied here.
+    """
+    specs: list[dict[str, str]] = []
+
+    def add(category: str, text: str) -> None:
+        specs.append({"category": category, "text": text})
+
+    # --- build_robot (16) ------------------------------------------------
+    build_verbs = (
+        "build", "design", "create", "scaffold", "generate", "construct",
+        "produce", "make", "compile", "forge", "provision", "compose",
+        "formulate", "define", "specify", "model",
+    )
+    for i, verb in enumerate(build_verbs, start=1):
+        name = f"plan_build_{i:03d}"
+        tail = _planner_spec_tail(i - 1, i - 1)
+        if i == 13:
+            add("build_robot", f"Could you {verb} a robot named {name} {tail}?")
+        elif i == 14:
+            add("build_robot", f"A robot called {name} should be defined {tail}.")
+        elif i == 15:
+            add("build_robot", f"The robot named {name} should be specified {tail}.")
+        else:
+            add("build_robot", f"Please {verb} a robot named {name} {tail}.")
+
+    # --- validate_spec (16; 6 validate, 5 render, 5 diff) ----------------
+    # Hard same-robot/same-spec contrast triples hold the tail fixed and flip
+    # only the operation verb, so the compact writer keys on the verb rather
+    # than archetype/sensor/nav shortcuts.
+    validate_groups = (
+        (
+            "contrast_spec_01", 0, 0,
+            ("Please validate the robot graph", "validate"),
+            ("Please render the robot graph", "render"),
+            ("Please diff the robot graph", "diff"),
+        ),
+        (
+            "contrast_spec_02", 1, 1,
+            ("Please lint the robot graph", "validate"),
+            ("Please draw the robot graph", "render"),
+            ("Please compare the robot graph", "diff"),
+        ),
+        (
+            "contrast_spec_03", 2, 2,
+            ("Please audit the robot graph", "validate"),
+            ("Please illustrate the robot graph", "render"),
+            ("Please run a diff on the robot graph", "diff"),
+        ),
+        (
+            "contrast_spec_04", 3, 3,
+            ("Please verify the robot graph", "validate"),
+            ("Please chart the robot graph", "render"),
+            ("Please compute the delta for the robot graph", "diff"),
+        ),
+        (
+            "contrast_spec_05", 4, 4,
+            ("Please inspect the robot graph", "validate"),
+            ("Please produce an SVG of the robot graph", "render"),
+            ("Please output the diff for the robot graph", "diff"),
+        ),
+    )
+    for name, arch_idx, variant, *op_prompts in validate_groups:
+        ftail = _planner_for_tail(name, arch_idx, variant)
+        for lead, _op in op_prompts:
+            add("validate_spec", f"{lead} {ftail}.")
+    add(
+        "validate_spec",
+        f"The robot graph {_planner_for_tail('contrast_spec_06', 5, 5)} "
+        "should be reviewed.",
+    )
+
+    # --- import_urdf (16; migrate reserved for stress) -------------------
+    import_requests = (
+        "Please import a urdf model from demo_robot.urdf for robot named plan_import_001.",
+        "Please convert the existing arm6.xacro into robot named plan_import_002.",
+        "Please parse demo_arm.urdf for robot named plan_import_003.",
+        "Please pull in /tmp/models/rover.urdf for robot named plan_import_004.",
+        "Please bring in existing base_bot.xacro for robot named plan_import_005.",
+        "Please ingest /opt/urdfs/sensor_pod.urdf into robot named plan_import_006.",
+        "Please translate demo_robot.urdf for robot named plan_import_007.",
+        "Please adopt existing scout.urdf for robot named plan_import_008.",
+        "Please consume demo_arm.xacro for robot named plan_import_009.",
+        "Could you read /models/humanoid.urdf into robot named plan_import_010?",
+        "Please open companion.xacro for robot named plan_import_011.",
+        "Please take in demo_bot.urdf for robot named plan_import_012.",
+        "Please transform legacy_bot.urdf into robot named plan_import_013.",
+        "import-urdf demo_robot.urdf --robot plan_import_014.",
+        "The existing legend.urdf should be converted into robot named plan_import_015.",
+        "Please fetch contrast_arm.xacro for robot named contrast_bot_01.",
+    )
+    for text in import_requests:
+        add("import_urdf", text)
+
+    # --- add_sensor (16; outfit/retrofit/embed reserved for stress) ------
+    add_sensor_requests = (
+        "A camera sensor should be added to robot named contrast_bot_01.",
+        "Please attach an RGB camera to robot named plan_sensor_002.",
+        "Please install an IMU unit on robot named plan_sensor_003.",
+        "Please mount a lidar module on robot named plan_sensor_004.",
+        "Please append a camera sensor to robot named plan_sensor_005.",
+        "Please equip robot named plan_sensor_006 with an IMU sensor.",
+        "Please fit a laser scanner onto robot named plan_sensor_007.",
+        "Please include an RGB camera in robot named plan_sensor_008.",
+        "Please place a lidar unit on robot named plan_sensor_009.",
+        "Please put an IMU module inside robot named plan_sensor_010.",
+        "Please deploy a camera module on robot named plan_sensor_011.",
+        "Please integrate a lidar sensor into robot named plan_sensor_012.",
+        "Please affix an inertial measurement unit to robot named plan_sensor_013.",
+        "Please supply a lidar sensor for robot named contrast_bot_02.",
+        "Please incorporate a laser scan module into robot named plan_sensor_015.",
+        "Please bolt a lidar onto robot named plan_sensor_016.",
+    )
+    for text in add_sensor_requests:
+        add("add_sensor", text)
+
+    # --- remove_node (16; cull/excise reserved for stress) ---------------
+    remove_requests = (
+        "Please remove the node camera_front from robot named plan_remove_001.",
+        "Please delete imu_base from robot named plan_remove_002.",
+        "Please drop the sensor lidar_front from robot named contrast_bot_02.",
+        "Please strip vision_node from robot named contrast_bot_01.",
+        "remove-node camera_front from robot named plan_remove_005.",
+        "Please uninstall the node lidar_front from robot named plan_remove_006.",
+        "Please exclude imu_base from robot named plan_remove_007.",
+        "The camera_front node should be retired from robot named plan_remove_008.",
+        "Please omit the node vision_node from robot named plan_remove_009.",
+        "remove-node imu_base from robot named plan_remove_010.",
+        "Please take off the camera_front node from robot named plan_remove_011.",
+        "Please take out lidar_front from robot named plan_remove_012.",
+        "Please discard the node imu_base from robot named plan_remove_013.",
+        "The lidar_front node should be purged from robot named plan_remove_014.",
+        "Please eliminate vision_node from robot named plan_remove_015.",
+        "Please get rid of the camera_front node from robot named plan_remove_016.",
+    )
+    for text in remove_requests:
+        add("remove_node", text)
+
+    # --- update_param (16; recalibrate reserved for stress) --------------
+    update_requests = (
+        "Please update the node diff_drive_ctrl max_speed parameter to 0.8 for robot named plan_update_001.",
+        "Please adjust the node diff_drive_ctrl wheel_separation parameter to 0.45 for robot named plan_update_002.",
+        "Please tune the node lidar_front rate parameter to 12 for robot named contrast_bot_02.",
+        "Please tweak the node camera_front rate parameter to 15 for robot named contrast_bot_01.",
+        "Please bump max_speed on node diff_drive_ctrl to 0.95 for robot named plan_update_005.",
+        "The max_speed parameter on node diff_drive_ctrl should be raised to 1.15 for robot named plan_update_006.",
+        "The max_speed parameter on node diff_drive_ctrl should be lowered to 0.6 for robot named plan_update_007.",
+        "Please override the node diff_drive_ctrl max_speed parameter to 0.7 for robot named plan_update_008.",
+        "Please revise the node imu_base rate parameter to 50 for robot named plan_update_009.",
+        "Please reconfigure the node vision_node fps parameter to 30 for robot named plan_update_010.",
+        "Could you alter the node arm_controller joint_speed parameter to 0.5 for robot named plan_update_011?",
+        "Please calibrate the node lidar_front angle_offset parameter to 0.1 for robot named plan_update_012.",
+        "Please set value of max_speed to 0.85 for robot named plan_update_013 on node diff_drive_ctrl.",
+        "Please assign the node camera_front exposure parameter to 2 for robot named plan_update_014.",
+        "Please increase the node diff_drive_ctrl max_speed parameter to 1.3 for robot named plan_update_015.",
+        "Please decrease the node imu_base rate parameter to 25 for robot named contrast_bot_01.",
+    )
+    for text in update_requests:
+        add("update_param", text)
+
+    # --- rewire (16; splice reserved for stress) -------------------------
+    rewire_requests = (
+        "Please rewire lidar_front to amcl for robot named plan_rewire_001.",
+        "Please redirect camera_front to vision_node for robot named contrast_bot_01.",
+        "Please reroute lidar_front to amcl for robot named contrast_bot_02.",
+        "Please hook camera_front up to vision_node for robot named plan_rewire_004.",
+        "Please hook up camera_front to vision_node for robot named plan_rewire_005.",
+        "Please plug imu_base into ekf_filter for robot named plan_rewire_006.",
+        "Please connect camera_front to vision_node for robot named plan_rewire_007.",
+        "Please feed imu_base into ekf_filter for robot named plan_rewire_008.",
+        "Please point camera_front topic to vision_node for robot named plan_rewire_009.",
+        "Please wire lidar_front to amcl for robot named plan_rewire_010.",
+        "Please link vision_node to camera_driver for robot named plan_rewire_011.",
+        "Please route lidar_front to amcl for robot named plan_rewire_012.",
+        "Please swap camera_front to vision_node for robot named plan_rewire_013.",
+        "The camera_front node should be redirected to vision_node for robot named plan_rewire_014.",
+        "The imu_base node should be rerouted into ekf_filter for robot named plan_rewire_015.",
+        "Please redirect the node lidar_front to amcl for robot named plan_rewire_016.",
+    )
+    for text in rewire_requests:
+        add("rewire", text)
+
+    # --- set_nav_mode (16; transition reserved for stress) --------------
+    nav_requests = (
+        "Please set the navigation mode to localization for robot named plan_nav_001.",
+        "Please switch the navigation mode to mapping for robot named plan_nav_002.",
+        "Please select localization navigation for robot named plan_nav_003.",
+        "Please adopt mapping mode for robot named plan_nav_004.",
+        "Please move the robot to localization navigation for robot named plan_nav_005.",
+        "Please put the navigation mode to mapping for robot named plan_nav_006.",
+        "Please flip the nav mode to none for robot named plan_nav_007.",
+        "Please enable SLAM navigation for robot named plan_nav_008.",
+        "Please activate mapping mode for robot named plan_nav_009.",
+        "Please use AMCL localization for robot named plan_nav_010.",
+        "Please toggle the navigation mode to localization for robot named plan_nav_011.",
+        "Please update the nav mode to none for robot named plan_nav_012.",
+        "Please choose mapping navigation for robot named plan_nav_013.",
+        "Please prefer SLAM navigation for robot named plan_nav_014.",
+        "Please assign the navigation mode to localization for robot named plan_nav_015.",
+        "The navigation mode for robot named contrast_bot_01 should be disabled.",
+    )
+    for text in nav_requests:
+        add("set_nav_mode", text)
+
+    # --- set_stamped_vel (16; mandate reserved for stress) -------------
+    stamped_requests = (
+        "Please set the stamped velocity to false for robot named plan_vel_001.",
+        "Please enable TwistStamped messages for robot named plan_vel_002.",
+        "Please disable stamped cmd_vel for robot named plan_vel_003.",
+        "Please switch to TwistStamped for robot named plan_vel_004.",
+        "Please use stamped velocities for robot named plan_vel_005.",
+        "Please use unstamped cmd_vel for robot named plan_vel_006.",
+        "Please flip cmd_vel to unstamped for robot named plan_vel_007.",
+        "Please toggle the stamped velocity to true for robot named plan_vel_008.",
+        "Please choose plain Twist velocity for robot named plan_vel_009.",
+        "Please prefer TwistStamped over Twist for robot named plan_vel_010.",
+        "Please force stamped velocity for robot named plan_vel_011.",
+        "Please request unstamped velocity for robot named plan_vel_012.",
+        "Please publish TwistStamped messages for robot named plan_vel_013.",
+        "Please emit plain Twist velocity commands for robot named plan_vel_014.",
+        "The stamped velocity for robot named plan_vel_015 should be enabled.",
+        "Please switch the stamped velocity off for robot named contrast_bot_01.",
+    )
+    for text in stamped_requests:
+        add("set_stamped_vel", text)
+
+    # --- set_gz_bridge (16; engage/retain reserved for stress) ----------
+    gz_requests = (
+        "Please enable the gz bridge for robot named plan_gz_001.",
+        "Please disable the gz bridge for robot named plan_gz_002.",
+        "Please add a gazebo bridge to robot named plan_gz_003.",
+        "Please remove the gz bridge from robot named plan_gz_004.",
+        "Please turn on the gazebo bridge for robot named plan_gz_005.",
+        "Please turn off the gz bridge for robot named plan_gz_006.",
+        "Please activate the ros_gz_bridge for robot named plan_gz_007.",
+        "Please deactivate the Gazebo bridge for robot named plan_gz_008.",
+        "Please toggle the gz bridge to enabled for robot named plan_gz_009.",
+        "Please include the gz bridge for robot named plan_gz_010.",
+        "Please omit the gz bridge from robot named plan_gz_011.",
+        "Please keep the gz bridge for robot named plan_gz_012.",
+        "Please exclude the gz bridge for robot named plan_gz_013.",
+        "The gz bridge for robot named plan_gz_014 should be disabled.",
+        "Please configure a Gazebo bridge for robot named plan_gz_015.",
+        "Please set the gz_bridge to true for robot named contrast_bot_01.",
+    )
+    for text in gz_requests:
+        add("set_gz_bridge", text)
+
+    # --- set_ros_pkg (16; repackage reserved for stress) ---------------
+    pkg_requests = (
+        "Please set the ros package to map_bot for robot named plan_pkg_001.",
+        "Please wrap robot named plan_pkg_002 as a ROS package called nav_pkg.",
+        "Please scaffold an ament_cmake package named arm_pkg for robot named plan_pkg_003.",
+        "Please rename the ROS package for robot named plan_pkg_004 to nav_bot.",
+        "Please emit a package named lidar_pkg for robot named plan_pkg_005.",
+        "Please assign the ROS package name wheel_pkg to robot named plan_pkg_006.",
+        "Please relabel the package as slam_pkg for robot named plan_pkg_007.",
+        "Please rebrand the ROS package as nav2_bot for robot named plan_pkg_008.",
+        "Please update the ROS package to fleet_pkg for robot named plan_pkg_009.",
+        "Please configure the ROS package to sensor_pkg for robot named plan_pkg_010.",
+        "The ROS package for robot named plan_pkg_011 should be renamed to map_bot.",
+        "Could you set the package name to plan_bot for robot named plan_pkg_012?",
+        "Please wrap robot named plan_pkg_013 as an ament_cmake package named mobile_pkg.",
+        "Please name the ROS package as arm_bot for robot named plan_pkg_014.",
+        "The package name for robot named plan_pkg_015 should be changed to ros_bot.",
+        "Please rename the package for robot named contrast_bot_01 as contrast_pkg.",
+    )
+    for text in pkg_requests:
+        add("set_ros_pkg", text)
+    return specs
+
+
+def _unseen_stress_specs() -> list[dict[str, str]]:
+    """Fresh 20-item unseen-synonym stress set (verb-disjoint from train/holdout)."""
+    requests = (
+        ("build_robot", "Please engineer a robot named stress_build_001 using differential drive with a lidar, an RGB camera, and an IMU and using mapping navigation."),
+        ("build_robot", "Please synthesize a robot named stress_build_002 using quadruped with a lidar only and with no navigation, enabling the gz bridge."),
+        ("build_robot", "A robot called stress_build_003 should be developed using mecanum with an RGB camera only and using localization navigation."),
+        ("build_robot", "Please instantiate a robot named stress_build_004 using 6 dof arm with no sensors and with no navigation, with ROS package named stress_pkg."),
+        ("validate_spec", "Please examine the robot graph for robot named stress_val_005 using differential drive with a lidar only and using mapping navigation."),
+        ("validate_spec", "Please vet the robot graph for robot named stress_val_006 using turtlebot 3 with a 2D lidar and an IMU and using localization navigation."),
+        ("validate_spec", "Please sketch the robot graph for robot named stress_val_007 using 7 dof arm with an RGB camera only and with no navigation."),
+        ("validate_spec", "Please contrast the robot graph for robot named stress_val_008 using custom rover with a lidar, an RGB camera, and an IMU and with no navigation."),
+        ("import_urdf", "Please migrate the existing stress_arm.urdf into robot named stress_imp_009."),
+        ("add_sensor", "Please outfit robot named stress_sen_010 with a lidar sensor."),
+        ("add_sensor", "Please retrofit an RGB camera onto robot named stress_sen_011."),
+        ("add_sensor", "Please embed an IMU inside robot named stress_sen_012."),
+        ("remove_node", "Please cull camera_front from robot named stress_rem_013."),
+        ("remove_node", "Please excise the node imu_base from robot named stress_rem_014."),
+        ("update_param", "Please recalibrate the node diff_drive_ctrl max_speed parameter to 1.05 for robot named stress_upd_015."),
+        ("rewire", "Please splice camera_front into vision_node for robot named stress_rew_016."),
+        ("set_nav_mode", "Please transition the navigation mode to localization for robot named stress_nav_017."),
+        ("set_stamped_vel", "Please mandate TwistStamped messages for robot named stress_vel_018."),
+        ("set_gz_bridge", "Please engage the Gazebo bridge for robot named stress_gz_019."),
+        ("set_ros_pkg", "Please repackage robot named stress_pkg_020 as an ament_cmake package named stress_nav_pkg."),
+    )
+    return [{"category": cat, "text": text} for cat, text in requests]
+
+
+def _build_unseen_stress() -> tuple[WriterExample, ...]:
+    out: list[WriterExample] = []
+    for i, item in enumerate(_unseen_stress_specs(), start=1):
+        prompt = "Graph plan request: " + item["text"]
+        action = parse_action(prompt)
+        if action is None:
+            raise AssertionError(
+                f"unseen stress prompt does not parse: {item['text']!r}"
+            )
+        target = planner_compact_target(action)
+        out.append(WriterExample(
+            example_id=f"writer_planner_stress_{i:04d}",
+            label=PLANNER,
+            text=prompt,
+            target=target,
+            trigger_spans=(),
+            split="unseen_stress",
+            expected_action=str(action.get("action") or ""),
+            expected_robot_name=str(action.get("robot_name") or "robot"),
+        ))
+    return tuple(out)
+
+
 def _build_writers(
     intent_specs: dict[str, list[dict[str, str]]],
     safety_train: Sequence[Example],
@@ -874,31 +1226,52 @@ def _build_writers(
             split="heldout" if ex.example_id in heldout_ids else "train",
         ))
 
-    # --- planner writer (compact canonical JSON, never raw DOT) ----------
+    # --- planner writer (single-token compact op target, never raw DOT) --
+    # Training uses the balanced 11-category corpus; the original 31-item
+    # held-out planner set is frozen verbatim (and keeps its original ids).
     planner: list[WriterExample] = []
-    idx = 0
-    for split in ("train", "heldout"):
-        for item in intent_specs[split]:
-            idx += 1
-            prompt = "Graph plan request: " + item["text"]
-            action = parse_action(prompt)
-            if action is None:
-                raise AssertionError(
-                    f"planner source prompt does not parse: {item['text']!r}"
-                )
-            target = action_to_json(_compact_planner_action(action))
-            if len(target) > MAX_PLANNER_CHARS:
-                raise AssertionError("planner target exceeds character budget")
-            planner.append(WriterExample(
-                example_id=f"writer_planner_{idx:04d}",
-                label=PLANNER,
-                text=prompt,
-                target=target,
-                trigger_spans=(),
-                split=split,
-                expected_action=str(action.get("action") or ""),
-                expected_robot_name=str(action.get("robot_name") or "robot"),
-            ))
+    for i, item in enumerate(_planner_training_specs(), start=1):
+        prompt = "Graph plan request: " + item["text"]
+        action = parse_action(prompt)
+        if action is None:
+            raise AssertionError(
+                f"planner training prompt does not parse: {item['text']!r}"
+            )
+        target = planner_compact_target(action)
+        if len(target) > MAX_PLANNER_CHARS:
+            raise AssertionError("planner target exceeds character budget")
+        planner.append(WriterExample(
+            example_id=f"writer_planner_train_{i:04d}",
+            label=PLANNER,
+            text=prompt,
+            target=target,
+            trigger_spans=(),
+            split="train",
+            expected_action=str(action.get("action") or ""),
+            expected_robot_name=str(action.get("robot_name") or "robot"),
+        ))
+    heldout_idx = len(intent_specs["train"])
+    for item in intent_specs["heldout"]:
+        heldout_idx += 1
+        prompt = "Graph plan request: " + item["text"]
+        action = parse_action(prompt)
+        if action is None:
+            raise AssertionError(
+                f"planner heldout prompt does not parse: {item['text']!r}"
+            )
+        target = planner_compact_target(action)
+        if len(target) > MAX_PLANNER_CHARS:
+            raise AssertionError("planner target exceeds character budget")
+        planner.append(WriterExample(
+            example_id=f"writer_planner_{heldout_idx:04d}",
+            label=PLANNER,
+            text=prompt,
+            target=target,
+            trigger_spans=(),
+            split="heldout",
+            expected_action=str(action.get("action") or ""),
+            expected_robot_name=str(action.get("robot_name") or "robot"),
+        ))
 
     # --- executive writer ------------------------------------------------
     executive: list[WriterExample] = []
@@ -1039,6 +1412,8 @@ def validate_dataset(bundle: DatasetBundle) -> dict[str, Any]:
             f"writer_{label}_heldout",
             [e for e in examples if e.split == "heldout"],
         ))
+    if bundle.unseen_stress:
+        partitions.append(("writer_unseen_stress", list(bundle.unseen_stress)))
     seen: dict[str, str] = {}
     for part, examples in partitions:
         local: set[str] = set()
@@ -1093,23 +1468,92 @@ def validate_dataset(bundle: DatasetBundle) -> dict[str, Any]:
         require("hf download" not in ex.target.lower(),
                 f"{ex.example_id}: security target must not include install hints")
     for ex in bundle.writers.get(PLANNER, ()):
+        action = parse_action(ex.text)
+        require(action is not None,
+                f"{ex.example_id}: planner prompt does not parse: {ex.text!r}")
+        if action is not None:
+            require(ex.target == planner_compact_target(action),
+                    f"{ex.example_id}: planner compact target mismatch")
         check = validate_planner_output(
-            ex.target, expected_robot_name=ex.expected_robot_name
+            ex.target,
+            prompt=ex.text,
+            expected_action=ex.expected_action,
+            expected_robot_name=ex.expected_robot_name,
         )
         require(check.ok, f"{ex.example_id}: planner target invalid: {check.reason}")
         require(len(ex.target) <= MAX_PLANNER_CHARS,
                 f"{ex.example_id}: planner target exceeds char budget")
         require("->" not in ex.target and "digraph" not in ex.target.lower(),
                 f"{ex.example_id}: planner target must not emit raw DOT")
-        try:
-            payload = json.loads(ex.target)
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{ex.example_id}: planner target invalid JSON: {exc}")
+        require(ex.target in PLANNER_COMPACT_TOKEN_TO_KEYS,
+                f"{ex.example_id}: planner target must be a compact op token")
+
+    # Planner training class balance: equal count for every op/action.
+    planner_train = [
+        ex for ex in bundle.writers.get(PLANNER, ()) if ex.split != "heldout"
+    ]
+    category_counts: Counter[str] = Counter()
+    for ex in planner_train:
+        action = parse_action(ex.text)
+        if action is None:
             continue
-        require(payload.get("action") == ex.expected_action,
-                f"{ex.example_id}: planner action mismatch")
-        require(payload.get("robot_name") == ex.expected_robot_name,
-                f"{ex.example_id}: planner robot_name mismatch")
+        key = (
+            str(action.get("patch_action"))
+            if action.get("action") == "patch_robot"
+            else str(action.get("action"))
+        )
+        category_counts[key] += 1
+    require(
+        len(category_counts) == PLANNER_TRAINING_CATEGORIES,
+        f"planner training must cover {PLANNER_TRAINING_CATEGORIES} ops/actions, got {len(category_counts)}",
+    )
+    require(
+        set(category_counts.values()) == {PLANNER_TRAINING_PER_CATEGORY},
+        f"planner training classes must be balanced at {PLANNER_TRAINING_PER_CATEGORY} each: {dict(sorted(category_counts.items()))}",
+    )
+
+    # Unseen-synonym stress set: parses to compact canonical targets, disjoint
+    # from all train/heldout prompts, and covers every op/action.
+    stress_cats: set[str] = set()
+    for ex in bundle.unseen_stress:
+        require(ex.split == "unseen_stress",
+                f"{ex.example_id}: stress split must be unseen_stress")
+        action = parse_action(ex.text)
+        require(action is not None,
+                f"{ex.example_id}: unseen stress prompt does not parse: {ex.text!r}")
+        if action is not None:
+            expected_target = planner_compact_target(action)
+            require(ex.target == expected_target,
+                    f"{ex.example_id}: unseen stress target mismatch")
+            key = (
+                str(action.get("patch_action"))
+                if action.get("action") == "patch_robot"
+                else str(action.get("action"))
+            )
+            stress_cats.add(key)
+            require(ex.expected_action == str(action.get("action") or ""),
+                    f"{ex.example_id}: unseen stress action mismatch")
+            require(ex.expected_robot_name == str(action.get("robot_name") or "robot"),
+                    f"{ex.example_id}: unseen stress robot_name mismatch")
+        check = validate_planner_output(
+            ex.target,
+            prompt=ex.text,
+            expected_action=ex.expected_action,
+            expected_robot_name=ex.expected_robot_name,
+        )
+        require(check.ok, f"{ex.example_id}: unseen stress target invalid: {check.reason}")
+        require(len(ex.target) <= MAX_PLANNER_CHARS,
+                f"{ex.example_id}: unseen stress target exceeds char budget")
+    if bundle.unseen_stress:
+        require(len(bundle.unseen_stress) == 20,
+                f"unseen stress set must have 20 items, got {len(bundle.unseen_stress)}")
+        expected_stress_cats = {
+            "build_robot", "validate_spec", "import_urdf", "add_sensor",
+            "remove_node", "update_param", "rewire", "set_nav_mode",
+            "set_stamped_vel", "set_gz_bridge", "set_ros_pkg",
+        }
+        require(stress_cats == expected_stress_cats,
+                f"unseen stress set missing ops/actions: {sorted(expected_stress_cats - stress_cats)}")
     for ex in bundle.writers.get(EXECUTIVE, ()):
         check = validate_executive_output(
             ex.target, expected_robot_name=ex.expected_robot_name
@@ -1150,6 +1594,7 @@ def to_forge_spec_dict(
     base_model: str = "Qwen/Qwen2.5-1.5B-Instruct",
     writer_steps: int = 40,
     planner_writer_steps: Optional[int] = None,
+    planner_writer_batch_size: Optional[int] = None,
     sensor_steps: int = 300,
 ) -> dict[str, Any]:
     """Convert the dataset into an ``onb forge`` YAML-compatible mapping."""
@@ -1194,8 +1639,15 @@ def to_forge_spec_dict(
     resolved_planner_steps = int(
         planner_writer_steps
         if planner_writer_steps is not None
-        else max(int(writer_steps), 300)
+        else max(int(writer_steps), PLANNER_WRITER_STEPS)
     )
+    resolved_planner_batch = int(
+        planner_writer_batch_size
+        if planner_writer_batch_size is not None
+        else PLANNER_BATCH_SIZE
+    )
+    if resolved_planner_batch < 1:
+        raise ValueError("planner_writer_batch_size must be positive")
     writers = []
     for writer_name in WRITER_LABELS:
         examples = []
@@ -1208,11 +1660,14 @@ def to_forge_spec_dict(
         writer_work_steps = (
             resolved_planner_steps if writer_name == PLANNER else int(writer_steps)
         )
-        writers.append({
+        writer_entry: dict[str, Any] = {
             "name": WRITER_IDS[writer_name],
             "steps": writer_work_steps,
             "examples": examples,
-        })
+        }
+        if writer_name == PLANNER:
+            writer_entry["batch_size"] = resolved_planner_batch
+        writers.append(writer_entry)
 
     calibration = [
         {"text": ex.text, "category": ex.category}
@@ -1266,6 +1721,7 @@ def generate_dataset(*, validate: bool = True) -> DatasetBundle:
     safety_train, safety_heldout = _build_safety()
     calibration, heldout = _build_neutrals()
     writers = _build_writers(intent_specs, safety_train, safety_heldout)
+    unseen_stress = _build_unseen_stress()
     bundle = DatasetBundle(
         intent_train=intent_train,
         intent_heldout=intent_heldout,
@@ -1274,10 +1730,16 @@ def generate_dataset(*, validate: bool = True) -> DatasetBundle:
         calibration_neutrals=calibration,
         heldout_neutrals=heldout,
         writers=writers,
+        unseen_stress=unseen_stress,
         metadata={
             "intent_labels": list(INTENT_LABELS),
             "safety_labels": list(SAFETY_LABELS),
             "archetypes": list(ARCHETYPE_PHRASES),
+            "planner_batch_size": PLANNER_BATCH_SIZE,
+            "planner_training_balance": {
+                "categories": PLANNER_TRAINING_CATEGORIES,
+                "per_category": PLANNER_TRAINING_PER_CATEGORY,
+            },
             "heldout_design": (
                 "disjoint action trigger vocabularies, unseen robot names and "
                 "paraphrase templates in held-out, conceptual robotics hard "

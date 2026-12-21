@@ -128,6 +128,11 @@ def _compact_summary(report: dict[str, Any], elapsed: float) -> dict[str, Any]:
             }
             for k, v in (report.get("raw_writer_audit") or {}).items()
         },
+        "unseen_stress_audit": {
+            "passed": (report.get("unseen_stress_audit") or {}).get("passed"),
+            "total": (report.get("unseen_stress_audit") or {}).get("total"),
+            "rate": (report.get("unseen_stress_audit") or {}).get("rate"),
+        },
         "bundle_dir": report.get("bundle_dir"),
         "out_root": str(OUT_ROOT),
     }
@@ -138,7 +143,7 @@ def _compact_summary(report: dict[str, Any], elapsed: float) -> dict[str, Any]:
     gpu="T4",
     cpu=4,
     memory=12288,
-    timeout=1800,
+    timeout=3600,
     volumes={
         "/root/.cache/huggingface": _HF_VOLUME,
         "/out": _OUT_VOLUME,
