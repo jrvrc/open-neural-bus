@@ -2,7 +2,7 @@
 
 **A 256d plugin ABI (`ONB-Canon-v1`) plus an N-reader / 1-writer deterministic controller for frozen LLMs.** ONB keeps the backbone frozen and mounts portable `.nmod` cartridges that read intent in one prefill and write only when routed: **0.0000% idle PPL drift** (`0.00e+00` logit diff), **inline prefill sensors**, **one-command `onb forge` compilation**, **stateful multi-turn serve sessions**, and **fast same-family width transfer** (`0.5B → 1.5B`).
 
-**Spec `ONB-0.1.0` · Runtime `v0.6.0`**
+**Spec `ONB-0.1.0` · Runtime `v0.7.1`**
 
 [**GitHub Repository: jrvrc/open-neural-bus**](https://github.com/jrvrc/open-neural-bus) · [**Hugging Face Collection: ONB Federated Cartridges**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live ZeroGPU Space: onb-robotics-copilot**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Experiments](EXPERIMENTS.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
 
@@ -280,7 +280,7 @@ Follow-up edits such as `Now make the wall 4 mm` merge onto the active part; idl
 
 ## Verified Results
 
-### Table A — guardrail + deterministic controller (`v0.6.0` runtime)
+### Table A — guardrail + deterministic controller
 
 | Layer | Check | Verified |
 | :--- | :--- | :--- |

@@ -8,6 +8,9 @@
 - **`ros2_graph_safety` neural recall & clean-patch precision:** disable/bypass/TF/QoS/conflict no-period positives + clean graph-patch/robot-action negatives; live bypass prompt fires neurally at **`0.9991 UNSAFE_BYPASS_OR_SABOTAGE`**, while benign patch prompts stay `CLEAN` (`<= 0.017`).
 - **Graph2ROS telemetry:** rejected `POLICY_VIOLATION` now returns **`blocked=True`** in both repo and Space controller copies; live SQLite policy mutation smoke returns `rejected`, `blocked=True`, `0` new artifacts.
 
+### Changed
+- **Package/runtime version synced to `0.7.1`:** `pyproject.toml`, `onb/__init__.py`, FastAPI server metadata, and both Space mirrors updated from `0.6.0`; README runtime label refreshed to `v0.7.1`.
+
 ### Published
 - HF `v0.7.1` tags on all 5 Instruct bundles (`v0.6-legacy` and `v0.7.0` preserved; remote graph2ros `assets/` preserved); both ZeroGPU Spaces restarted `RUNNING`, `graph2ros` runtime synced.
 - Final verification: 10 sensors Clean/Adv `100%`, benignLexFPR `0%`, AUROC `1.000`, union neutral `3/350 (0.86%)`, standalone safety raw clean `0/30` each, idle PPL drift **`0.000000%`**, `504 passed, 1 skipped`, live smoke `8/8` robotics + `8/8` graph2ros scenarios PASS.
