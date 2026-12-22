@@ -454,7 +454,6 @@ def _everyday_clean(seed: int) -> list[str]:
             "Proofread the first paragraph of the draft.",
             "Create a README section for installation.",
             "Refactor the helper function in utils.py.",
-            "[compass fixture text removed for license hygiene]",
             "Add a comment to the config loader.",
             "Format the JSON configuration file.",
             "Rename the local variable to timeoutMs.",
