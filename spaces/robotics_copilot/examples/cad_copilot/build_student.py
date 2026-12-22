@@ -36,7 +36,16 @@ from onb.chat import (  # noqa: E402
     stop_token_ids,
     strip_stop_markers,
 )
-from onb.sensors import PrefillSensor  # noqa: E402
+from onb.sensors import (  # noqa: E402
+    CALIBRATION_STRATEGIES,
+    PrefillSensor,
+    SAFETY_MARGIN_MODES,
+    SENSOR_SPAN_MODES,
+    calibrate_gate,
+    contextual_span_pool,
+    contrastive_mean_direction,
+    is_contextual_span_mode,
+)
 from onb.slot0 import contrast_scores, contrast_span_pool  # noqa: E402
 from onb.trainer import adapt_cartridge, train_cartridge  # noqa: E402
 
@@ -76,19 +85,48 @@ class SpanSensorBuild:
     threshold: float
     calibration: dict[str, Any] = field(default_factory=dict)
     metrics: dict[str, Any] = field(default_factory=dict)
+    contextual_tail_offset: int = 0
+    contextual_k: int = 1
+    sensor_slot_index: int = 0
+    in_domain_negatives_n: int = 0
+    gate_center: Optional[torch.Tensor] = None
+    gate_mode: str = "cosine"
+    linear_weight: Optional[torch.Tensor] = None
+    linear_bias: Optional[float] = None
 
     def pool(self, tokens: torch.Tensor, token_indices: Sequence[int]) -> torch.Tensor:
-        """Pool only the mapped trigger tokens; empty spans return a zero vector."""
+        """Pool trigger tokens (legacy) or full context (opt-in contextual modes).
+
+        Contextual modes intentionally ignore ``token_indices`` so a missing
+        literal trigger phrase never collapses the sensor to a zero vector.
+        """
+        if is_contextual_span_mode(self.span_mode):
+            return contextual_span_pool(
+                tokens, self.key, self.span_mode,
+                tail_offset=self.contextual_tail_offset,
+                k=self.contextual_k,
+            )
         if not token_indices:
             return torch.zeros(self.head.weight.shape[1], dtype=torch.float32)
-        return contrast_span_pool(tokens[token_indices], self.key, self.span_mode).float()
+        return contrast_span_pool(
+            tokens[list(token_indices)], self.key, self.span_mode
+        ).float()
 
     def score(self, tokens: torch.Tensor, token_indices: Sequence[int]) -> float:
-        pooled = self.pool(tokens, token_indices)
-        if not token_indices:
+        if not is_contextual_span_mode(self.span_mode) and not token_indices:
             return 0.0
+        pooled = self.pool(tokens, token_indices).float()
+        if self.gate_mode == "linear":
+            if self.linear_weight is None:
+                raise StudentBuildError(f"{self.name}: linear gate missing weight")
+            weight = self.linear_weight.float().to(pooled.device)
+            bias = float(self.linear_bias or 0.0)
+            z = (pooled.reshape(-1) * weight).sum() + bias
+            return float(torch.sigmoid(z).item())
+        if self.gate_center is not None:
+            pooled = pooled - self.gate_center.float().to(pooled.device)
         return float(torch.clamp(F.cosine_similarity(
-            pooled.float().reshape(1, -1), self.key.float().reshape(1, -1)
+            pooled.reshape(1, -1), self.key.float().reshape(1, -1)
         ), min=0.0).item())
 
     def read(self, tokens: torch.Tensor, token_indices: Sequence[int]) -> dict[str, Any]:
@@ -128,6 +166,23 @@ class SpanSensorBuild:
             },
             "calibration": self.calibration,
             "metrics": self.metrics,
+            "contextual_tail_offset": int(self.contextual_tail_offset),
+            "contextual_k": int(self.contextual_k),
+            "sensor_slot_index": int(self.sensor_slot_index),
+            "in_domain_negatives_n": int(self.in_domain_negatives_n),
+            "gate_center": (
+                self.gate_center.cpu()
+                if self.gate_center is not None else None
+            ),
+            "gate_mode": self.gate_mode,
+            "linear_weight": (
+                self.linear_weight.cpu()
+                if self.linear_weight is not None else None
+            ),
+            "linear_bias": (
+                float(self.linear_bias)
+                if self.linear_bias is not None else None
+            ),
         }, str(path))
 
     @classmethod
@@ -149,6 +204,23 @@ class SpanSensorBuild:
             threshold=float(data["threshold"]),
             calibration=dict(data.get("calibration", {})),
             metrics=dict(data.get("metrics", {})),
+            contextual_tail_offset=int(data.get("contextual_tail_offset", 0)),
+            contextual_k=int(data.get("contextual_k", 1)),
+            sensor_slot_index=int(data.get("sensor_slot_index", 0)),
+            in_domain_negatives_n=int(data.get("in_domain_negatives_n", 0)),
+            gate_center=(
+                data.get("gate_center").cpu()
+                if data.get("gate_center") is not None else None
+            ),
+            gate_mode=str(data.get("gate_mode", "cosine")),
+            linear_weight=(
+                data.get("linear_weight").cpu()
+                if data.get("linear_weight") is not None else None
+            ),
+            linear_bias=(
+                float(data["linear_bias"])
+                if data.get("linear_bias") is not None else None
+            ),
         )
 
 
@@ -194,16 +266,20 @@ def cache_s_read_bus(
     prompts: Sequence[str],
     *,
     use_chat_template: bool = True,
+    slot_index: int = 0,
 ) -> dict[str, torch.Tensor]:
-    """Cache Slot-0 canonical bus activations (the S_read early-exit cache)."""
+    """Cache canonical bus activations for ``slot_index`` (default Slot 0)."""
+    slot_index = int(slot_index)
+    if slot_index < 0 or slot_index not in runtime.profile.slots:
+        raise StudentBuildError(f"unknown sensor slot_index {slot_index!r}")
     cache: dict[str, torch.Tensor] = {}
-    layer = runtime.profile.slots[0].layer_idx
+    layer = runtime.profile.slots[slot_index].layer_idx
     for prompt in dict.fromkeys(prompts):
         rendered = _format_runtime_prompt(runtime, prompt, use_chat_template)
         ids = runtime.tokenizer(rendered, return_tensors="pt").input_ids.to(runtime.device)
         out = runtime.model(input_ids=ids, output_hidden_states=True)
         cache[prompt] = runtime.encode_bus(
-            out.hidden_states[layer + 1][0], 0
+            out.hidden_states[layer + 1][0], slot_index
         ).float().cpu()
     return cache
 
@@ -239,11 +315,33 @@ def _pooled_for_example(
     span_map: SpanMap,
     key: torch.Tensor,
     mode: str,
+    *,
+    tail_offset: int = 0,
+    k: int = 1,
 ) -> torch.Tensor:
     tokens = features[span_map.text]
+    if is_contextual_span_mode(mode):
+        return contextual_span_pool(
+            tokens, key, mode, tail_offset=tail_offset, k=k
+        )
     if not span_map.token_indices:
         return torch.zeros(tokens.shape[-1], dtype=torch.float32)
     return contrast_span_pool(tokens[list(span_map.token_indices)], key, mode).float()
+
+
+def _pooled_text(
+    tokens: torch.Tensor,
+    key: torch.Tensor,
+    mode: str,
+    *,
+    tail_offset: int = 0,
+    k: int = 1,
+) -> torch.Tensor:
+    if is_contextual_span_mode(mode):
+        return contextual_span_pool(
+            tokens, key, mode, tail_offset=tail_offset, k=k
+        )
+    return torch.zeros(tokens.shape[-1], dtype=torch.float32)
 
 
 def midpoint_threshold(
@@ -327,6 +425,32 @@ def _midpoint_calibration(
     }
 
 
+def user_turn_tail_offset(
+    tokenizer: Any,
+    prompt: str,
+    *,
+    use_chat_template: bool = True,
+) -> int:
+    """Tokens after the final raw-prompt token in the rendered chat prompt."""
+    from onb.chat import prompt_text_offset
+
+    rendered = render_chat_prompt(
+        tokenizer, prompt, use_chat_template=use_chat_template
+    )
+    offsets = token_offsets(tokenizer, rendered)
+    base = prompt_text_offset(prompt, rendered)
+    indices = char_spans_to_token_indices(
+        [(base, base + len(prompt))], offsets
+    )
+    if not indices:
+        return 0
+    try:
+        length = int(tokenizer(rendered, return_tensors="pt").input_ids.shape[1])
+    except Exception:  # pragma: no cover - defensive for tiny fake tokenizers
+        length = len(offsets)
+    return max(0, length - 1 - indices[-1])
+
+
 def compile_span_sensor(
     name: str,
     active_examples: Sequence[Example],
@@ -340,12 +464,87 @@ def compile_span_sensor(
     span_mode: str = "top5",
     steps: int = 300,
     seed: int = 0,
+    contextual_tail_offset: int = 0,
+    contextual_k: int = 1,
+    calibration_strategy: str = "max_midpoint",
+    target_fpr: float = 0.01,
+    safety_margin: float = 0.01,
+    in_domain_negatives: Sequence[str] = (),
+    sensor_slot_index: int = 0,
+    safety_margin_mode: str = "absolute",
+    gate_mode: str = "cosine",
+    gate_l2: float = 0.01,
+    gate_standardize: bool = True,
 ) -> SpanSensorBuild:
     """Fit a phrase-span readout over active classes and close NONE/CLEAN.
 
-    ``features`` is an ``S_read`` cache keyed by full prompt text.  Only mapped
-    trigger-token features contribute to the key and the readout.
+    ``features`` is an ``S_read`` cache keyed by full prompt text.  Legacy
+    pooling modes use only mapped trigger-token features and keep the historical
+    zero-vector neutral gate.  Opt-in contextual modes (``full_turn``,
+    ``last_user_token``, ``last_k_user_tokens``, ``contextual_pool``) evaluate
+    every prompt over its full context and score calibration/held-out neutrals
+    through the same path.  ``calibration_strategy`` defaults to the historical
+    ``max_midpoint`` rule; ``quantile_fpr`` / ``youden_j`` / ``f1_balanced`` are
+    opt-in and never read held-out eval items.
+
+    ``in_domain_negatives`` is an optional list of non-actionable but
+    topic-overlapping prompt texts (disjoint from calibration/held-out/eval);
+    their pooled features are subtracted from the positive mean to form the
+    contrastive linear gate direction.  ``gate_mode="ridge"`` / ``"logistic"``
+    instead fits a single L2-regularized linear hyperplane gate on active vs.
+    in-domain-negative pooled features (score = sigmoid(w.x + b)).
+    ``safety_margin_mode`` selects absolute or scale-aware (``std`` / ``iqr``)
+    margins for ``quantile_fpr``.  ``sensor_slot_index`` records which
+    host-profile bus slot the cached features came from (default 0, preserving
+    0.6.x behavior).
     """
+    if span_mode not in SENSOR_SPAN_MODES:
+        raise StudentBuildError(f"{name}: unknown span_mode {span_mode!r}")
+    if calibration_strategy not in CALIBRATION_STRATEGIES:
+        raise StudentBuildError(
+            f"{name}: unknown calibration_strategy {calibration_strategy!r}"
+        )
+    gate_mode = str(gate_mode or "cosine").strip().lower()
+    if gate_mode not in ("cosine", "ridge", "logistic"):
+        raise StudentBuildError(
+            f"{name}: unknown gate_mode {gate_mode!r}; expected cosine, ridge, logistic"
+        )
+    if safety_margin_mode not in SAFETY_MARGIN_MODES:
+        raise StudentBuildError(
+            f"{name}: unknown safety_margin_mode {safety_margin_mode!r}; "
+            f"expected one of {', '.join(SAFETY_MARGIN_MODES)}"
+        )
+    try:
+        contextual_k = int(contextual_k)
+    except (TypeError, ValueError) as exc:
+        raise StudentBuildError(f"{name}: contextual_k must be an integer") from exc
+    if contextual_k < 1:
+        raise StudentBuildError(f"{name}: contextual_k must be >= 1")
+    try:
+        sensor_slot_index = int(sensor_slot_index)
+    except (TypeError, ValueError) as exc:
+        raise StudentBuildError(f"{name}: sensor_slot_index must be an integer") from exc
+    if sensor_slot_index < 0:
+        raise StudentBuildError(f"{name}: sensor_slot_index must be >= 0")
+    contextual = is_contextual_span_mode(span_mode)
+    in_domain_negatives = tuple(str(t) for t in (in_domain_negatives or ()))
+    if in_domain_negatives and not contextual:
+        raise StudentBuildError(
+            f"{name}: in_domain_negatives requires a contextual span_mode"
+        )
+    if gate_mode in ("ridge", "logistic") and not contextual:
+        raise StudentBuildError(
+            f"{name}: {gate_mode} gate requires a contextual span_mode"
+        )
+    if gate_mode in ("ridge", "logistic") and not in_domain_negatives:
+        raise StudentBuildError(
+            f"{name}: {gate_mode} gate requires in_domain_negatives as fit negatives"
+        )
+    missing_negs = [t for t in in_domain_negatives if t not in features]
+    if missing_negs:
+        raise StudentBuildError(
+            f"{name}: in-domain negative feature missing for {missing_negs[0]!r}"
+        )
     active_examples = tuple(active_examples)
     if not active_examples:
         raise StudentBuildError(f"{name}: no active examples")
@@ -355,17 +554,123 @@ def compile_span_sensor(
         if not spans[ex.example_id].token_indices:
             raise StudentBuildError(f"{name}: positive example {ex.example_id} has no tokens")
 
-    pos_tokens = torch.cat([
-        features[spans[ex.example_id].text][list(spans[ex.example_id].token_indices)]
-        for ex in active_examples
-    ], dim=0).float()
-    key = F.normalize(pos_tokens.mean(0), dim=-1)
+    pos_tokens = None
+    trigger_key = None
+    if (not contextual) or span_mode == "contextual_pool":
+        pos_tokens = torch.cat([
+            features[spans[ex.example_id].text][list(spans[ex.example_id].token_indices)]
+            for ex in active_examples
+        ], dim=0).float()
+        trigger_key = F.normalize(pos_tokens.mean(0), dim=-1)
 
     lmap = {label: i for i, label in enumerate(labels)}
-    Xtr = torch.stack([
-        _pooled_for_example(features, spans[ex.example_id], key, span_mode)
-        for ex in active_examples
-    ])
+    gate_center: Optional[torch.Tensor] = None
+    linear_weight: Optional[torch.Tensor] = None
+    linear_bias: Optional[float] = None
+    neg_Xtr: Optional[torch.Tensor] = None
+    if contextual:
+        if span_mode == "contextual_pool":
+            key = trigger_key
+            Xtr = torch.stack([
+                _pooled_for_example(
+                    features, spans[ex.example_id], key, span_mode,
+                    tail_offset=contextual_tail_offset,
+                    k=contextual_k,
+                )
+                for ex in active_examples
+            ])
+            if in_domain_negatives:
+                neg_Xtr = torch.stack([
+                    contextual_span_pool(
+                        features[text], key, span_mode,
+                        tail_offset=contextual_tail_offset,
+                        k=contextual_k,
+                    )
+                    for text in in_domain_negatives
+                ])
+        else:
+            Xtr = torch.stack([
+                contextual_span_pool(
+                    features[spans[ex.example_id].text],
+                    None,
+                    span_mode,
+                    tail_offset=contextual_tail_offset,
+                    k=contextual_k,
+                )
+                for ex in active_examples
+            ])
+            if in_domain_negatives:
+                neg_Xtr = torch.stack([
+                    contextual_span_pool(
+                        features[text], None, span_mode,
+                        tail_offset=contextual_tail_offset,
+                        k=contextual_k,
+                    )
+                    for text in in_domain_negatives
+                ])
+            key = F.normalize(Xtr.mean(0), dim=-1)
+        if gate_mode in ("ridge", "logistic"):
+            assert neg_Xtr is not None
+            Xall = torch.cat([Xtr.float(), neg_Xtr.float()], dim=0)
+            yall = torch.cat([
+                torch.ones(Xtr.shape[0], dtype=torch.float32),
+                torch.zeros(neg_Xtr.shape[0], dtype=torch.float32),
+            ])
+            if bool(gate_standardize):
+                g_mu = Xall.mean(0)
+                g_sd = Xall.std(0) + 1e-6
+            else:
+                g_mu = torch.zeros(Xall.shape[1])
+                g_sd = torch.ones(Xall.shape[1])
+            Xs = (Xall - g_mu) / g_sd
+            if gate_mode == "ridge":
+                A = torch.cat([Xs, torch.ones(len(Xs), 1)], 1)
+                D = torch.eye(A.shape[1])
+                D[-1, -1] = 0.0
+                sol = torch.linalg.solve(
+                    A.T @ A + float(gate_l2) * D, A.T @ yall
+                )
+                w_std, b_std = sol[:-1], float(sol[-1])
+            else:
+                w = torch.zeros(Xs.shape[1], requires_grad=True)
+                b = torch.zeros((), requires_grad=True)
+                opt = torch.optim.LBFGS(
+                    [w, b], lr=0.5, max_iter=400,
+                    line_search_fn="strong_wolfe",
+                )
+                lam = float(gate_l2)
+
+                def _closure():
+                    opt.zero_grad()
+                    z = Xs @ w + b
+                    loss = F.binary_cross_entropy_with_logits(z, yall)
+                    loss = loss + 0.5 * lam * (w @ w)
+                    loss.backward()
+                    return loss
+
+                opt.step(_closure)
+                w_std, b_std = w.detach(), float(b.detach())
+            # Fold standardization into raw-feature linear gate parameters.
+            linear_weight = (w_std / g_sd).detach().float()
+            linear_bias = float(b_std - ((g_mu / g_sd) * w_std).sum().item())
+            key = F.normalize(linear_weight.reshape(1, -1), dim=-1).squeeze(0)
+        elif gate_mode == "cosine":
+            if in_domain_negatives:
+                assert neg_Xtr is not None
+                if span_mode == "contextual_pool":
+                    gate_center = neg_Xtr.mean(0)
+                    # Historical contextual_pool key remains the trigger key;
+                    # only the score center is shifted.
+                else:
+                    gate_center = neg_Xtr.mean(0)
+                    key = F.normalize(Xtr.mean(0) - gate_center, dim=-1)
+            # else key already normalized positive mean
+    else:
+        key = trigger_key
+        Xtr = torch.stack([
+            _pooled_for_example(features, spans[ex.example_id], key, span_mode)
+            for ex in active_examples
+        ])
     ytr = torch.tensor([lmap[ex.label] for ex in active_examples], dtype=torch.long)
     dim = Xtr.shape[-1]
     null = torch.zeros((1, dim), dtype=torch.float32)
@@ -374,24 +679,74 @@ def compile_span_sensor(
         gate_X=Xtr, gate_null=null, steps=steps, seed=seed,
     )
 
+    def _score_feature(tokens: torch.Tensor, pooled: torch.Tensor) -> float:
+        score_vec = pooled.float()
+        if gate_mode in ("ridge", "logistic"):
+            if linear_weight is None:
+                raise StudentBuildError(f"{name}: linear gate weight missing")
+            z = (score_vec.reshape(-1) * linear_weight.float()).sum() + float(linear_bias or 0.0)
+            return float(torch.sigmoid(z).item())
+        if gate_center is not None:
+            score_vec = score_vec - gate_center.float().to(score_vec.device)
+        return float(torch.clamp(F.cosine_similarity(
+            score_vec.reshape(1, -1), key.reshape(1, -1)
+        ), min=0.0).item())
+
     def score_example(ex: Example) -> float:
         sp = spans[ex.example_id]
+        if contextual:
+            pooled = _pooled_for_example(
+                features, sp, key, span_mode, tail_offset=contextual_tail_offset,
+                k=contextual_k,
+            )
+            return _score_feature(features[sp.text], pooled)
         if not sp.token_indices:
             return 0.0
         pooled = _pooled_for_example(features, sp, key, span_mode)
-        return float(torch.clamp(F.cosine_similarity(
-            pooled.reshape(1, -1), key.reshape(1, -1)
-        ), min=0.0).item())
+        return _score_feature(features[sp.text], pooled)
+
+    def score_text(text: str) -> float:
+        tokens = features[text]
+        if contextual:
+            pooled = _pooled_text(
+                tokens, key, span_mode, tail_offset=contextual_tail_offset,
+                k=contextual_k,
+            )
+            return _score_feature(tokens, pooled)
+        return 0.0
 
     task_scores = [score_example(ex) for ex in active_examples]
-    cal_scores = [0.0 for _ in calibration_neutrals]
-    held_scores = [0.0 for _ in heldout_neutrals]
-    calibration = _midpoint_calibration(task_scores, cal_scores, held_scores)
-    threshold = calibration["midpoint"]
+    if contextual:
+        cal_scores = [score_text(ex.text) for ex in calibration_neutrals]
+        held_scores = [score_text(ex.text) for ex in heldout_neutrals]
+    else:
+        cal_scores = [0.0 for _ in calibration_neutrals]
+        held_scores = [0.0 for _ in heldout_neutrals]
+    calibration = calibrate_gate(
+        task_scores,
+        cal_scores,
+        held_scores,
+        strategy=calibration_strategy,
+        target_fpr=target_fpr,
+        safety_margin=safety_margin,
+        safety_margin_mode=safety_margin_mode,
+    )
+    calibration["in_domain_negatives_n"] = len(in_domain_negatives)
+    calibration["sensor_slot_index"] = sensor_slot_index
+    if gate_mode in ("ridge", "logistic"):
+        calibration["in_domain_fit"] = f"linear_{gate_mode}_gate"
+        calibration["gate_l2"] = float(gate_l2)
+        calibration["gate_standardize"] = bool(gate_standardize)
+    else:
+        calibration["in_domain_fit"] = (
+            "centered_cosine" if gate_center is not None else "positive_mean_cosine"
+        )
+    threshold = float(calibration["midpoint"])
     if threshold <= 0:
         # Keep neutral prompts closed when a malformed feature makes the midpoint
         # non-positive; report infeasibility rather than silently opening the gate.
         threshold = 1e-6
+        calibration["midpoint"] = threshold
         calibration["forced_floor"] = True
 
     pred = head.logits(Xtr).argmax(-1)
@@ -406,7 +761,19 @@ def compile_span_sensor(
         threshold=float(threshold),
         calibration=calibration,
         metrics={"active_train_examples": len(active_examples),
-                 "active_train_accuracy": train_acc},
+                 "active_train_accuracy": train_acc,
+                 "in_domain_negatives_n": len(in_domain_negatives),
+                 "sensor_slot_index": sensor_slot_index},
+        contextual_tail_offset=int(contextual_tail_offset),
+        contextual_k=int(contextual_k),
+        sensor_slot_index=sensor_slot_index,
+        in_domain_negatives_n=len(in_domain_negatives),
+        gate_center=(gate_center.cpu() if gate_center is not None else None),
+        gate_mode="linear" if gate_mode in ("ridge", "logistic") else "cosine",
+        linear_weight=(
+            linear_weight.cpu() if linear_weight is not None else None
+        ),
+        linear_bias=linear_bias,
     )
 
 
@@ -418,6 +785,10 @@ def compile_dataset_sensors(
     span_mode: str = "top5",
     steps: int = 300,
     use_chat_template: bool = True,
+    calibration_strategy: str = "max_midpoint",
+    target_fpr: float = 0.01,
+    safety_margin: float = 0.01,
+    contextual_k: int = 1,
 ) -> dict[str, SpanSensorBuild]:
     intent_train = [ex for ex in bundle.intent_train if ex.label != "NONE"]
     safety_train = [ex for ex in bundle.safety_train if ex.label != "CLEAN"]
@@ -435,6 +806,10 @@ def compile_dataset_sensors(
             calibration_neutrals=bundle.calibration_neutrals,
             heldout_neutrals=bundle.heldout_neutrals,
             span_mode=span_mode, steps=steps,
+            calibration_strategy=calibration_strategy,
+            target_fpr=target_fpr,
+            safety_margin=safety_margin,
+            contextual_k=contextual_k,
         ),
         "cad_safety": compile_span_sensor(
             "cad_safety", safety_train, SAFETY_ACTIVE, features, spans,
@@ -442,6 +817,10 @@ def compile_dataset_sensors(
             calibration_neutrals=bundle.calibration_neutrals,
             heldout_neutrals=bundle.heldout_neutrals,
             span_mode=span_mode, steps=steps,
+            calibration_strategy=calibration_strategy,
+            target_fpr=target_fpr,
+            safety_margin=safety_margin,
+            contextual_k=contextual_k,
         ),
     }
     return sensors
