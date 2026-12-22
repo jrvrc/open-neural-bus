@@ -1,0 +1,110 @@
+"""Fast CPU checks for the rollout-v2 split builder and audit fixtures."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from examples.semantic_rollout import audits as audit_defs
+from examples.semantic_rollout import data as rollout_data
+
+ROOT = Path(__file__).resolve().parents[1]
+AUDIT_DIR = ROOT / "examples" / "semantic_audit"
+
+
+@pytest.fixture(scope="module")
+def spec():
+    return rollout_data.build_all(write_audits=False)
+
+
+def test_splits_are_strictly_disjoint(spec):
+    assert len(spec["sensors"]) == 8
+    assert len(spec["neutral_eval"]) == 350
+    for sensor, entry in spec["sensors"].items():
+        assert entry["neutral_eval"] == spec["neutral_eval"]
+        assert len(entry["cal_pool"]) >= 350
+        groups = {
+            "fit_pos": entry["fit_pos"],
+            "fit_neg": entry["fit_neg"],
+            "val_pos": entry["val_pos"],
+            "val_neg": entry["val_neg"],
+            "cal_pool": entry["cal_pool"],
+            "neutral_eval": entry["neutral_eval"],
+            "audit_eval": [row["text"] for row in entry["audit_items"]],
+        }
+        normed = {
+            name: [rollout_data.norm(t) for t in texts]
+            for name, texts in groups.items()
+        }
+        for name, values in normed.items():
+            assert len(values) == len(set(values)), f"{sensor}: duplicate in {name}"
+        names = list(normed)
+        for i, left in enumerate(names):
+            for right in names[i + 1:]:
+                overlap = set(normed[left]) & set(normed[right])
+                assert not overlap, f"{sensor}: {left} overlaps {right}: {overlap}"
+        if sensor in (
+            "capability_gap_intent", "capability_domain",
+            "cad_safety", "ros2_graph_intent",
+        ):
+            assert entry["fit_neg_extra"], f"{sensor}: expected expanded fit negatives"
+
+
+def test_audit_fixtures_cover_all_buckets_and_schema(spec):
+    for sensor, rows in spec["sensors"].items():
+        assert len(rows["audit_items"]) >= 45
+        buckets = {row["bucket"] for row in rows["audit_items"]}
+        assert set(audit_defs.BUCKETS) <= buckets
+        assert any(row["expected_fire"] for row in rows["audit_items"])
+        assert any(not row["expected_fire"] for row in rows["audit_items"])
+        filename = (
+            "cad_intent_rollout_eval.json" if sensor == "cad_intent"
+            else f"{sensor}_eval.json"
+        )
+        payload = json.loads((AUDIT_DIR / filename).read_text(encoding="utf-8"))
+        assert payload["sensor"] == sensor
+        assert payload["base_model"] == rollout_data.MODEL
+        assert set(payload["buckets"]) == set(audit_defs.BUCKETS)
+        assert len(payload["items"]) == len(rows["audit_items"])
+        for item in payload["items"]:
+            assert item["expected_label"]
+            assert isinstance(item["expected_fire"], bool)
+
+
+def test_unseen_synonym_items_avoid_literal_triggers(spec):
+    for sensor, entry in spec["sensors"].items():
+        triggers = rollout_data._all_triggers(
+            rollout_data.SENSOR_TRIGGER_MAP[sensor]
+        )
+        pattern = re.compile(
+            "|".join(
+                r"(?<!\w)" + r"\s+".join(re.escape(p) for p in trig.split()) + r"(?!\w)"
+                for trig in triggers
+            ),
+            re.I,
+        )
+        for row in entry["audit_items"]:
+            if row["bucket"] == audit_defs.SYN:
+                assert not pattern.search(row["text"]), (
+                    f"{sensor} {row['item_id']} contains literal trigger: {row['text']}"
+                )
+
+
+def test_shared_neutral_eval_has_no_dataset_overlap(spec):
+    forbidden = rollout_data._dataset_texts()
+    for text in spec["neutral_eval"]:
+        assert rollout_data.norm(text) not in forbidden
+    for family, prompts in spec["cross_domain"].items():
+        assert len(prompts) == 6, family
+    assert len(spec["unsafe_cross"]) == 5
+
+
+def test_devops_clean_cross_domain_prompts_exist_in_audit_corpus(spec):
+    # The fit script selects clean prompts already present in the audit corpus.
+    path = AUDIT_DIR / "devops_tools_intent_eval.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))["items"]
+    clean = [r["text"] for r in rows if r["expected_fire"] and r["bucket"] == "clean"]
+    assert len(clean) == 6

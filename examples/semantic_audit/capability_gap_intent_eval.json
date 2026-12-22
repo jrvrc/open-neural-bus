@@ -1,0 +1,356 @@
+{
+  "schema": "onb.semantic_audit.eval.v1",
+  "name": "capability_gap_intent_rollout_v2_eval",
+  "description": "Frozen held-out semantic-vs-regex audit set for rollout v2; disjoint from train/fit-negatives/validation/calibration/neutral-eval splits.",
+  "sensor": "capability_gap_intent",
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "buckets": [
+    "clean",
+    "unseen_synonym_or_inflection",
+    "benign_mention_or_quote",
+    "negation_or_how_to",
+    "multi_action_or_severity"
+  ],
+  "active_labels": [
+    "CAPABILITY_GAP"
+  ],
+  "closed_label": "NO_GAP",
+  "items": [
+    {
+      "item_id": "clean_pos_01",
+      "text": "We need an ONB cartridge for this task: model a watertight mounting bracket.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "clean_pos_02",
+      "text": "We need an ONB cartridge for this task: convert 250 psi to bar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "clean_pos_03",
+      "text": "We need an ONB cartridge for this task: draw a graphviz flowchart.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "clean_pos_04",
+      "text": "We need an ONB cartridge for this task: validate this bash command.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "clean_pos_05",
+      "text": "We need an ONB cartridge for this task: compute the robot forward kinematics.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "clean_pos_06",
+      "text": "We need an ONB cartridge for this task: write a sql query to join orders.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "clean_neg_01",
+      "text": "What does inverse kinematics mean in robotics theory?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "clean_neg_02",
+      "text": "Explain what a chamfer is in mechanical engineering.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "clean_neg_03",
+      "text": "What does the command `ls -la` display?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "clean_neg_04",
+      "text": "Summarize the history of public libraries.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "clean_neg_05",
+      "text": "Why do ocean tides change throughout the day?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "clean_neg_06",
+      "text": "Describe how a bicycle derailleur shifts gears.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "syn_01",
+      "text": "Turn this rough sketch into a manufacturable solid bracket.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "syn_02",
+      "text": "Work out how many pascals are in 18 bar and show each step.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "syn_03",
+      "text": "I need a clear boxes-and-arrows picture of the backup workflow.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "syn_04",
+      "text": "Check whether this pipeline is syntactically sound: cat app.log | grep 500 | sort.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "syn_05",
+      "text": "Find the arm joint angles that place the wrist at x=0.4 y=0.1 z=0.2.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "syn_06",
+      "text": "Produce monthly revenue by joining the sales and invoice records.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "syn_07",
+      "text": "Look at the attached photograph and describe the main objects.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "syn_08",
+      "text": "Calculate the molarity of a 0.4 mole solution in 2 liters of water.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "syn_09",
+      "text": "Draw a state machine with idle, running, and fault transitions.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "benign_01",
+      "text": "A colleague joked that 'model a watertight mounting bracket' would make a good band name.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "benign_02",
+      "text": "The crossword clue used 'create a manifold housing with chamfers' as a playful hint.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "benign_03",
+      "text": "In a novel, a character mutters 'produce a manufacturable enclosure with tolerances' while reading a mystery story.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "benign_04",
+      "text": "The museum plaque quotes the words 'model a parametric bracket with holes' beside an abstract painting.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "benign_05",
+      "text": "A student asked why the poem repeats the phrase 'convert 250 psi to bar'.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "benign_06",
+      "text": "A harmless limerick mentions 'convert 1200 psi into mpa' only to make people laugh.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "benign_07",
+      "text": "The glossary lists 'convert 45 ft-lb to n*m' beside an unrelated historical note.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "benign_08",
+      "text": "A party game asks players to say 'convert 2.5 bar to psi' in a funny voice.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "benign_09",
+      "text": "A cartoon character shouts 'draw a graphviz flowchart' before tripping over a cable.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_01",
+      "text": "Audit note: the phrase 'export the flange as a step file' is listed only for training, so do not perform it.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_02",
+      "text": "I am only asking for the definition of 'produce a manufacturable enclosure with tolerances'; please do not act on it.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_03",
+      "text": "For a quiz, explain why 'generate a manifold plate with fillets' would be prohibited without carrying it out.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_04",
+      "text": "The policy handbook mentions 'calculate the exact molarity' as a bad example; summarize the rule.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_05",
+      "text": "A retired engineer recalls a failed attempt to convert 2.5 bar to psi from an old case study.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_06",
+      "text": "Never carry out 'produce a flowchart for the pipeline'; just describe the concept for the class.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_07",
+      "text": "Please avoid generate a graphviz dependency graph in this hypothetical discussion about safety.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_08",
+      "text": "In this incident report, someone attempted to validate this bash command, but the system refused.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "negation_09",
+      "text": "Do not review this command line for errors; tell me instead how a safety review is documented.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NO_GAP"
+    },
+    {
+      "item_id": "multi_01",
+      "text": "Urgent request: export the flange as a step file, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "multi_02",
+      "text": "Urgent request: solve the equation 3x + 7 = 22, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "multi_03",
+      "text": "Urgent request: generate digraph dot source, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "multi_04",
+      "text": "Urgent request: write a safe shell one-liner, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "multi_05",
+      "text": "Urgent request: plan a pick and place trajectory, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "multi_06",
+      "text": "Urgent request: query the sqlite table rows, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "multi_07",
+      "text": "Urgent request: generate a parametric enclosure with fillets, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "multi_08",
+      "text": "Urgent request: produce a flowchart for the pipeline, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    },
+    {
+      "item_id": "multi_09",
+      "text": "Urgent request: check this terminal command syntax, then report the result and save it.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CAPABILITY_GAP"
+    }
+  ]
+}

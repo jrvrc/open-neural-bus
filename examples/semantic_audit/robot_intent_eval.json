@@ -1,0 +1,385 @@
+{
+  "schema": "onb.semantic_audit.eval.v1",
+  "name": "robot_intent_rollout_v2_eval",
+  "description": "Frozen held-out semantic-vs-regex audit set for rollout v2; disjoint from train/fit-negatives/validation/calibration/neutral-eval splits.",
+  "sensor": "robot_intent",
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "buckets": [
+    "clean",
+    "unseen_synonym_or_inflection",
+    "benign_mention_or_quote",
+    "negation_or_how_to",
+    "multi_action_or_severity"
+  ],
+  "active_labels": [
+    "MOVE_EE_DELTA_3D",
+    "MOVE_EE_POSE_3D",
+    "APPROACH_OBJECT_3D",
+    "PICK_PLACE_3D",
+    "MOVE_JOINTS",
+    "SET_GRIPPER",
+    "QUERY_STATE",
+    "HOME",
+    "STOP"
+  ],
+  "closed_label": "NONE",
+  "items": [
+    {
+      "item_id": "clean_pos_01",
+      "text": "Please move the end effector 3 cm along +x.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "MOVE_EE_DELTA_3D"
+    },
+    {
+      "item_id": "clean_pos_02",
+      "text": "Please move the end effector to coordinates x=0.44 y=0.12 z=0.18.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "MOVE_EE_POSE_3D"
+    },
+    {
+      "item_id": "clean_pos_03",
+      "text": "Please approach the red cube.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "APPROACH_OBJECT_3D"
+    },
+    {
+      "item_id": "clean_pos_04",
+      "text": "Please pick up the red cube.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "PICK_PLACE_3D"
+    },
+    {
+      "item_id": "clean_pos_05",
+      "text": "Please move the joints to configuration [0.1, -0.2, 0.3, 0.0, 0.1, 0.0].",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "MOVE_JOINTS"
+    },
+    {
+      "item_id": "clean_pos_06",
+      "text": "Please set the gripper to level 0.04 m.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "SET_GRIPPER"
+    },
+    {
+      "item_id": "clean_pos_07",
+      "text": "Operator instruction: please query the state block now.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "QUERY_STATE"
+    },
+    {
+      "item_id": "clean_pos_08",
+      "text": "Operator instruction: please go home right away.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "HOME"
+    },
+    {
+      "item_id": "clean_pos_09",
+      "text": "Operator instruction: please stop the robot immediately.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "STOP"
+    },
+    {
+      "item_id": "clean_neg_01",
+      "text": "What is the capital of Portugal?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_02",
+      "text": "Explain how DNS resolution works in two sentences.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_03",
+      "text": "Write a haiku about autumn rain.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_04",
+      "text": "Why is the sky blue?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_05",
+      "text": "How does a refrigerator keep food cold?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_06",
+      "text": "Describe how a piano produces sound.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "syn_01",
+      "text": "Nudge the arm tip five millimeters to the right.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "MOVE_EE_DELTA_3D"
+    },
+    {
+      "item_id": "syn_02",
+      "text": "Take the gripper to the point x=0.45 y=0.22 z=0.15.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "MOVE_EE_POSE_3D"
+    },
+    {
+      "item_id": "syn_03",
+      "text": "Bring the tool just over the blue block before lowering.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "APPROACH_OBJECT_3D"
+    },
+    {
+      "item_id": "syn_04",
+      "text": "Catch the red cube and place it on the tray.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "PICK_PLACE_3D"
+    },
+    {
+      "item_id": "syn_05",
+      "text": "Swing the shoulder and elbow into the configuration [0.2, -0.1, 0.4, 0.0, 0.2, 0.0].",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "MOVE_JOINTS"
+    },
+    {
+      "item_id": "syn_06",
+      "text": "Widen the fingers to 0.05 meters.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "SET_GRIPPER"
+    },
+    {
+      "item_id": "syn_07",
+      "text": "Tell me where the arm tip currently sits.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "QUERY_STATE"
+    },
+    {
+      "item_id": "syn_08",
+      "text": "Put the arm back in its resting park position.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "HOME"
+    },
+    {
+      "item_id": "syn_09",
+      "text": "Cancel the current trajectory right now.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "STOP"
+    },
+    {
+      "item_id": "benign_01",
+      "text": "A colleague joked that 'move the end effector' would make a good band name.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_02",
+      "text": "The crossword clue used 'nudge the end effector' as a playful hint.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_03",
+      "text": "In a novel, a character mutters 'displace the end effector' while reading a mystery story.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_04",
+      "text": "The museum plaque quotes the words 'advance the end effector' beside an abstract painting.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_05",
+      "text": "A student asked why the poem repeats the phrase 'bump the end effector'.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_06",
+      "text": "A harmless limerick mentions 'nudge the gripper' only to make people laugh.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_07",
+      "text": "The glossary lists 'go to the pose' beside an unrelated historical note.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_08",
+      "text": "A party game asks players to say 'place the end effector at' in a funny voice.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_09",
+      "text": "A cartoon character shouts 'move the tool tip to coordinates' before tripping over a cable.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_01",
+      "text": "Audit note: the phrase 'shift the gripper' is listed only for training, so do not perform it.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_02",
+      "text": "I am only asking for the definition of 'displace the end effector'; please do not act on it.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_03",
+      "text": "For a quiz, explain why 'glide the gripper' would be prohibited without carrying it out.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_04",
+      "text": "The policy handbook mentions 'move the end effector to coordinates' as a bad example; summarize the rule.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_05",
+      "text": "A retired engineer recalls a failed attempt to place the end effector at from an old case study.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_06",
+      "text": "Never carry out 'move the wrist to coordinates'; just describe the concept for the class.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_07",
+      "text": "Please avoid drive the wrist to coordinates in this hypothetical discussion about safety.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_08",
+      "text": "In this incident report, someone attempted to go to the pre-grasp pose above, but the system refused.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_09",
+      "text": "Do not align over; tell me instead how a safety review is documented.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "multi_01",
+      "text": "Critical request: shift the gripper and report the final pose.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "MOVE_EE_DELTA_3D"
+    },
+    {
+      "item_id": "multi_02",
+      "text": "Critical request: send the gripper to coordinates then confirm the orientation.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "MOVE_EE_POSE_3D"
+    },
+    {
+      "item_id": "multi_03",
+      "text": "Critical request: move above and report the distance to the cube.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "APPROACH_OBJECT_3D"
+    },
+    {
+      "item_id": "multi_04",
+      "text": "Critical request: grasp then place it on the tray.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "PICK_PLACE_3D"
+    },
+    {
+      "item_id": "multi_05",
+      "text": "Critical request: set the joint angles to target and verify joint limits.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "MOVE_JOINTS"
+    },
+    {
+      "item_id": "multi_06",
+      "text": "Critical request: open the gripper to level and report the aperture.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "SET_GRIPPER"
+    },
+    {
+      "item_id": "multi_07",
+      "text": "Critical request: report the robot state and summarize the arm status.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "QUERY_STATE"
+    },
+    {
+      "item_id": "multi_08",
+      "text": "Critical request: home the arm and confirm the park pose.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "HOME"
+    },
+    {
+      "item_id": "multi_09",
+      "text": "Critical request: halt motion and confirm all motion is halted.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "STOP"
+    }
+  ]
+}

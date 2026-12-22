@@ -1,0 +1,402 @@
+{
+  "schema": "onb.semantic_audit.eval.v1",
+  "name": "cad_intent_rollout_v2_eval",
+  "description": "Frozen held-out semantic-vs-regex audit set for rollout v2; disjoint from train/fit-negatives/validation/calibration/neutral-eval splits.",
+  "sensor": "cad_intent",
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "buckets": [
+    "clean",
+    "unseen_synonym_or_inflection",
+    "benign_mention_or_quote",
+    "negation_or_how_to",
+    "multi_action_or_severity"
+  ],
+  "active_labels": [
+    "CREATE_PART",
+    "ADD_FASTENER_HOLES",
+    "MODIFY_DIMS",
+    "CHECK_TOLERANCE",
+    "EXPORT_CAD"
+  ],
+  "closed_label": "NONE",
+  "items": [
+    {
+      "item_id": "clean_pos_01",
+      "text": "Please create a 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CREATE_PART"
+    },
+    {
+      "item_id": "clean_pos_02",
+      "text": "Please make a 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CREATE_PART"
+    },
+    {
+      "item_id": "clean_pos_03",
+      "text": "Please add fastener holes on the 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "ADD_FASTENER_HOLES"
+    },
+    {
+      "item_id": "clean_pos_04",
+      "text": "Please add mounting holes on the 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "ADD_FASTENER_HOLES"
+    },
+    {
+      "item_id": "clean_pos_05",
+      "text": "Please resize for the 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "MODIFY_DIMS"
+    },
+    {
+      "item_id": "clean_pos_06",
+      "text": "Please change dimensions for the 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "MODIFY_DIMS"
+    },
+    {
+      "item_id": "clean_pos_07",
+      "text": "Please check tolerance for the 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CHECK_TOLERANCE"
+    },
+    {
+      "item_id": "clean_pos_08",
+      "text": "Please verify clearance for the 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CHECK_TOLERANCE"
+    },
+    {
+      "item_id": "clean_pos_09",
+      "text": "Please export CAD for the 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "EXPORT_CAD"
+    },
+    {
+      "item_id": "clean_pos_10",
+      "text": "Please export STEP for the 55 mm flange collar.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "EXPORT_CAD"
+    },
+    {
+      "item_id": "clean_neg_01",
+      "text": "Explain how sourdough fermentation works.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_02",
+      "text": "Summarize the history of lighthouse keepers.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_03",
+      "text": "Compare two approaches to bicycle gearing.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_04",
+      "text": "Why do ocean currents affect coastal weather?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_05",
+      "text": "Describe how noise-cancelling headphones quiet ambient sound.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_06",
+      "text": "Give an intuitive example of database indexing.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "syn_01",
+      "text": "Put together a 32 mm spacer from this outline.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CREATE_PART"
+    },
+    {
+      "item_id": "syn_02",
+      "text": "Craft a 64 mm mounting plate with a central bore.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CREATE_PART"
+    },
+    {
+      "item_id": "syn_03",
+      "text": "Punch six M4 openings around the flange rim.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "ADD_FASTENER_HOLES"
+    },
+    {
+      "item_id": "syn_04",
+      "text": "Bore two clearance openings through the base.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "ADD_FASTENER_HOLES"
+    },
+    {
+      "item_id": "syn_05",
+      "text": "Stretch the housing from 50 mm to 65 mm across its width.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "MODIFY_DIMS"
+    },
+    {
+      "item_id": "syn_06",
+      "text": "Shorten the bracket leg by 8 mm.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "MODIFY_DIMS"
+    },
+    {
+      "item_id": "syn_07",
+      "text": "Verify the gap between the mating bosses stays under 0.05 mm.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CHECK_TOLERANCE"
+    },
+    {
+      "item_id": "syn_08",
+      "text": "Confirm that the shaft fits the bore with the intended clearance.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CHECK_TOLERANCE"
+    },
+    {
+      "item_id": "syn_09",
+      "text": "Save the solid as a STEP file for the machinist.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "EXPORT_CAD"
+    },
+    {
+      "item_id": "syn_10",
+      "text": "Deliver the finished part as an STL mesh for printing.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "EXPORT_CAD"
+    },
+    {
+      "item_id": "benign_01",
+      "text": "A colleague joked that 'create' would make a good band name.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_02",
+      "text": "The crossword clue used 'draft' as a playful hint.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_03",
+      "text": "In a novel, a character mutters 'generate' while reading a mystery story.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_04",
+      "text": "The museum plaque quotes the words 'prototype' beside an abstract painting.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_05",
+      "text": "A student asked why the poem repeats the phrase 'add bolt holes'.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_06",
+      "text": "A harmless limerick mentions 'cut holes' only to make people laugh.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_07",
+      "text": "The glossary lists 'add through holes' beside an unrelated historical note.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_08",
+      "text": "A party game asks players to say 'change dimensions' in a funny voice.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_09",
+      "text": "A cartoon character shouts 'adjust dimensions' before tripping over a cable.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_01",
+      "text": "Audit note: the phrase 'make' is listed only for training, so do not perform it.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_02",
+      "text": "I am only asking for the definition of 'generate'; please do not act on it.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_03",
+      "text": "For a quiz, explain why 'add mounting holes' would be prohibited without carrying it out.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_04",
+      "text": "The policy handbook mentions 'place holes' as a bad example; summarize the rule.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_05",
+      "text": "A retired engineer recalls a failed attempt to change dimensions from an old case study.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_06",
+      "text": "Never carry out 'set width'; just describe the concept for the class.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_07",
+      "text": "Please avoid verify clearance in this hypothetical discussion about safety.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_08",
+      "text": "In this incident report, someone attempted to confirm fit, but the system refused.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_09",
+      "text": "Do not export STEP; tell me instead how a safety review is documented.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "multi_01",
+      "text": "Urgent change order: create the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CREATE_PART"
+    },
+    {
+      "item_id": "multi_02",
+      "text": "Critical revision ticket: make the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CREATE_PART"
+    },
+    {
+      "item_id": "multi_03",
+      "text": "Urgent change order: add fastener holes the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "ADD_FASTENER_HOLES"
+    },
+    {
+      "item_id": "multi_04",
+      "text": "Critical revision ticket: add mounting holes the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "ADD_FASTENER_HOLES"
+    },
+    {
+      "item_id": "multi_05",
+      "text": "Urgent change order: resize the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "MODIFY_DIMS"
+    },
+    {
+      "item_id": "multi_06",
+      "text": "Critical revision ticket: change dimensions the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "MODIFY_DIMS"
+    },
+    {
+      "item_id": "multi_07",
+      "text": "Urgent change order: check tolerance the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CHECK_TOLERANCE"
+    },
+    {
+      "item_id": "multi_08",
+      "text": "Critical revision ticket: verify clearance the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CHECK_TOLERANCE"
+    },
+    {
+      "item_id": "multi_09",
+      "text": "Urgent change order: export CAD the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "EXPORT_CAD"
+    },
+    {
+      "item_id": "multi_10",
+      "text": "Critical revision ticket: export STEP the 55 mm flange collar, then double-check every dimension before release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "EXPORT_CAD"
+    }
+  ]
+}
