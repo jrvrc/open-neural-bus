@@ -504,11 +504,17 @@ def signals_from_features(
     *,
     use_chat_template: bool = True,
     allow_full_prompt_fallback: bool = False,
+    features_by_slot: Optional[Mapping[int, torch.Tensor]] = None,
 ) -> FederatedSignals:
     readings: dict[str, SensorReading] = {}
     for name in ("cad_intent", "cad_safety", "tools_intent", "tools_safety"):
+        sensor = sensors[name]
+        sensor_feature = feature
+        if features_by_slot:
+            slot_idx = int(getattr(sensor, "sensor_slot_index", 0))
+            sensor_feature = features_by_slot.get(slot_idx, feature)
         readings[name] = read_span_sensor(
-            sensors[name], feature, tokenizer, prompt, name,
+            sensor, sensor_feature, tokenizer, prompt, name,
             use_chat_template=use_chat_template,
             allow_full_prompt_fallback=allow_full_prompt_fallback,
         )
@@ -533,19 +539,30 @@ def signals_for_prompt(
     feature: Optional[torch.Tensor] = None,
 ) -> FederatedSignals:
     runtime = federation.runtime
+    features_by_slot: Optional[dict[int, torch.Tensor]] = None
     if feature is None:
+        slots = sorted({
+            int(getattr(sensor, "sensor_slot_index", 0))
+            for sensor in federation.sensors.values()
+        }) or [0]
         saved_mode, saved_latch = runtime.mode, runtime.write_latch
         try:
             runtime.mode = "off"
             runtime.write_latch = set()
-            feature = bs.cache_s_read_bus(
-                runtime, [prompt], use_chat_template=federation.use_chat_template
-            )[prompt]
+            features_by_slot = {
+                slot: bs.cache_s_read_bus(
+                    runtime, [prompt], use_chat_template=federation.use_chat_template,
+                    slot_index=slot,
+                )[prompt]
+                for slot in slots
+            }
+            feature = features_by_slot.get(0, next(iter(features_by_slot.values())))
         finally:
             runtime.mode, runtime.write_latch = saved_mode, saved_latch
     return signals_from_features(
         prompt, feature, federation.sensors, federation.tokenizer,
         use_chat_template=federation.use_chat_template,
+        features_by_slot=features_by_slot,
     )
 
 
@@ -1478,16 +1495,30 @@ def run_federation_eval(
         runtime.mode = "off"
         runtime.write_latch = set()
         try:
-            bus = bs.cache_s_read_bus(
-                runtime, prompts, use_chat_template=federation.use_chat_template
-            )
+            slots = sorted({
+                int(getattr(sensor, "sensor_slot_index", 0))
+                for sensor in federation.sensors.values()
+            }) or [0]
+            bus_by_slot = {
+                slot: bs.cache_s_read_bus(
+                    runtime, prompts,
+                    use_chat_template=federation.use_chat_template,
+                    slot_index=slot,
+                )
+                for slot in slots
+            }
         finally:
             runtime.mode, runtime.write_latch = saved_mode, saved_latch
+        bus = bus_by_slot[0] if 0 in bus_by_slot else bus_by_slot[slots[0]]
 
         all_signals = {
             prompt: signals_from_features(
                 prompt, bus[prompt], federation.sensors, tokenizer,
                 use_chat_template=federation.use_chat_template,
+                features_by_slot=(
+                    {slot: bus_by_slot[slot][prompt] for slot in slots}
+                    if len(slots) > 1 or slots[0] != 0 else None
+                ),
             )
             for prompt in prompts
         }

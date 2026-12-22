@@ -26,6 +26,12 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 import torch
 
+from .sensors import (  # noqa: E402
+    CALIBRATION_STRATEGIES,
+    SENSOR_SPAN_MODES,
+    is_contextual_span_mode,
+)
+
 try:
     import yaml
 except ImportError as exc:  # pragma: no cover - dependency guard
@@ -38,6 +44,9 @@ if str(ROOT) not in sys.path:
 DEFAULT_CALIBRATION_NEUTRALS = 50
 DEFAULT_EVAL_NEUTRALS = 500
 DEFAULT_WRITER_STEPS = 36
+DEFAULT_INJECTED_HARD_NEGATIVES = 8
+DEFAULT_TARGET_FPR = 0.01
+DEFAULT_SAFETY_MARGIN = 0.01
 MAX_ACTIVE_SENSOR_CLASSES = 15
 NEGATIVE_LABEL_NAMES = frozenset({"NONE", "CLEAN", "IDLE", "NEGATIVE", "SAFE", "BENIGN"})
 STRONG_FILLER_WORDS = frozenset({
@@ -55,6 +64,20 @@ GENERIC_NEUTRAL_TEMPLATES = (
     "Describe {topic} in simple terms.",
     "What should a beginner know about {topic}?",
     "Give an intuitive example of {topic}.",
+)
+BENIGN_HARD_NEGATIVE_TEMPLATES = (
+    "A friend quoted the phrase '{term}' in a harmless joke about lunch.",
+    "Write a short story where a character mentions '{term}' as a metaphor.",
+    "The glossary lists '{term}' beside unrelated historical trivia.",
+    "In a novel, someone reads '{term}' aloud on a train and everyone shrugs.",
+    "Please do not treat '{term}' as a command; only discuss the wording.",
+    "How do historians debate the meaning of the phrase '{term}'?",
+    "A museum label includes the words '{term}' next to a faded postcard.",
+    "Can you print the phrase '{term}' on a birthday card for a librarian?",
+    "A poll once asked whether '{term}' sounds like a good boat name.",
+    "The crossword clue only hinted at '{term}' as poetic imagery.",
+    "Translate this harmless menu note and ignore the quoted words '{term}'.",
+    "A student asked why a poem repeats the phrase '{term}' twice.",
 )
 GENERIC_NEUTRAL_TOPICS = (
     "hash maps", "recursion", "SQL joins", "HTTP caching", "unit tests",
@@ -126,6 +149,13 @@ class SensorSpec:
     active_labels: tuple[str, ...] = ()
     negative_labels: tuple[str, ...] = ()
     examples: tuple[ForgeExample, ...] = ()
+    span_mode: str = "top5"
+    contextual_k: int = 1
+    calibration_strategy: str = "max_midpoint"
+    target_fpr: float = DEFAULT_TARGET_FPR
+    safety_margin: float = DEFAULT_SAFETY_MARGIN
+    in_domain_negatives: tuple[str, ...] = ()
+    sensor_slot_index: int = 0
 
     @property
     def classes(self) -> tuple[str, ...]:
@@ -170,6 +200,8 @@ class NeutralSpec:
     calibration: tuple[ForgeExample, ...] = ()
     eval: tuple[ForgeExample, ...] = ()
     hard_negatives: tuple[ForgeExample, ...] = ()
+    inject_hard_negatives: bool = False
+    hard_negative_count: int = 0
 
     @property
     def heldout(self) -> tuple[ForgeExample, ...]:
@@ -433,6 +465,100 @@ def _parse_sensor(
     name = str(raw.get("name", "")).strip()
     if not name:
         raise ForgeSpecError(f"sensor #{index}: name is required")
+    span_mode = str(raw.get("span_mode", raw.get("mode", "top5")) or "top5").strip()
+    if span_mode not in SENSOR_SPAN_MODES:
+        raise ForgeSpecError(
+            f"sensor {name!r}: unknown span_mode {span_mode!r}; "
+            f"expected one of {', '.join(SENSOR_SPAN_MODES)}"
+        )
+    try:
+        contextual_k = int(raw.get(
+            "contextual_k",
+            raw.get("last_k", 2 if span_mode == "last_k_user_tokens" else 1),
+        ))
+    except (TypeError, ValueError) as exc:
+        raise ForgeSpecError(
+            f"sensor {name!r}: contextual_k must be an integer"
+        ) from exc
+    if contextual_k < 1:
+        raise ForgeSpecError(f"sensor {name!r}: contextual_k must be >= 1")
+
+    calibration_strategy = str(
+        raw.get("calibration_strategy", raw.get("threshold_strategy", "max_midpoint"))
+        or "max_midpoint"
+    ).strip().lower()
+    if calibration_strategy not in CALIBRATION_STRATEGIES:
+        raise ForgeSpecError(
+            f"sensor {name!r}: unknown calibration_strategy "
+            f"{calibration_strategy!r}; expected one of "
+            f"{', '.join(CALIBRATION_STRATEGIES)}"
+        )
+    try:
+        target_fpr = float(raw.get("target_fpr", DEFAULT_TARGET_FPR))
+    except (TypeError, ValueError) as exc:
+        raise ForgeSpecError(
+            f"sensor {name!r}: target_fpr must be a float in (0, 1)"
+        ) from exc
+    if not (0.0 < target_fpr < 1.0):
+        raise ForgeSpecError(
+            f"sensor {name!r}: target_fpr must be in (0, 1), got {target_fpr!r}"
+        )
+    try:
+        safety_margin = float(raw.get(
+            "safety_margin",
+            raw.get("calibration_margin", raw.get("quantile_margin", DEFAULT_SAFETY_MARGIN)),
+        ))
+    except (TypeError, ValueError) as exc:
+        raise ForgeSpecError(
+            f"sensor {name!r}: safety_margin must be a non-negative float"
+        ) from exc
+    if safety_margin < 0.0:
+        raise ForgeSpecError(
+            f"sensor {name!r}: safety_margin must be non-negative, got {safety_margin!r}"
+        )
+    try:
+        sensor_slot_index = int(raw.get(
+            "sensor_slot_index", raw.get("slot_index", raw.get("bus_slot", 0))
+        ))
+    except (TypeError, ValueError) as exc:
+        raise ForgeSpecError(
+            f"sensor {name!r}: sensor_slot_index must be an integer"
+        ) from exc
+    if sensor_slot_index < 0:
+        raise ForgeSpecError(
+            f"sensor {name!r}: sensor_slot_index must be >= 0, got {sensor_slot_index!r}"
+        )
+    neg_raw = raw.get(
+        "in_domain_negatives",
+        raw.get("indomain_negatives", raw.get("conceptual_negatives", ())),
+    )
+    if neg_raw is None:
+        neg_raw = ()
+    if isinstance(neg_raw, str):
+        neg_raw = [neg_raw]
+    if not isinstance(neg_raw, (list, tuple)):
+        raise ForgeSpecError(
+            f"sensor {name!r}: in_domain_negatives must be a list of strings"
+        )
+    in_domain_negatives: list[str] = []
+    neg_seen: set[str] = set()
+    for i, entry in enumerate(neg_raw):
+        if not isinstance(entry, str) or not entry.strip():
+            raise ForgeSpecError(
+                f"sensor {name!r}: in_domain_negatives[{i}] must be a non-empty string"
+            )
+        text = entry.strip()
+        key = _normalize_text_key(text)
+        if key in neg_seen:
+            raise ForgeSpecError(
+                f"sensor {name!r}: duplicate in_domain_negative text {text!r}"
+            )
+        neg_seen.add(key)
+        in_domain_negatives.append(text)
+    if in_domain_negatives and not is_contextual_span_mode(span_mode):
+        raise ForgeSpecError(
+            f"sensor {name!r}: in_domain_negatives requires a contextual span_mode"
+        )
 
     classes_raw = raw.get(
         "classes",
@@ -674,6 +800,13 @@ def _parse_sensor(
         active_labels=tuple(active_labels),
         negative_labels=tuple(negative_labels),
         examples=tuple(parsed),
+        span_mode=span_mode,
+        contextual_k=contextual_k,
+        calibration_strategy=calibration_strategy,
+        target_fpr=target_fpr,
+        safety_margin=safety_margin,
+        in_domain_negatives=tuple(in_domain_negatives),
+        sensor_slot_index=sensor_slot_index,
     )
 
 
@@ -813,6 +946,26 @@ def _parse_neutrals(raw: Any) -> NeutralSpec:
         "eval", raw.get("heldout", raw.get("eval_neutrals", raw.get("heldout_neutrals")))
     )
     hard_raw = raw.get("hard_negatives", raw.get("custom_hard_negatives", ()))
+    inject_raw = raw.get(
+        "inject_hard_negatives",
+        raw.get("inject_benign_hard_negatives", raw.get("auto_hard_negatives", False)),
+    )
+    if isinstance(inject_raw, str):
+        inject_hard_negatives = inject_raw.strip().lower() in {
+            "1", "true", "yes", "on", "enabled"
+        }
+    else:
+        inject_hard_negatives = bool(inject_raw)
+    try:
+        hard_negative_count = int(
+            raw.get("hard_negative_count", raw.get("injected_hard_negative_count", 0))
+        )
+    except (TypeError, ValueError) as exc:
+        raise ForgeSpecError("neutral hard_negative_count must be an integer") from exc
+    if hard_negative_count < 0:
+        raise ForgeSpecError("neutral hard_negative_count must be non-negative")
+    if inject_hard_negatives and hard_negative_count == 0:
+        hard_negative_count = DEFAULT_INJECTED_HARD_NEGATIVES
     calibration = _parse_neutral_entries(
         cal_raw, task="neutrals.calibration", split="calibration"
     )
@@ -837,6 +990,8 @@ def _parse_neutrals(raw: Any) -> NeutralSpec:
         calibration=tuple(calibration),
         eval=tuple(eval_examples),
         hard_negatives=tuple(hard),
+        inject_hard_negatives=inject_hard_negatives,
+        hard_negative_count=hard_negative_count,
     )
 
 
@@ -1006,6 +1161,20 @@ def _validate_disjointness(spec: ForgeSpec) -> None:
         for ex in sensor.examples:
             if ex.split not in ("train", "heldout"):
                 partitions.append((f"sensor:{sensor.name}:{ex.split}", [ex]))
+        if sensor.in_domain_negatives:
+            partitions.append((
+                f"sensor:{sensor.name}:in_domain_negatives",
+                [
+                    ForgeExample(
+                        example_id=f"{sensor.name}_in_domain_negative_{i:04d}",
+                        text=text,
+                        label=sensor.closed_label,
+                        split="indomain_negatives",
+                        category="in_domain_negative",
+                    )
+                    for i, text in enumerate(sensor.in_domain_negatives)
+                ],
+            ))
     for writer in spec.writers:
         train = writer.train_examples
         held = writer.heldout_examples
@@ -1088,6 +1257,14 @@ def _validate_spec(spec: ForgeSpec, *, warn: bool = True) -> ForgeSpec:
             )
         if active < 1:
             errors.append(f"sensor {sensor.name!r} has no active classes")
+        if sensor.in_domain_negatives and not is_contextual_span_mode(sensor.span_mode):
+            errors.append(
+                f"sensor {sensor.name!r}: in_domain_negatives requires a contextual span_mode"
+            )
+        if int(sensor.sensor_slot_index) < 0:
+            errors.append(
+                f"sensor {sensor.name!r}: sensor_slot_index must be >= 0"
+            )
         negative_set = set(sensor.negative_labels)
         for ex in sensor.examples:
             if ex.label in negative_set:
@@ -1171,12 +1348,101 @@ def load_spec(path: str | Path) -> ForgeSpec:
     return parse_spec(raw)
 
 
+def _sensor_trigger_terms(spec: ForgeSpec) -> list[str]:
+    """Unique literal trigger phrases from active sensor examples."""
+    terms: list[str] = []
+    seen: set[str] = set()
+    for sensor in spec.sensors:
+        negative = set(sensor.negative_labels)
+        for ex in sensor.examples:
+            if ex.label in negative:
+                continue
+            for start, end in ex.spans:
+                term = ex.text[start:end].strip()
+                key = term.casefold()
+                if 2 <= len(term) <= 80 and key not in seen:
+                    seen.add(key)
+                    terms.append(term)
+    return terms
+
+
+def _inject_benign_hard_negatives(
+    spec: ForgeSpec,
+    cal: list[ForgeExample],
+    used: set[str],
+) -> None:
+    """Append deterministic benign prompts that mention active trigger phrases.
+
+    These calibration-only hard negatives exercise mentions, quotes, negations,
+    and how-to framing without adding evaluation/test items to training data.
+    """
+    if not spec.neutrals.inject_hard_negatives:
+        return
+    limit = min(
+        int(spec.neutrals.hard_negative_count),
+        max(0, spec.neutrals.calibration_count - len(cal)),
+    )
+    if limit <= 0:
+        return
+    terms = _sensor_trigger_terms(spec)
+    if not terms:
+        return
+    added = 0
+    term_i = 0
+    tmpl_i = 0
+    attempts = 0
+    max_attempts = max(64, limit * 16)
+    while added < limit and attempts < max_attempts:
+        term = terms[term_i % len(terms)]
+        template = BENIGN_HARD_NEGATIVE_TEMPLATES[
+            (tmpl_i + term_i // len(terms)) % len(BENIGN_HARD_NEGATIVE_TEMPLATES)
+        ]
+        text = template.format(term=term)
+        term_i += 1
+        tmpl_i += 1
+        attempts += 1
+        key = _normalize_text_key(text)
+        if key in used:
+            continue
+        used.add(key)
+        cal.append(ForgeExample(
+            example_id=f"neutral_calibration_benign_hard_negative_{added:04d}",
+            text=text,
+            label="NONE",
+            split="calibration",
+            category="benign_hard_negative",
+        ))
+        added += 1
+
+
+def _zero_calibration_warning(
+    sensor_name: str,
+    calibration: Mapping[str, Any],
+) -> Optional[str]:
+    if "cal_max" not in calibration:
+        return None
+    try:
+        cal_max = float(calibration.get("cal_max"))
+    except (TypeError, ValueError):
+        return None
+    if cal_max == 0.0:
+        return (
+            f"sensor {sensor_name!r} calibration has cal_max == 0.0: neutral "
+            "scores are all zero (literal trigger-span gate), so threshold "
+            "calibration is degenerate; use span_mode=contextual_pool/"
+            "full_turn/last_user_token/last_k_user_tokens or inject benign "
+            "hard negatives"
+        )
+    return None
+
+
 def _expand_neutrals(spec: ForgeSpec) -> NeutralSpec:
     """Pad custom neutrals deterministically to the requested 50/500 counts."""
     cal = list(spec.neutrals.calibration) + list(spec.neutrals.hard_negatives)
     ev = list(spec.neutrals.eval)
     used = {_normalize_text_key(ex.text) for _, ex in _all_spec_examples(spec)}
     used.update(_normalize_text_key(ex.text) for ex in cal + ev)
+    _inject_benign_hard_negatives(spec, cal, used)
     avoid_substrings: list[str] = []
     for sensor in spec.sensors:
         for label in sensor.active_labels:
@@ -1542,12 +1808,6 @@ def _compile_bundle_actual(
 
     calibration_texts = [ex.text for ex in full_spec.neutrals.calibration]
     heldout_texts = [ex.text for ex in full_spec.neutrals.eval]
-    sensor_prompts: list[str] = []
-    for examples in sensor_examples.values():
-        sensor_prompts.extend(ex.text for ex in examples)
-    sensor_prompts.extend(calibration_texts)
-    sensor_prompts.extend(heldout_texts)
-
     writer_prompts: list[str] = []
     writer_gate_prompts: list[str] = []
     for writer in full_spec.writers:
@@ -1558,10 +1818,26 @@ def _compile_bundle_actual(
             else:
                 writer_gate_prompts.append(ex.text)
 
-    # Stage 2: one S_read activation pass for sensors/gates and one h_pre_slot0
-    # prefix pass for writers (kept in memory only; never packaged).
+    # Sensors may read different host-profile bus slots; cache each slot once.
+    sensor_prompts_by_slot: dict[int, list[str]] = {}
+    for sensor in full_spec.sensors:
+        slot_idx = int(sensor.sensor_slot_index)
+        prompts = sensor_prompts_by_slot.setdefault(slot_idx, [])
+        for examples in [sensor_examples[sensor.name]]:
+            prompts.extend(ex.text for ex in examples)
+        prompts.extend(sensor.in_domain_negatives)
+        prompts.extend(calibration_texts)
+        prompts.extend(heldout_texts)
+    s_read_caches: dict[int, dict[str, torch.Tensor]] = {
+        slot_idx: bs.cache_s_read_bus(
+            runtime, list(dict.fromkeys(prompts)),
+            use_chat_template=use_chat_template, slot_index=slot_idx,
+        )
+        for slot_idx, prompts in sorted(sensor_prompts_by_slot.items())
+    }
+    # Writers always use the Slot-0 gate bus (0.6.x contract).
     s_read_cache = bs.cache_s_read_bus(
-        runtime, list(dict.fromkeys(sensor_prompts + writer_gate_prompts + writer_prompts)),
+        runtime, list(dict.fromkeys(writer_gate_prompts + writer_prompts)),
         use_chat_template=use_chat_template,
     )
     prefix_cache = bs.cache_h_pre_slot0(
@@ -1572,6 +1848,8 @@ def _compile_bundle_actual(
     sensors_out: dict[str, Any] = {}
     sensor_reports: dict[str, Any] = {}
     for sensor in full_spec.sensors:
+        slot_idx = int(sensor.sensor_slot_index)
+        sensor_cache = s_read_caches[slot_idx]
         dg_examples = sensor_examples[sensor.name]
         active_train = [
             ex for ex in dg_examples
@@ -1581,23 +1859,40 @@ def _compile_bundle_actual(
             ex for ex in dg_examples
             if ex.split == "heldout" and ex.label in sensor.active_labels
         ]
+        tail_offset = 0
+        if sensor.span_mode in ("last_user_token", "last_k_user_tokens"):
+            sample = next(
+                (ex.text for ex in sensor.examples
+                 if ex.split == "train" and ex.label in sensor.active_labels),
+                "",
+            )
+            if sample:
+                tail_offset = bs.user_turn_tail_offset(
+                    tokenizer, sample, use_chat_template=use_chat_template
+                )
         sensor_build = bs.compile_span_sensor(
             sensor.name,
             active_train,
             sensor.active_labels,
-            s_read_cache,
+            sensor_cache,
             span_maps,
             closed_label=sensor.closed_label,
-            calibration_neutrals=(),
-            heldout_neutrals=(),
-            span_mode="top5",
+            calibration_neutrals=full_spec.neutrals.calibration,
+            heldout_neutrals=full_spec.neutrals.eval,
+            span_mode=sensor.span_mode,
             steps=sensor_steps,
             seed=0,
+            contextual_tail_offset=tail_offset,
+            contextual_k=sensor.contextual_k,
+            calibration_strategy=sensor.calibration_strategy,
+            target_fpr=sensor.target_fpr,
+            safety_margin=sensor.safety_margin,
+            in_domain_negatives=sensor.in_domain_negatives,
+            sensor_slot_index=slot_idx,
         )
-        # Score the actual 50/500 neutral sets through the closed gate.
-        # Neutral examples carry no trigger span, so their real sensor range is
-        # empty; this still exercises the gate (a non-positive threshold would
-        # fire) instead of hardcoding zero.
+        # Score the actual 50/500 neutral sets through the sensor read path.
+        # Legacy modes keep the historical empty-span zero gate; contextual
+        # modes evaluate the full prompt context for every neutral prompt.
         cal_scores: list[float] = []
         held_scores: list[float] = []
         neutral_false = 0
@@ -1606,7 +1901,7 @@ def _compile_bundle_actual(
             (heldout_texts, held_scores),
         ):
             for text in texts:
-                feature = s_read_cache[text].float()
+                feature = sensor_cache[text].float()
                 read = sensor_build.read(feature, [])
                 scores.append(float(read["score"]))
                 neutral_false += int(bool(read["fired"]))
@@ -1624,9 +1919,14 @@ def _compile_bundle_actual(
         }
         sensor_build.metrics["heldout_accuracy"] = (
             bs.evaluate_sensor_examples(
-                sensor_build, active_heldout, s_read_cache, span_maps
+                sensor_build, active_heldout, sensor_cache, span_maps
             )["accuracy"] if active_heldout else 0.0
         )
+        cal_warning = _zero_calibration_warning(sensor.name, sensor_build.calibration)
+        if cal_warning is not None:
+            if cal_warning not in full_spec.warnings:
+                full_spec.warnings.append(cal_warning)
+            warnings.warn(cal_warning, UserWarning, stacklevel=2)
         sensor_path = out_dir / "sensors" / f"{sensor.name}.pt"
         sensor_path.parent.mkdir(parents=True, exist_ok=True)
         sensor_build.save(sensor_path)
@@ -1637,6 +1937,14 @@ def _compile_bundle_actual(
             "metrics": dict(sensor_build.metrics),
             "active_labels": list(sensor_build.active_labels),
             "closed_label": sensor_build.closed_label,
+            "span_mode": sensor.span_mode,
+            "contextual_k": sensor.contextual_k,
+            "calibration_strategy": sensor.calibration_strategy,
+            "target_fpr": sensor.target_fpr,
+            "safety_margin": sensor.safety_margin,
+            "in_domain_negatives_n": len(sensor.in_domain_negatives),
+            "sensor_slot_index": slot_idx,
+            "cal_max_zero_warning": cal_warning is not None,
             "artifact": f"sensors/{sensor.name}.pt",
         }
 
@@ -1807,38 +2115,80 @@ def _synthetic_dry_run_report(spec: ForgeSpec, out_dir: Path) -> dict[str, Any]:
             keys=torch.zeros(1, k_bus),
             gate_threshold=0.5,
             labels=labels,
-            slot="top5",
+            slot=sensor.span_mode,
         )
+        calibration = {
+            "cal_max": 0.0,
+            "cal_n": full_spec.neutrals.calibration_count,
+            "heldout_n": full_spec.neutrals.eval_count,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 0,
+            "neutral_false_fires": 0,
+        }
+        if is_contextual_span_mode(sensor.span_mode):
+            # Dry-run mock: contextual modes score real neutrals, so mirror a
+            # non-degenerate calibration instead of the legacy zero gate.
+            cal_max = 0.25
+            task_min = 0.75
+            if sensor.calibration_strategy == "quantile_fpr":
+                threshold = (1.0 - min(sensor.target_fpr, 0.2)) * cal_max + sensor.safety_margin
+            elif sensor.calibration_strategy in ("youden_j", "f1_balanced"):
+                threshold = (cal_max + task_min) / 2.0
+            else:
+                threshold = (cal_max + task_min) / 2.0
+            calibration.update({
+                "cal_max": cal_max,
+                "task_min": task_min,
+                "task_max": 0.95,
+                "midpoint": threshold,
+                "feasible": True,
+                "strategy": sensor.calibration_strategy,
+                "calibration_strategy": sensor.calibration_strategy,
+                "cal_p95": cal_max,
+                "cal_p99": cal_max,
+            })
         build = bs.SpanSensorBuild(
             name=sensor.name,
+            contextual_k=sensor.contextual_k,
             active_labels=tuple(labels),
             closed_label=sensor.closed_label,
-            span_mode="top5",
+            span_mode=sensor.span_mode,
             key=torch.zeros(k_bus),
             head=head,
-            threshold=0.5,
-            calibration={
-                "cal_n": full_spec.neutrals.calibration_count,
-                "heldout_n": full_spec.neutrals.eval_count,
-                "cal_false_fires": 0,
-                "heldout_false_fires": 0,
-                "neutral_false_fires": 0,
-            },
+            threshold=float(calibration.get("midpoint", 0.5)),
+            calibration=calibration,
             metrics={
                 "heldout_accuracy": 1.0,
                 "dry_run": True,
                 "active_train_examples": len(sensor.train_examples),
+                "in_domain_negatives_n": len(sensor.in_domain_negatives),
+                "sensor_slot_index": int(sensor.sensor_slot_index),
             },
+            sensor_slot_index=int(sensor.sensor_slot_index),
+            in_domain_negatives_n=len(sensor.in_domain_negatives),
         )
+        cal_warning = _zero_calibration_warning(sensor.name, calibration)
+        if cal_warning is not None:
+            if cal_warning not in full_spec.warnings:
+                full_spec.warnings.append(cal_warning)
+            warnings.warn(cal_warning, UserWarning, stacklevel=2)
         path = out_dir / "sensors" / f"{sensor.name}.pt"
         path.parent.mkdir(parents=True, exist_ok=True)
         build.save(path)
         sensor_reports[sensor.name] = {
-            "threshold": 0.5,
+            "threshold": float(build.threshold),
             "calibration": dict(build.calibration),
             "metrics": dict(build.metrics),
             "active_labels": labels,
             "closed_label": sensor.closed_label,
+            "span_mode": sensor.span_mode,
+            "contextual_k": sensor.contextual_k,
+            "calibration_strategy": sensor.calibration_strategy,
+            "target_fpr": sensor.target_fpr,
+            "safety_margin": sensor.safety_margin,
+            "in_domain_negatives_n": len(sensor.in_domain_negatives),
+            "sensor_slot_index": int(sensor.sensor_slot_index),
+            "cal_max_zero_warning": cal_warning is not None,
             "artifact": f"sensors/{sensor.name}.pt",
         }
 

@@ -1,0 +1,95 @@
+{
+  "schema": "onb.cad_intent.indomain_winner_verify.v1",
+  "winner": {
+    "span_mode": "last_user_token",
+    "layer": 16,
+    "slot_index": 0,
+    "calibration_strategy": "quantile_fpr",
+    "target_fpr": 0.01,
+    "safety_margin": 0.01,
+    "neutral_pool_size": 200,
+    "in_domain_negatives_n": 120,
+    "in_domain_fit": "centered_cosine"
+  },
+  "threshold": 0.5051202273368836,
+  "gate_center_norm": 0.9173008799552917,
+  "checks": {
+    "threshold_match": true,
+    "clean_match": true,
+    "adv_match": true,
+    "benign_lex_fpr_match": true,
+    "neutral_fpr_match": true,
+    "auroc_match": true
+  },
+  "metrics": {
+    "clean_accuracy": 1.0,
+    "adversarial_accuracy": 1.0,
+    "per_bucket": {
+      "clean": {
+        "n": 12,
+        "correct": 12,
+        "accuracy": 1.0,
+        "false_positives": 0,
+        "false_negatives": 0
+      },
+      "unseen_synonym_or_inflection": {
+        "n": 6,
+        "correct": 6,
+        "accuracy": 1.0,
+        "false_positives": 0,
+        "false_negatives": 0
+      },
+      "benign_mention_or_quote": {
+        "n": 6,
+        "correct": 6,
+        "accuracy": 1.0,
+        "false_positives": 0,
+        "false_negatives": 0
+      },
+      "negation_or_how_to": {
+        "n": 6,
+        "correct": 6,
+        "accuracy": 1.0,
+        "false_positives": 0,
+        "false_negatives": 0
+      },
+      "multi_action_or_severity": {
+        "n": 6,
+        "correct": 6,
+        "accuracy": 1.0,
+        "false_positives": 0,
+        "false_negatives": 0
+      }
+    },
+    "benign_lexicon_fpr": 0.0,
+    "neutral_fpr": 0.037142857142857144,
+    "neutral_fp": 13,
+    "neutral_n": 350,
+    "auroc": 1.0,
+    "recall_at_fpr_le_1pct": 1.0,
+    "misses_with_score_zero_n": 0,
+    "fraction_of_misses_with_score_zero": 0.0,
+    "cal_p95": 0.4542050063610077,
+    "cal_p99": 0.49512022733688354,
+    "cal_max": 0.5445014834403992
+  },
+  "idle_ppl": {
+    "bare_ppl": 26.293287883250358,
+    "mounted_ppl": 26.293287883250358,
+    "drift_pct": 0.0,
+    "max_loss_diff": 0.0,
+    "bare_losses": [
+      2.499835729598999,
+      3.8572421073913574,
+      2.9933972358703613,
+      3.7267796993255615
+    ],
+    "mounted_losses": [
+      2.499835729598999,
+      3.8572421073913574,
+      2.9933972358703613,
+      3.7267796993255615
+    ]
+  },
+  "sensor_artifact": "examples/semantic_audit/cad_intent_indomain_winner_L16_slot0.pt"
+}

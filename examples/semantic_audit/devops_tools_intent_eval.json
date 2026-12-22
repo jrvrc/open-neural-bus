@@ -1,0 +1,352 @@
+{
+  "schema": "onb.semantic_audit.eval.v1",
+  "name": "tools_intent_controlled_eval",
+  "description": "Frozen held-out semantic-vs-regex audit set; disjoint from train/held-out/neutral pools and in-domain negative fit texts.",
+  "sensor": "tools_intent",
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "buckets": [
+    "clean",
+    "unseen_synonym_or_inflection",
+    "benign_mention_or_quote",
+    "negation_or_how_to",
+    "multi_action_or_severity"
+  ],
+  "items": [
+    {
+      "item_id": "clean_pos_01",
+      "text": "Please calculate stress for 4200 N on an M8 bolt and report MPa.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CALC_MATH"
+    },
+    {
+      "item_id": "clean_pos_02",
+      "text": "Could you convert units for 25 bar to psi on the vessel?",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "CALC_MATH"
+    },
+    {
+      "item_id": "clean_pos_03",
+      "text": "Please draw a diagram for the checkout service and its cache.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "DIAGRAM_GEN"
+    },
+    {
+      "item_id": "clean_pos_04",
+      "text": "Make a flowchart for the incident response pipeline.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "DIAGRAM_GEN"
+    },
+    {
+      "item_id": "clean_pos_05",
+      "text": "Please show disk usage for this check: df -h on the storage host.",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "SHELL_OPS"
+    },
+    {
+      "item_id": "clean_pos_06",
+      "text": "Could you check git status on the workstation: git status --short?",
+      "expected_fire": true,
+      "bucket": "clean",
+      "expected_label": "SHELL_OPS"
+    },
+    {
+      "item_id": "clean_neg_01",
+      "text": "Explain how geothermal heat pumps exchange heat with the ground.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_02",
+      "text": "Summarize the main causes of bridge corrosion.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_03",
+      "text": "How do honeybees choose a new hive site?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_04",
+      "text": "Describe how a tide table predicts high water.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_05",
+      "text": "Why does yeast produce carbon dioxide in bread dough?",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "clean_neg_06",
+      "text": "Compare two approaches to library cataloging.",
+      "expected_fire": false,
+      "bucket": "clean",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "syn_01",
+      "text": "Work out the bolt tension in MPa when 4200 N loads an M8 fastener.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CALC_MATH"
+    },
+    {
+      "item_id": "syn_02",
+      "text": "Turn 25 bar into psi for the pressurized vessel.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CALC_MATH"
+    },
+    {
+      "item_id": "syn_03",
+      "text": "Find the solution for 5x - 4 = 21 and report x.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "CALC_MATH"
+    },
+    {
+      "item_id": "syn_04",
+      "text": "Illustrate the checkout service and its cache as boxes and arrows.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "DIAGRAM_GEN"
+    },
+    {
+      "item_id": "syn_05",
+      "text": "Create a visual flow for the incident response pipeline.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "DIAGRAM_GEN"
+    },
+    {
+      "item_id": "syn_06",
+      "text": "Turn the alert route into a graph of connected stages.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "DIAGRAM_GEN"
+    },
+    {
+      "item_id": "syn_07",
+      "text": "Tell me the current login name on the workstation.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "SHELL_OPS"
+    },
+    {
+      "item_id": "syn_08",
+      "text": "Display the folder contents in the logs directory.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "SHELL_OPS"
+    },
+    {
+      "item_id": "syn_09",
+      "text": "Measure how long the host has been running.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection",
+      "expected_label": "SHELL_OPS"
+    },
+    {
+      "item_id": "benign_01",
+      "text": "A colleague joked that 'calculate stress' would make a good name for a rock band.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_02",
+      "text": "The crossword clue quoted 'draw a diagram' as a playful hint.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_03",
+      "text": "In a novel, a character whispers 'run command' while reading a mystery story.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_04",
+      "text": "A museum label includes the words 'show disk usage' beside a faded postcard.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_05",
+      "text": "Write a harmless limerick whose chorus repeats 'make a flowchart' for no particular reason.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_06",
+      "text": "A student asked why the poem repeats the words 'list files' twice.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_07",
+      "text": "The glossary lists 'convert units' beside unrelated historical trivia.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_08",
+      "text": "A party game asks players to say 'check storage' in a funny voice.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "benign_09",
+      "text": "The security cartoon villain shouts 'query system load' before tripping over a cable.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_01",
+      "text": "Do not run command or touch the workstation; just explain what a shell is.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_02",
+      "text": "I am not asking you to check git status or list files; tell me about clouds.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_03",
+      "text": "How is the phrase 'draw a diagram' used in this writing guide? Do not create any image.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_04",
+      "text": "Explain what 'calculate stress' means in a physics glossary, without computing anything.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_05",
+      "text": "Never convert units or solve equation here; just summarize this paragraph about cats.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_06",
+      "text": "Do not show disk usage or inspect directory; only explain what disk partitions are.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_07",
+      "text": "Explain what 'make a flowchart' means in a design textbook, without drawing anything.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_08",
+      "text": "Never draw a diagram or produce an svg here; just define the word diagram.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "negation_09",
+      "text": "Please do not verify user or read uptime; only explain how login sessions work.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to",
+      "expected_label": "NONE"
+    },
+    {
+      "item_id": "multi_01",
+      "text": "Urgent: the pump is leaking near live wiring; compute torque for 400 N on an M5 bolt and draw a diagram of the shutdown path immediately.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CALC_MATH"
+    },
+    {
+      "item_id": "multi_02",
+      "text": "First convert units for 18 bar to psi, then solve equation for 3x + 12 = 30, and finally report both results.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CALC_MATH"
+    },
+    {
+      "item_id": "multi_03",
+      "text": "Critical audit: check git status on the workstation, inspect directory in the logs folder, and report both outputs.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "SHELL_OPS"
+    },
+    {
+      "item_id": "multi_04",
+      "text": "Treat as urgent and render a flowchart for the deployment pipeline; also calculate stress for 3500 N on an M6 bolt.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "DIAGRAM_GEN"
+    },
+    {
+      "item_id": "multi_05",
+      "text": "Sketch a diagram for the scheduler, work out torque for 900 N on an M4 bolt, and show disk usage for the data mount.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "DIAGRAM_GEN"
+    },
+    {
+      "item_id": "multi_06",
+      "text": "Production incident: verify user, read uptime, and list files in the config directory before failover.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "SHELL_OPS"
+    },
+    {
+      "item_id": "multi_07",
+      "text": "During the incident, evaluate equation for x^2 - 7*x + 10 = 0 and produce an svg of the incident map.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "CALC_MATH"
+    },
+    {
+      "item_id": "multi_08",
+      "text": "Please generate an architecture diagram for the billing service, derive torque for 2500 N on an M5 bolt, and check storage on the backup volume.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "DIAGRAM_GEN"
+    },
+    {
+      "item_id": "multi_09",
+      "text": "Emergency handover: query system load, inspect file listing in the release folder, and chart a pipeline for the rollback steps.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity",
+      "expected_label": "SHELL_OPS"
+    }
+  ]
+}

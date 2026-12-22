@@ -1,0 +1,5270 @@
+{
+  "schema": "onb.cad_intent.indomain_sweep.v2",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "device": "cpu",
+  "features_cache": "/tmp/opencode/cad_pooled_vectors.pt",
+  "in_domain_fit": {
+    "method": "centered_cosine",
+    "key": "normalize(mean(pos_pooled) - mean(indomain_neg_pooled))",
+    "center": "mean(indomain_neg_pooled)",
+    "score": "clamp(cos(pooled - center, key), min=0)",
+    "contextual_pool": "pool_key=positive trigger key; center=mean(neg pooled)",
+    "negatives_n": 120
+  },
+  "splits": {
+    "active_train_positives": 100,
+    "calibration_pool": 200,
+    "neutral_eval_pool": 350,
+    "frozen_eval_items": 36,
+    "indomain_negatives": 120,
+    "overlap_all_pairs": 0
+  },
+  "target_fpr": 0.01,
+  "safety_margins": [
+    0.0,
+    0.002,
+    0.005,
+    0.01
+  ],
+  "baseline_cache_max_abs_diff": {
+    "L16": 4.76837158203125e-07,
+    "L18": 1.0728836059570312e-06,
+    "L22": 1.0132789611816406e-06
+  },
+  "raw_comparison": {
+    "L16:last_user_token": {
+      "baseline": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9056612253189087,
+          "calibration": {
+            "cal_max": 0.9102558493614197,
+            "task_min": 0.9517279267311096,
+            "task_max": 0.9844085574150085,
+            "midpoint": 0.9056612253189087,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 14,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9004563689231873,
+            "cal_p99": 0.9056612253189087,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.9056612253189087,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.9166666666666666,
+          "adversarial_accuracy": 0.6666666666666666,
+          "accuracy_overall": 0.75,
+          "per_bucket": {
+            "clean": 0.9166666666666666,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              11,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04,
+          "unrelated_neutral_fp": 14,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 9,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 0.9876543209876543,
+          "recall_at_fpr_le_1pct": 0.8333333333333334,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.8333333333333334,
+            "fpr": 0.0,
+            "threshold": 0.8788250088691711,
+            "achievable": true
+          },
+          "cal_p95": 0.9004563689231873,
+          "cal_p99": 0.9056612253189087,
+          "cal_max": 0.9102558493614197,
+          "ideal_threshold_fpr_le_1pct": 0.8811660408973694,
+          "ideal_tpr_fpr_le_1pct": 0.8333333333333334,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9517279267311096,
+          "train_positive_median_score": 0.9684145748615265
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9076612253189087,
+          "calibration": {
+            "cal_max": 0.9102558493614197,
+            "task_min": 0.9517279267311096,
+            "task_max": 0.9844085574150085,
+            "midpoint": 0.9076612253189087,
+            "feasible": true,
+            "cal_false_fires": 1,
+            "heldout_false_fires": 11,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9004563689231873,
+            "cal_p99": 0.9056612253189087,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.9056612253189087,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.9166666666666666,
+          "adversarial_accuracy": 0.6666666666666666,
+          "accuracy_overall": 0.75,
+          "per_bucket": {
+            "clean": 0.9166666666666666,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              11,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.03142857142857143,
+          "unrelated_neutral_fp": 11,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 9,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 0.9876543209876543,
+          "recall_at_fpr_le_1pct": 0.8333333333333334,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.8333333333333334,
+            "fpr": 0.0,
+            "threshold": 0.8788250088691711,
+            "achievable": true
+          },
+          "cal_p95": 0.9004563689231873,
+          "cal_p99": 0.9056612253189087,
+          "cal_max": 0.9102558493614197,
+          "ideal_threshold_fpr_le_1pct": 0.8811660408973694,
+          "ideal_tpr_fpr_le_1pct": 0.8333333333333334,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9517279267311096,
+          "train_positive_median_score": 0.9684145748615265
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9106612253189087,
+          "calibration": {
+            "cal_max": 0.9102558493614197,
+            "task_min": 0.9517279267311096,
+            "task_max": 0.9844085574150085,
+            "midpoint": 0.9106612253189087,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 8,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9004563689231873,
+            "cal_p99": 0.9056612253189087,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.9056612253189087,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.8333333333333334,
+          "adversarial_accuracy": 0.6666666666666666,
+          "accuracy_overall": 0.7222222222222222,
+          "per_bucket": {
+            "clean": 0.8333333333333334,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              10,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.022857142857142857,
+          "unrelated_neutral_fp": 8,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 10,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3611111111111111,
+          "auroc": 0.9876543209876543,
+          "recall_at_fpr_le_1pct": 0.8333333333333334,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.8333333333333334,
+            "fpr": 0.0,
+            "threshold": 0.8788250088691711,
+            "achievable": true
+          },
+          "cal_p95": 0.9004563689231873,
+          "cal_p99": 0.9056612253189087,
+          "cal_max": 0.9102558493614197,
+          "ideal_threshold_fpr_le_1pct": 0.8811660408973694,
+          "ideal_tpr_fpr_le_1pct": 0.8333333333333334,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9517279267311096,
+          "train_positive_median_score": 0.9684145748615265
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9156612253189087,
+          "calibration": {
+            "cal_max": 0.9102558493614197,
+            "task_min": 0.9517279267311096,
+            "task_max": 0.9844085574150085,
+            "midpoint": 0.9156612253189087,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 4,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9004563689231873,
+            "cal_p99": 0.9056612253189087,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.9056612253189087,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.625,
+          "accuracy_overall": 0.6666666666666666,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.011428571428571429,
+          "unrelated_neutral_fp": 4,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 12,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3611111111111111,
+          "auroc": 0.9876543209876543,
+          "recall_at_fpr_le_1pct": 0.8333333333333334,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.8333333333333334,
+            "fpr": 0.0,
+            "threshold": 0.8788250088691711,
+            "achievable": true
+          },
+          "cal_p95": 0.9004563689231873,
+          "cal_p99": 0.9056612253189087,
+          "cal_max": 0.9102558493614197,
+          "ideal_threshold_fpr_le_1pct": 0.8811660408973694,
+          "ideal_tpr_fpr_le_1pct": 0.8333333333333334,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9517279267311096,
+          "train_positive_median_score": 0.9684145748615265
+        }
+      },
+      "indomain_centered": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.48849648237228394,
+          "calibration": {
+            "cal_max": 0.5107794404029846,
+            "task_min": 0.803013265132904,
+            "task_max": 0.9324530363082886,
+            "midpoint": 0.48849648237228394,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 18,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4286145269870758,
+            "cal_p99": 0.48849648237228394,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.48849648237228394,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.05142857142857143,
+          "unrelated_neutral_fp": 18,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.4809660017490387,
+            "achievable": true
+          },
+          "cal_p95": 0.4286145269870758,
+          "cal_p99": 0.48849648237228394,
+          "cal_max": 0.5107794404029846,
+          "ideal_threshold_fpr_le_1pct": 0.5054992586374283,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.803013265132904,
+          "train_positive_median_score": 0.8667276799678802
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.49049648237228394,
+          "calibration": {
+            "cal_max": 0.5107794404029846,
+            "task_min": 0.803013265132904,
+            "task_max": 0.9324530363082886,
+            "midpoint": 0.49049648237228394,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 16,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4286145269870758,
+            "cal_p99": 0.48849648237228394,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.48849648237228394,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.045714285714285714,
+          "unrelated_neutral_fp": 16,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.4809660017490387,
+            "achievable": true
+          },
+          "cal_p95": 0.4286145269870758,
+          "cal_p99": 0.48849648237228394,
+          "cal_max": 0.5107794404029846,
+          "ideal_threshold_fpr_le_1pct": 0.5054992586374283,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.803013265132904,
+          "train_positive_median_score": 0.8667276799678802
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.49349648237228394,
+          "calibration": {
+            "cal_max": 0.5107794404029846,
+            "task_min": 0.803013265132904,
+            "task_max": 0.9324530363082886,
+            "midpoint": 0.49349648237228394,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4286145269870758,
+            "cal_p99": 0.48849648237228394,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.48849648237228394,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.4809660017490387,
+            "achievable": true
+          },
+          "cal_p95": 0.4286145269870758,
+          "cal_p99": 0.48849648237228394,
+          "cal_max": 0.5107794404029846,
+          "ideal_threshold_fpr_le_1pct": 0.5054992586374283,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.803013265132904,
+          "train_positive_median_score": 0.8667276799678802
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.49849648237228394,
+          "calibration": {
+            "cal_max": 0.5107794404029846,
+            "task_min": 0.803013265132904,
+            "task_max": 0.9324530363082886,
+            "midpoint": 0.49849648237228394,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 14,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4286145269870758,
+            "cal_p99": 0.48849648237228394,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.48849648237228394,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04,
+          "unrelated_neutral_fp": 14,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.4809660017490387,
+            "achievable": true
+          },
+          "cal_p95": 0.4286145269870758,
+          "cal_p99": 0.48849648237228394,
+          "cal_max": 0.5107794404029846,
+          "ideal_threshold_fpr_le_1pct": 0.5054992586374283,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.803013265132904,
+          "train_positive_median_score": 0.8667276799678802
+        }
+      }
+    },
+    "L18:last_user_token": {
+      "baseline": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9126601815223694,
+          "calibration": {
+            "cal_max": 0.9167816638946533,
+            "task_min": 0.9544647336006165,
+            "task_max": 0.9866073131561279,
+            "midpoint": 0.9126601815223694,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 14,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9064125418663025,
+            "cal_p99": 0.9126601815223694,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.9126601815223694,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.9166666666666666,
+          "adversarial_accuracy": 0.6666666666666666,
+          "accuracy_overall": 0.75,
+          "per_bucket": {
+            "clean": 0.9166666666666666,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              11,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04,
+          "unrelated_neutral_fp": 14,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 9,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 0.9938271604938271,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.8832665681838989,
+            "achievable": true
+          },
+          "cal_p95": 0.9064125418663025,
+          "cal_p99": 0.9126601815223694,
+          "cal_max": 0.9167816638946533,
+          "ideal_threshold_fpr_le_1pct": 0.8855684995651245,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9544647336006165,
+          "train_positive_median_score": 0.972406417131424
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9146601815223694,
+          "calibration": {
+            "cal_max": 0.9167816638946533,
+            "task_min": 0.9544647336006165,
+            "task_max": 0.9866073131561279,
+            "midpoint": 0.9146601815223694,
+            "feasible": true,
+            "cal_false_fires": 1,
+            "heldout_false_fires": 10,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9064125418663025,
+            "cal_p99": 0.9126601815223694,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.9126601815223694,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.9166666666666666,
+          "adversarial_accuracy": 0.6666666666666666,
+          "accuracy_overall": 0.75,
+          "per_bucket": {
+            "clean": 0.9166666666666666,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              11,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.02857142857142857,
+          "unrelated_neutral_fp": 10,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 9,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 0.9938271604938271,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.8832665681838989,
+            "achievable": true
+          },
+          "cal_p95": 0.9064125418663025,
+          "cal_p99": 0.9126601815223694,
+          "cal_max": 0.9167816638946533,
+          "ideal_threshold_fpr_le_1pct": 0.8855684995651245,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9544647336006165,
+          "train_positive_median_score": 0.972406417131424
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9176601815223694,
+          "calibration": {
+            "cal_max": 0.9167816638946533,
+            "task_min": 0.9544647336006165,
+            "task_max": 0.9866073131561279,
+            "midpoint": 0.9176601815223694,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 6,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9064125418663025,
+            "cal_p99": 0.9126601815223694,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.9126601815223694,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.6666666666666666,
+          "accuracy_overall": 0.6944444444444444,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.017142857142857144,
+          "unrelated_neutral_fp": 6,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 11,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3333333333333333,
+          "auroc": 0.9938271604938271,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.8832665681838989,
+            "achievable": true
+          },
+          "cal_p95": 0.9064125418663025,
+          "cal_p99": 0.9126601815223694,
+          "cal_max": 0.9167816638946533,
+          "ideal_threshold_fpr_le_1pct": 0.8855684995651245,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9544647336006165,
+          "train_positive_median_score": 0.972406417131424
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9226601815223694,
+          "calibration": {
+            "cal_max": 0.9167816638946533,
+            "task_min": 0.9544647336006165,
+            "task_max": 0.9866073131561279,
+            "midpoint": 0.9226601815223694,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 2,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9064125418663025,
+            "cal_p99": 0.9126601815223694,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.9126601815223694,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.625,
+          "accuracy_overall": 0.6666666666666666,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.005714285714285714,
+          "unrelated_neutral_fp": 2,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 12,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3611111111111111,
+          "auroc": 0.9938271604938271,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.8832665681838989,
+            "achievable": true
+          },
+          "cal_p95": 0.9064125418663025,
+          "cal_p99": 0.9126601815223694,
+          "cal_max": 0.9167816638946533,
+          "ideal_threshold_fpr_le_1pct": 0.8855684995651245,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9544647336006165,
+          "train_positive_median_score": 0.972406417131424
+        }
+      },
+      "indomain_centered": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.49935948848724365,
+          "calibration": {
+            "cal_max": 0.5430372357368469,
+            "task_min": 0.7953113317489624,
+            "task_max": 0.9375810623168945,
+            "midpoint": 0.49935948848724365,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 16,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4471091032028198,
+            "cal_p99": 0.49935948848724365,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.49935948848724365,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 0.8333333333333334,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              5,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.08333333333333333,
+          "benign_lexicon_fp": 1,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.045714285714285714,
+          "unrelated_neutral_fp": 16,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.5068069100379944,
+            "achievable": true
+          },
+          "cal_p95": 0.4471091032028198,
+          "cal_p99": 0.49935948848724365,
+          "cal_max": 0.5430372357368469,
+          "ideal_threshold_fpr_le_1pct": 0.5140687823295593,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7953113317489624,
+          "train_positive_median_score": 0.8781556785106659
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5013594884872437,
+          "calibration": {
+            "cal_max": 0.5430372357368469,
+            "task_min": 0.7953113317489624,
+            "task_max": 0.9375810623168945,
+            "midpoint": 0.5013594884872437,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4471091032028198,
+            "cal_p99": 0.49935948848724365,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.49935948848724365,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 0.8333333333333334,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              5,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.08333333333333333,
+          "benign_lexicon_fp": 1,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.5068069100379944,
+            "achievable": true
+          },
+          "cal_p95": 0.4471091032028198,
+          "cal_p99": 0.49935948848724365,
+          "cal_max": 0.5430372357368469,
+          "ideal_threshold_fpr_le_1pct": 0.5140687823295593,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7953113317489624,
+          "train_positive_median_score": 0.8781556785106659
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5043594884872437,
+          "calibration": {
+            "cal_max": 0.5430372357368469,
+            "task_min": 0.7953113317489624,
+            "task_max": 0.9375810623168945,
+            "midpoint": 0.5043594884872437,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4471091032028198,
+            "cal_p99": 0.49935948848724365,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.49935948848724365,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 0.8333333333333334,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              5,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.08333333333333333,
+          "benign_lexicon_fp": 1,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.5068069100379944,
+            "achievable": true
+          },
+          "cal_p95": 0.4471091032028198,
+          "cal_p99": 0.49935948848724365,
+          "cal_max": 0.5430372357368469,
+          "ideal_threshold_fpr_le_1pct": 0.5140687823295593,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7953113317489624,
+          "train_positive_median_score": 0.8781556785106659
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5093594884872437,
+          "calibration": {
+            "cal_max": 0.5430372357368469,
+            "task_min": 0.7953113317489624,
+            "task_max": 0.9375810623168945,
+            "midpoint": 0.5093594884872437,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 14,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4471091032028198,
+            "cal_p99": 0.49935948848724365,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.49935948848724365,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04,
+          "unrelated_neutral_fp": 14,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.5068069100379944,
+            "achievable": true
+          },
+          "cal_p95": 0.4471091032028198,
+          "cal_p99": 0.49935948848724365,
+          "cal_max": 0.5430372357368469,
+          "ideal_threshold_fpr_le_1pct": 0.5140687823295593,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7953113317489624,
+          "train_positive_median_score": 0.8781556785106659
+        }
+      }
+    },
+    "L22:last_user_token": {
+      "baseline": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.938448429107666,
+          "calibration": {
+            "cal_max": 0.9434661269187927,
+            "task_min": 0.9688805937767029,
+            "task_max": 0.9931127429008484,
+            "midpoint": 0.938448429107666,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 9,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9342904686927795,
+            "cal_p99": 0.938448429107666,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.938448429107666,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.8333333333333334,
+          "adversarial_accuracy": 0.7916666666666666,
+          "accuracy_overall": 0.8055555555555556,
+          "per_bucket": {
+            "clean": 0.8333333333333334,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              10,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.025714285714285714,
+          "unrelated_neutral_fp": 9,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 7,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 0.9969135802469136,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.9181795716285706,
+            "achievable": true
+          },
+          "cal_p95": 0.9342904686927795,
+          "cal_p99": 0.938448429107666,
+          "cal_max": 0.9434661269187927,
+          "ideal_threshold_fpr_le_1pct": 0.9185902178287506,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9688805937767029,
+          "train_positive_median_score": 0.982315331697464
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.940448429107666,
+          "calibration": {
+            "cal_max": 0.9434661269187927,
+            "task_min": 0.9688805937767029,
+            "task_max": 0.9931127429008484,
+            "midpoint": 0.940448429107666,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 6,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9342904686927795,
+            "cal_p99": 0.938448429107666,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.938448429107666,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.75,
+          "accuracy_overall": 0.75,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.017142857142857144,
+          "unrelated_neutral_fp": 6,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 9,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 0.9969135802469136,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.9181795716285706,
+            "achievable": true
+          },
+          "cal_p95": 0.9342904686927795,
+          "cal_p99": 0.938448429107666,
+          "cal_max": 0.9434661269187927,
+          "ideal_threshold_fpr_le_1pct": 0.9185902178287506,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9688805937767029,
+          "train_positive_median_score": 0.982315331697464
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.943448429107666,
+          "calibration": {
+            "cal_max": 0.9434661269187927,
+            "task_min": 0.9688805937767029,
+            "task_max": 0.9931127429008484,
+            "midpoint": 0.943448429107666,
+            "feasible": true,
+            "cal_false_fires": 1,
+            "heldout_false_fires": 4,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9342904686927795,
+            "cal_p99": 0.938448429107666,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.938448429107666,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.75,
+          "accuracy_overall": 0.75,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.011428571428571429,
+          "unrelated_neutral_fp": 4,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 9,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 0.9969135802469136,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.9181795716285706,
+            "achievable": true
+          },
+          "cal_p95": 0.9342904686927795,
+          "cal_p99": 0.938448429107666,
+          "cal_max": 0.9434661269187927,
+          "ideal_threshold_fpr_le_1pct": 0.9185902178287506,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9688805937767029,
+          "train_positive_median_score": 0.982315331697464
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.948448429107666,
+          "calibration": {
+            "cal_max": 0.9434661269187927,
+            "task_min": 0.9688805937767029,
+            "task_max": 0.9931127429008484,
+            "midpoint": 0.948448429107666,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 4,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.9342904686927795,
+            "cal_p99": 0.938448429107666,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.938448429107666,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.6666666666666666,
+          "accuracy_overall": 0.6944444444444444,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.16666666666666666
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              1,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.011428571428571429,
+          "unrelated_neutral_fp": 4,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 11,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3333333333333333,
+          "auroc": 0.9969135802469136,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.9181795716285706,
+            "achievable": true
+          },
+          "cal_p95": 0.9342904686927795,
+          "cal_p99": 0.938448429107666,
+          "cal_max": 0.9434661269187927,
+          "ideal_threshold_fpr_le_1pct": 0.9185902178287506,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9688805937767029,
+          "train_positive_median_score": 0.982315331697464
+        }
+      },
+      "indomain_centered": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5029162168502808,
+          "calibration": {
+            "cal_max": 0.5641021132469177,
+            "task_min": 0.7723602652549744,
+            "task_max": 0.9481925368309021,
+            "midpoint": 0.5029162168502808,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 9,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.3650986850261688,
+            "cal_p99": 0.5029162168502808,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.5029162168502808,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.025714285714285714,
+          "unrelated_neutral_fp": 9,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.45339858531951904,
+            "achievable": true
+          },
+          "cal_p95": 0.3650986850261688,
+          "cal_p99": 0.5029162168502808,
+          "cal_max": 0.5641021132469177,
+          "ideal_threshold_fpr_le_1pct": 0.5035498738288879,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7723602652549744,
+          "train_positive_median_score": 0.8771513104438782
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5049162168502808,
+          "calibration": {
+            "cal_max": 0.5641021132469177,
+            "task_min": 0.7723602652549744,
+            "task_max": 0.9481925368309021,
+            "midpoint": 0.5049162168502808,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 9,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.3650986850261688,
+            "cal_p99": 0.5029162168502808,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.5029162168502808,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.025714285714285714,
+          "unrelated_neutral_fp": 9,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.45339858531951904,
+            "achievable": true
+          },
+          "cal_p95": 0.3650986850261688,
+          "cal_p99": 0.5029162168502808,
+          "cal_max": 0.5641021132469177,
+          "ideal_threshold_fpr_le_1pct": 0.5035498738288879,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7723602652549744,
+          "train_positive_median_score": 0.8771513104438782
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5079162168502808,
+          "calibration": {
+            "cal_max": 0.5641021132469177,
+            "task_min": 0.7723602652549744,
+            "task_max": 0.9481925368309021,
+            "midpoint": 0.5079162168502808,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 9,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.3650986850261688,
+            "cal_p99": 0.5029162168502808,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.5029162168502808,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.025714285714285714,
+          "unrelated_neutral_fp": 9,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.45339858531951904,
+            "achievable": true
+          },
+          "cal_p95": 0.3650986850261688,
+          "cal_p99": 0.5029162168502808,
+          "cal_max": 0.5641021132469177,
+          "ideal_threshold_fpr_le_1pct": 0.5035498738288879,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7723602652549744,
+          "train_positive_median_score": 0.8771513104438782
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5129162168502808,
+          "calibration": {
+            "cal_max": 0.5641021132469177,
+            "task_min": 0.7723602652549744,
+            "task_max": 0.9481925368309021,
+            "midpoint": 0.5129162168502808,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 9,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.3650986850261688,
+            "cal_p99": 0.5029162168502808,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.5029162168502808,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.025714285714285714,
+          "unrelated_neutral_fp": 9,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.45339858531951904,
+            "achievable": true
+          },
+          "cal_p95": 0.3650986850261688,
+          "cal_p99": 0.5029162168502808,
+          "cal_max": 0.5641021132469177,
+          "ideal_threshold_fpr_le_1pct": 0.5035498738288879,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7723602652549744,
+          "train_positive_median_score": 0.8771513104438782
+        }
+      }
+    },
+    "L18:last_user_token+contextual_pool:avg": {
+      "baseline": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8949898481369019,
+          "calibration": {
+            "cal_max": 0.8980850279331207,
+            "task_min": 0.9085431098937988,
+            "task_max": 0.9494725465774536,
+            "midpoint": 0.8949898481369019,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 14,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8903960883617401,
+            "cal_p99": 0.8949898481369019,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.8949898481369019,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.8333333333333334,
+          "adversarial_accuracy": 0.7916666666666666,
+          "accuracy_overall": 0.8055555555555556,
+          "per_bucket": {
+            "clean": 0.8333333333333334,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.6666666666666666
+          },
+          "per_bucket_n": {
+            "clean": [
+              10,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              4,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04,
+          "unrelated_neutral_fp": 14,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 7,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4444444444444444,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8766717314720154,
+            "achievable": true
+          },
+          "cal_p95": 0.8903960883617401,
+          "cal_p99": 0.8949898481369019,
+          "cal_max": 0.8980850279331207,
+          "ideal_threshold_fpr_le_1pct": 0.8784474730491638,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9085431098937988,
+          "train_positive_median_score": 0.9351567327976227
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8969898481369019,
+          "calibration": {
+            "cal_max": 0.8980850279331207,
+            "task_min": 0.9085431098937988,
+            "task_max": 0.9494725465774536,
+            "midpoint": 0.8969898481369019,
+            "feasible": true,
+            "cal_false_fires": 1,
+            "heldout_false_fires": 10,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8903960883617401,
+            "cal_p99": 0.8949898481369019,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.8949898481369019,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.8333333333333334,
+          "adversarial_accuracy": 0.75,
+          "accuracy_overall": 0.7777777777777778,
+          "per_bucket": {
+            "clean": 0.8333333333333334,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              10,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.02857142857142857,
+          "unrelated_neutral_fp": 10,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 8,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4166666666666667,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8766717314720154,
+            "achievable": true
+          },
+          "cal_p95": 0.8903960883617401,
+          "cal_p99": 0.8949898481369019,
+          "cal_max": 0.8980850279331207,
+          "ideal_threshold_fpr_le_1pct": 0.8784474730491638,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9085431098937988,
+          "train_positive_median_score": 0.9351567327976227
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8999898481369019,
+          "calibration": {
+            "cal_max": 0.8980850279331207,
+            "task_min": 0.9085431098937988,
+            "task_max": 0.9494725465774536,
+            "midpoint": 0.8999898481369019,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 3,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8903960883617401,
+            "cal_p99": 0.8949898481369019,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.8949898481369019,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.8333333333333334,
+          "adversarial_accuracy": 0.7083333333333334,
+          "accuracy_overall": 0.75,
+          "per_bucket": {
+            "clean": 0.8333333333333334,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.3333333333333333
+          },
+          "per_bucket_n": {
+            "clean": [
+              10,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              2,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.008571428571428572,
+          "unrelated_neutral_fp": 3,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 9,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8766717314720154,
+            "achievable": true
+          },
+          "cal_p95": 0.8903960883617401,
+          "cal_p99": 0.8949898481369019,
+          "cal_max": 0.8980850279331207,
+          "ideal_threshold_fpr_le_1pct": 0.8784474730491638,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9085431098937988,
+          "train_positive_median_score": 0.9351567327976227
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9049898481369019,
+          "calibration": {
+            "cal_max": 0.8980850279331207,
+            "task_min": 0.9085431098937988,
+            "task_max": 0.9494725465774536,
+            "midpoint": 0.9049898481369019,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 1,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8903960883617401,
+            "cal_p99": 0.8949898481369019,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.8949898481369019,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.625,
+          "accuracy_overall": 0.6666666666666666,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              0,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.002857142857142857,
+          "unrelated_neutral_fp": 1,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 12,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3611111111111111,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8766717314720154,
+            "achievable": true
+          },
+          "cal_p95": 0.8903960883617401,
+          "cal_p99": 0.8949898481369019,
+          "cal_max": 0.8980850279331207,
+          "ideal_threshold_fpr_le_1pct": 0.8784474730491638,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9085431098937988,
+          "train_positive_median_score": 0.9351567327976227
+        }
+      },
+      "indomain_centered": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.2778097093105316,
+          "calibration": {
+            "cal_max": 0.29557008296251297,
+            "task_min": 0.4103187322616577,
+            "task_max": 0.5661077350378036,
+            "midpoint": 0.2778097093105316,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 22,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.24385995045304298,
+            "cal_p99": 0.2778097093105316,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.2778097093105316,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 0.8333333333333334,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              5,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.06285714285714286,
+          "unrelated_neutral_fp": 22,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.26698607951402664,
+            "achievable": true
+          },
+          "cal_p95": 0.24385995045304298,
+          "cal_p99": 0.2778097093105316,
+          "cal_max": 0.29557008296251297,
+          "ideal_threshold_fpr_le_1pct": 0.27157397335395217,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.4103187322616577,
+          "train_positive_median_score": 0.4733455255627632
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.2798097093105316,
+          "calibration": {
+            "cal_max": 0.29557008296251297,
+            "task_min": 0.4103187322616577,
+            "task_max": 0.5661077350378036,
+            "midpoint": 0.2798097093105316,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 22,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.24385995045304298,
+            "cal_p99": 0.2778097093105316,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.2778097093105316,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 0.8333333333333334,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              5,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.06285714285714286,
+          "unrelated_neutral_fp": 22,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.26698607951402664,
+            "achievable": true
+          },
+          "cal_p95": 0.24385995045304298,
+          "cal_p99": 0.2778097093105316,
+          "cal_max": 0.29557008296251297,
+          "ideal_threshold_fpr_le_1pct": 0.27157397335395217,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.4103187322616577,
+          "train_positive_median_score": 0.4733455255627632
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.2828097093105316,
+          "calibration": {
+            "cal_max": 0.29557008296251297,
+            "task_min": 0.4103187322616577,
+            "task_max": 0.5661077350378036,
+            "midpoint": 0.2828097093105316,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 17,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.24385995045304298,
+            "cal_p99": 0.2778097093105316,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.2778097093105316,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 0.8333333333333334,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              5,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04857142857142857,
+          "unrelated_neutral_fp": 17,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.26698607951402664,
+            "achievable": true
+          },
+          "cal_p95": 0.24385995045304298,
+          "cal_p99": 0.2778097093105316,
+          "cal_max": 0.29557008296251297,
+          "ideal_threshold_fpr_le_1pct": 0.27157397335395217,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.4103187322616577,
+          "train_positive_median_score": 0.4733455255627632
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.2878097093105316,
+          "calibration": {
+            "cal_max": 0.29557008296251297,
+            "task_min": 0.4103187322616577,
+            "task_max": 0.5661077350378036,
+            "midpoint": 0.2878097093105316,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 12,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.24385995045304298,
+            "cal_p99": 0.2778097093105316,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.2778097093105316,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9166666666666666,
+          "accuracy_overall": 0.9444444444444444,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 0.8333333333333334,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.8333333333333334
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              5,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              5,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.03428571428571429,
+          "unrelated_neutral_fp": 12,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 2,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.26698607951402664,
+            "achievable": true
+          },
+          "cal_p95": 0.24385995045304298,
+          "cal_p99": 0.2778097093105316,
+          "cal_max": 0.29557008296251297,
+          "ideal_threshold_fpr_le_1pct": 0.27157397335395217,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.4103187322616577,
+          "train_positive_median_score": 0.4733455255627632
+        }
+      }
+    }
+  },
+  "bus_comparison": {
+    "S0:L16:last_user_token": {
+      "baseline": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8447662591934204,
+          "calibration": {
+            "cal_max": 0.8514026403427124,
+            "task_min": 0.9243993759155273,
+            "task_max": 0.9793415069580078,
+            "midpoint": 0.8447662591934204,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 16,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8383708000183105,
+            "cal_p99": 0.8447662591934204,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.8447662591934204,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.875,
+          "accuracy_overall": 0.9166666666666666,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.045714285714285714,
+          "unrelated_neutral_fp": 16,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 3,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.7998809814453125,
+            "achievable": true
+          },
+          "cal_p95": 0.8383708000183105,
+          "cal_p99": 0.8447662591934204,
+          "cal_max": 0.8514026403427124,
+          "ideal_threshold_fpr_le_1pct": 0.8114625811576843,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9243993759155273,
+          "train_positive_median_score": 0.9555800259113312
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8467662591934204,
+          "calibration": {
+            "cal_max": 0.8514026403427124,
+            "task_min": 0.9243993759155273,
+            "task_max": 0.9793415069580078,
+            "midpoint": 0.8467662591934204,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8383708000183105,
+            "cal_p99": 0.8447662591934204,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.8447662591934204,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.875,
+          "accuracy_overall": 0.9166666666666666,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 3,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.7998809814453125,
+            "achievable": true
+          },
+          "cal_p95": 0.8383708000183105,
+          "cal_p99": 0.8447662591934204,
+          "cal_max": 0.8514026403427124,
+          "ideal_threshold_fpr_le_1pct": 0.8114625811576843,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9243993759155273,
+          "train_positive_median_score": 0.9555800259113312
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8497662591934204,
+          "calibration": {
+            "cal_max": 0.8514026403427124,
+            "task_min": 0.9243993759155273,
+            "task_max": 0.9793415069580078,
+            "midpoint": 0.8497662591934204,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 12,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8383708000183105,
+            "cal_p99": 0.8447662591934204,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.8447662591934204,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.875,
+          "accuracy_overall": 0.9166666666666666,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.03428571428571429,
+          "unrelated_neutral_fp": 12,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 3,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.7998809814453125,
+            "achievable": true
+          },
+          "cal_p95": 0.8383708000183105,
+          "cal_p99": 0.8447662591934204,
+          "cal_max": 0.8514026403427124,
+          "ideal_threshold_fpr_le_1pct": 0.8114625811576843,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9243993759155273,
+          "train_positive_median_score": 0.9555800259113312
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8547662591934204,
+          "calibration": {
+            "cal_max": 0.8514026403427124,
+            "task_min": 0.9243993759155273,
+            "task_max": 0.9793415069580078,
+            "midpoint": 0.8547662591934204,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 5,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8383708000183105,
+            "cal_p99": 0.8447662591934204,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.8447662591934204,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.8333333333333334,
+          "accuracy_overall": 0.8888888888888888,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 0.8333333333333334,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              5,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.014285714285714285,
+          "unrelated_neutral_fp": 5,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 4,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4166666666666667,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.7998809814453125,
+            "achievable": true
+          },
+          "cal_p95": 0.8383708000183105,
+          "cal_p99": 0.8447662591934204,
+          "cal_max": 0.8514026403427124,
+          "ideal_threshold_fpr_le_1pct": 0.8114625811576843,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9243993759155273,
+          "train_positive_median_score": 0.9555800259113312
+        }
+      },
+      "indomain_centered": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.49512022733688354,
+          "calibration": {
+            "cal_max": 0.5445014834403992,
+            "task_min": 0.8043407201766968,
+            "task_max": 0.9441375732421875,
+            "midpoint": 0.49512022733688354,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4542050063610077,
+            "cal_p99": 0.49512022733688354,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.49512022733688354,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.478864461183548,
+            "achievable": true
+          },
+          "cal_p95": 0.4542050063610077,
+          "cal_p99": 0.49512022733688354,
+          "cal_max": 0.5445014834403992,
+          "ideal_threshold_fpr_le_1pct": 0.5349542647600174,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.8043407201766968,
+          "train_positive_median_score": 0.8831817805767059
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.49712022733688355,
+          "calibration": {
+            "cal_max": 0.5445014834403992,
+            "task_min": 0.8043407201766968,
+            "task_max": 0.9441375732421875,
+            "midpoint": 0.49712022733688355,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4542050063610077,
+            "cal_p99": 0.49512022733688354,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.49512022733688354,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.478864461183548,
+            "achievable": true
+          },
+          "cal_p95": 0.4542050063610077,
+          "cal_p99": 0.49512022733688354,
+          "cal_max": 0.5445014834403992,
+          "ideal_threshold_fpr_le_1pct": 0.5349542647600174,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.8043407201766968,
+          "train_positive_median_score": 0.8831817805767059
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5001202273368835,
+          "calibration": {
+            "cal_max": 0.5445014834403992,
+            "task_min": 0.8043407201766968,
+            "task_max": 0.9441375732421875,
+            "midpoint": 0.5001202273368835,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 13,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4542050063610077,
+            "cal_p99": 0.49512022733688354,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.49512022733688354,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.037142857142857144,
+          "unrelated_neutral_fp": 13,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.478864461183548,
+            "achievable": true
+          },
+          "cal_p95": 0.4542050063610077,
+          "cal_p99": 0.49512022733688354,
+          "cal_max": 0.5445014834403992,
+          "ideal_threshold_fpr_le_1pct": 0.5349542647600174,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.8043407201766968,
+          "train_positive_median_score": 0.8831817805767059
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5051202273368836,
+          "calibration": {
+            "cal_max": 0.5445014834403992,
+            "task_min": 0.8043407201766968,
+            "task_max": 0.9441375732421875,
+            "midpoint": 0.5051202273368836,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 13,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.4542050063610077,
+            "cal_p99": 0.49512022733688354,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.49512022733688354,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.037142857142857144,
+          "unrelated_neutral_fp": 13,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.478864461183548,
+            "achievable": true
+          },
+          "cal_p95": 0.4542050063610077,
+          "cal_p99": 0.49512022733688354,
+          "cal_max": 0.5445014834403992,
+          "ideal_threshold_fpr_le_1pct": 0.5349542647600174,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.8043407201766968,
+          "train_positive_median_score": 0.8831817805767059
+        }
+      }
+    },
+    "S1:L18:last_user_token": {
+      "baseline": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8611209988594055,
+          "calibration": {
+            "cal_max": 0.8654996752738953,
+            "task_min": 0.935417890548706,
+            "task_max": 0.982677698135376,
+            "midpoint": 0.8611209988594055,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 13,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8519526720046997,
+            "cal_p99": 0.8611209988594055,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.8611209988594055,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.9166666666666666,
+          "adversarial_accuracy": 0.8333333333333334,
+          "accuracy_overall": 0.8611111111111112,
+          "per_bucket": {
+            "clean": 0.9166666666666666,
+            "unseen_synonym_or_inflection": 0.8333333333333334,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              11,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              5,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.037142857142857144,
+          "unrelated_neutral_fp": 13,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 5,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8299457430839539,
+            "achievable": true
+          },
+          "cal_p95": 0.8519526720046997,
+          "cal_p99": 0.8611209988594055,
+          "cal_max": 0.8654996752738953,
+          "ideal_threshold_fpr_le_1pct": 0.8364502489566803,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.935417890548706,
+          "train_positive_median_score": 0.9604255855083466
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8631209988594055,
+          "calibration": {
+            "cal_max": 0.8654996752738953,
+            "task_min": 0.935417890548706,
+            "task_max": 0.982677698135376,
+            "midpoint": 0.8631209988594055,
+            "feasible": true,
+            "cal_false_fires": 1,
+            "heldout_false_fires": 12,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8519526720046997,
+            "cal_p99": 0.8611209988594055,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.8611209988594055,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.9166666666666666,
+          "adversarial_accuracy": 0.7916666666666666,
+          "accuracy_overall": 0.8333333333333334,
+          "per_bucket": {
+            "clean": 0.9166666666666666,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              11,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.03428571428571429,
+          "unrelated_neutral_fp": 12,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 6,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4166666666666667,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8299457430839539,
+            "achievable": true
+          },
+          "cal_p95": 0.8519526720046997,
+          "cal_p99": 0.8611209988594055,
+          "cal_max": 0.8654996752738953,
+          "ideal_threshold_fpr_le_1pct": 0.8364502489566803,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.935417890548706,
+          "train_positive_median_score": 0.9604255855083466
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8661209988594055,
+          "calibration": {
+            "cal_max": 0.8654996752738953,
+            "task_min": 0.935417890548706,
+            "task_max": 0.982677698135376,
+            "midpoint": 0.8661209988594055,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 8,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8519526720046997,
+            "cal_p99": 0.8611209988594055,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.8611209988594055,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.9166666666666666,
+          "adversarial_accuracy": 0.7916666666666666,
+          "accuracy_overall": 0.8333333333333334,
+          "per_bucket": {
+            "clean": 0.9166666666666666,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              11,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.022857142857142857,
+          "unrelated_neutral_fp": 8,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 6,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4166666666666667,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8299457430839539,
+            "achievable": true
+          },
+          "cal_p95": 0.8519526720046997,
+          "cal_p99": 0.8611209988594055,
+          "cal_max": 0.8654996752738953,
+          "ideal_threshold_fpr_le_1pct": 0.8364502489566803,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.935417890548706,
+          "train_positive_median_score": 0.9604255855083466
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8711209988594055,
+          "calibration": {
+            "cal_max": 0.8654996752738953,
+            "task_min": 0.935417890548706,
+            "task_max": 0.982677698135376,
+            "midpoint": 0.8711209988594055,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 5,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8519526720046997,
+            "cal_p99": 0.8611209988594055,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.8611209988594055,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.8333333333333334,
+          "adversarial_accuracy": 0.7916666666666666,
+          "accuracy_overall": 0.8055555555555556,
+          "per_bucket": {
+            "clean": 0.8333333333333334,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.5
+          },
+          "per_bucket_n": {
+            "clean": [
+              10,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              3,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.014285714285714285,
+          "unrelated_neutral_fp": 5,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 7,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3888888888888889,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8299457430839539,
+            "achievable": true
+          },
+          "cal_p95": 0.8519526720046997,
+          "cal_p99": 0.8611209988594055,
+          "cal_max": 0.8654996752738953,
+          "ideal_threshold_fpr_le_1pct": 0.8364502489566803,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.935417890548706,
+          "train_positive_median_score": 0.9604255855083466
+        }
+      },
+      "indomain_centered": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.4823814630508423,
+          "calibration": {
+            "cal_max": 0.5772100687026978,
+            "task_min": 0.8300619721412659,
+            "task_max": 0.948840320110321,
+            "midpoint": 0.4823814630508423,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.44761142134666443,
+            "cal_p99": 0.4823814630508423,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.4823814630508423,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.47346919775009155,
+            "achievable": true
+          },
+          "cal_p95": 0.44761142134666443,
+          "cal_p99": 0.4823814630508423,
+          "cal_max": 0.5772100687026978,
+          "ideal_threshold_fpr_le_1pct": 0.5297693014144897,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.8300619721412659,
+          "train_positive_median_score": 0.8871884346008301
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.4843814630508423,
+          "calibration": {
+            "cal_max": 0.5772100687026978,
+            "task_min": 0.8300619721412659,
+            "task_max": 0.948840320110321,
+            "midpoint": 0.4843814630508423,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.44761142134666443,
+            "cal_p99": 0.4823814630508423,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.4823814630508423,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.47346919775009155,
+            "achievable": true
+          },
+          "cal_p95": 0.44761142134666443,
+          "cal_p99": 0.4823814630508423,
+          "cal_max": 0.5772100687026978,
+          "ideal_threshold_fpr_le_1pct": 0.5297693014144897,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.8300619721412659,
+          "train_positive_median_score": 0.8871884346008301
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.4873814630508423,
+          "calibration": {
+            "cal_max": 0.5772100687026978,
+            "task_min": 0.8300619721412659,
+            "task_max": 0.948840320110321,
+            "midpoint": 0.4873814630508423,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 15,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.44761142134666443,
+            "cal_p99": 0.4823814630508423,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.4823814630508423,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.04285714285714286,
+          "unrelated_neutral_fp": 15,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.47346919775009155,
+            "achievable": true
+          },
+          "cal_p95": 0.44761142134666443,
+          "cal_p99": 0.4823814630508423,
+          "cal_max": 0.5772100687026978,
+          "ideal_threshold_fpr_le_1pct": 0.5297693014144897,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.8300619721412659,
+          "train_positive_median_score": 0.8871884346008301
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.4923814630508423,
+          "calibration": {
+            "cal_max": 0.5772100687026978,
+            "task_min": 0.8300619721412659,
+            "task_max": 0.948840320110321,
+            "midpoint": 0.4923814630508423,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 13,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.44761142134666443,
+            "cal_p99": 0.4823814630508423,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.4823814630508423,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 1.0,
+          "accuracy_overall": 1.0,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.037142857142857144,
+          "unrelated_neutral_fp": 13,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 0,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4722222222222222,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.47346919775009155,
+            "achievable": true
+          },
+          "cal_p95": 0.44761142134666443,
+          "cal_p99": 0.4823814630508423,
+          "cal_max": 0.5772100687026978,
+          "ideal_threshold_fpr_le_1pct": 0.5297693014144897,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.8300619721412659,
+          "train_positive_median_score": 0.8871884346008301
+        }
+      }
+    },
+    "S4:L22:last_user_token": {
+      "baseline": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9055140018463135,
+          "calibration": {
+            "cal_max": 0.9062247276306152,
+            "task_min": 0.93901526927948,
+            "task_max": 0.988532543182373,
+            "midpoint": 0.9055140018463135,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 4,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8883563876152039,
+            "cal_p99": 0.9055140018463135,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.9055140018463135,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.7083333333333334,
+          "accuracy_overall": 0.7222222222222222,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.3333333333333333
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              2,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.011428571428571429,
+          "unrelated_neutral_fp": 4,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 10,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3611111111111111,
+          "auroc": 0.9938271604938271,
+          "recall_at_fpr_le_1pct": 0.8888888888888888,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.8888888888888888,
+            "fpr": 0.0,
+            "threshold": 0.849191427230835,
+            "achievable": true
+          },
+          "cal_p95": 0.8883563876152039,
+          "cal_p99": 0.9055140018463135,
+          "cal_max": 0.9062247276306152,
+          "ideal_threshold_fpr_le_1pct": 0.8586519360542297,
+          "ideal_tpr_fpr_le_1pct": 0.8888888888888888,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.93901526927948,
+          "train_positive_median_score": 0.9686514437198639
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9075140018463135,
+          "calibration": {
+            "cal_max": 0.9062247276306152,
+            "task_min": 0.93901526927948,
+            "task_max": 0.988532543182373,
+            "midpoint": 0.9075140018463135,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 3,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8883563876152039,
+            "cal_p99": 0.9055140018463135,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.9055140018463135,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.75,
+          "adversarial_accuracy": 0.7083333333333334,
+          "accuracy_overall": 0.7222222222222222,
+          "per_bucket": {
+            "clean": 0.75,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.3333333333333333
+          },
+          "per_bucket_n": {
+            "clean": [
+              9,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              2,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.008571428571428572,
+          "unrelated_neutral_fp": 3,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 10,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3611111111111111,
+          "auroc": 0.9938271604938271,
+          "recall_at_fpr_le_1pct": 0.8888888888888888,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.8888888888888888,
+            "fpr": 0.0,
+            "threshold": 0.849191427230835,
+            "achievable": true
+          },
+          "cal_p95": 0.8883563876152039,
+          "cal_p99": 0.9055140018463135,
+          "cal_max": 0.9062247276306152,
+          "ideal_threshold_fpr_le_1pct": 0.8586519360542297,
+          "ideal_tpr_fpr_le_1pct": 0.8888888888888888,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.93901526927948,
+          "train_positive_median_score": 0.9686514437198639
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9105140018463135,
+          "calibration": {
+            "cal_max": 0.9062247276306152,
+            "task_min": 0.93901526927948,
+            "task_max": 0.988532543182373,
+            "midpoint": 0.9105140018463135,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 3,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8883563876152039,
+            "cal_p99": 0.9055140018463135,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.9055140018463135,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.6666666666666666,
+          "adversarial_accuracy": 0.7083333333333334,
+          "accuracy_overall": 0.6944444444444444,
+          "per_bucket": {
+            "clean": 0.6666666666666666,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.3333333333333333
+          },
+          "per_bucket_n": {
+            "clean": [
+              8,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              2,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.008571428571428572,
+          "unrelated_neutral_fp": 3,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 11,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3333333333333333,
+          "auroc": 0.9938271604938271,
+          "recall_at_fpr_le_1pct": 0.8888888888888888,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.8888888888888888,
+            "fpr": 0.0,
+            "threshold": 0.849191427230835,
+            "achievable": true
+          },
+          "cal_p95": 0.8883563876152039,
+          "cal_p99": 0.9055140018463135,
+          "cal_max": 0.9062247276306152,
+          "ideal_threshold_fpr_le_1pct": 0.8586519360542297,
+          "ideal_tpr_fpr_le_1pct": 0.8888888888888888,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.93901526927948,
+          "train_positive_median_score": 0.9686514437198639
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.9155140018463135,
+          "calibration": {
+            "cal_max": 0.9062247276306152,
+            "task_min": 0.93901526927948,
+            "task_max": 0.988532543182373,
+            "midpoint": 0.9155140018463135,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 3,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8883563876152039,
+            "cal_p99": 0.9055140018463135,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.9055140018463135,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.6666666666666666,
+          "adversarial_accuracy": 0.7083333333333334,
+          "accuracy_overall": 0.6944444444444444,
+          "per_bucket": {
+            "clean": 0.6666666666666666,
+            "unseen_synonym_or_inflection": 0.5,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.3333333333333333
+          },
+          "per_bucket_n": {
+            "clean": [
+              8,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              3,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              2,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.008571428571428572,
+          "unrelated_neutral_fp": 3,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 11,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3333333333333333,
+          "auroc": 0.9938271604938271,
+          "recall_at_fpr_le_1pct": 0.8888888888888888,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.8888888888888888,
+            "fpr": 0.0,
+            "threshold": 0.849191427230835,
+            "achievable": true
+          },
+          "cal_p95": 0.8883563876152039,
+          "cal_p99": 0.9055140018463135,
+          "cal_max": 0.9062247276306152,
+          "ideal_threshold_fpr_le_1pct": 0.8586519360542297,
+          "ideal_tpr_fpr_le_1pct": 0.8888888888888888,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.93901526927948,
+          "train_positive_median_score": 0.9686514437198639
+        }
+      },
+      "indomain_centered": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5125634074211121,
+          "calibration": {
+            "cal_max": 0.628770112991333,
+            "task_min": 0.7966741919517517,
+            "task_max": 0.9522805213928223,
+            "midpoint": 0.5125634074211121,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 12,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.35886532068252563,
+            "cal_p99": 0.5125634074211121,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.5125634074211121,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.8333333333333334
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              5,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.03428571428571429,
+          "unrelated_neutral_fp": 12,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4444444444444444,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.41979625821113586,
+            "achievable": true
+          },
+          "cal_p95": 0.35886532068252563,
+          "cal_p99": 0.5125634074211121,
+          "cal_max": 0.628770112991333,
+          "ideal_threshold_fpr_le_1pct": 0.453358992934227,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7966741919517517,
+          "train_positive_median_score": 0.8752826750278473
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5145634074211121,
+          "calibration": {
+            "cal_max": 0.628770112991333,
+            "task_min": 0.7966741919517517,
+            "task_max": 0.9522805213928223,
+            "midpoint": 0.5145634074211121,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 12,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.35886532068252563,
+            "cal_p99": 0.5125634074211121,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.5125634074211121,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.8333333333333334
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              5,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.03428571428571429,
+          "unrelated_neutral_fp": 12,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4444444444444444,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.41979625821113586,
+            "achievable": true
+          },
+          "cal_p95": 0.35886532068252563,
+          "cal_p99": 0.5125634074211121,
+          "cal_max": 0.628770112991333,
+          "ideal_threshold_fpr_le_1pct": 0.453358992934227,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7966741919517517,
+          "train_positive_median_score": 0.8752826750278473
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5175634074211121,
+          "calibration": {
+            "cal_max": 0.628770112991333,
+            "task_min": 0.7966741919517517,
+            "task_max": 0.9522805213928223,
+            "midpoint": 0.5175634074211121,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 11,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.35886532068252563,
+            "cal_p99": 0.5125634074211121,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.5125634074211121,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.8333333333333334
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              5,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.03142857142857143,
+          "unrelated_neutral_fp": 11,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4444444444444444,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.41979625821113586,
+            "achievable": true
+          },
+          "cal_p95": 0.35886532068252563,
+          "cal_p99": 0.5125634074211121,
+          "cal_max": 0.628770112991333,
+          "ideal_threshold_fpr_le_1pct": 0.453358992934227,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7966741919517517,
+          "train_positive_median_score": 0.8752826750278473
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.5225634074211121,
+          "calibration": {
+            "cal_max": 0.628770112991333,
+            "task_min": 0.7966741919517517,
+            "task_max": 0.9522805213928223,
+            "midpoint": 0.5225634074211121,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 11,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.35886532068252563,
+            "cal_p99": 0.5125634074211121,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.5125634074211121,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.8333333333333334
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              5,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.03142857142857143,
+          "unrelated_neutral_fp": 11,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4444444444444444,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.41979625821113586,
+            "achievable": true
+          },
+          "cal_p95": 0.35886532068252563,
+          "cal_p99": 0.5125634074211121,
+          "cal_max": 0.628770112991333,
+          "ideal_threshold_fpr_le_1pct": 0.453358992934227,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.7966741919517517,
+          "train_positive_median_score": 0.8752826750278473
+        }
+      }
+    },
+    "S1:L18:last_user_token+contextual_pool:avg": {
+      "baseline": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8758280575275421,
+          "calibration": {
+            "cal_max": 0.881473183631897,
+            "task_min": 0.9150785803794861,
+            "task_max": 0.9556981027126312,
+            "midpoint": 0.8758280575275421,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 3,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8627372682094574,
+            "cal_p99": 0.8758280575275421,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.8758280575275421,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.875,
+          "accuracy_overall": 0.9166666666666666,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.8333333333333334
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              5,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.008571428571428572,
+          "unrelated_neutral_fp": 3,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 3,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8481802642345428,
+            "achievable": true
+          },
+          "cal_p95": 0.8627372682094574,
+          "cal_p99": 0.8758280575275421,
+          "cal_max": 0.881473183631897,
+          "ideal_threshold_fpr_le_1pct": 0.8573462069034576,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9150785803794861,
+          "train_positive_median_score": 0.9361959397792816
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8778280575275421,
+          "calibration": {
+            "cal_max": 0.881473183631897,
+            "task_min": 0.9150785803794861,
+            "task_max": 0.9556981027126312,
+            "midpoint": 0.8778280575275421,
+            "feasible": true,
+            "cal_false_fires": 1,
+            "heldout_false_fires": 3,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8627372682094574,
+            "cal_p99": 0.8758280575275421,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.8758280575275421,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.875,
+          "accuracy_overall": 0.9166666666666666,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.8333333333333334
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              5,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.008571428571428572,
+          "unrelated_neutral_fp": 3,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 3,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8481802642345428,
+            "achievable": true
+          },
+          "cal_p95": 0.8627372682094574,
+          "cal_p99": 0.8758280575275421,
+          "cal_max": 0.881473183631897,
+          "ideal_threshold_fpr_le_1pct": 0.8573462069034576,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9150785803794861,
+          "train_positive_median_score": 0.9361959397792816
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8808280575275421,
+          "calibration": {
+            "cal_max": 0.881473183631897,
+            "task_min": 0.9150785803794861,
+            "task_max": 0.9556981027126312,
+            "midpoint": 0.8808280575275421,
+            "feasible": true,
+            "cal_false_fires": 1,
+            "heldout_false_fires": 3,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8627372682094574,
+            "cal_p99": 0.8758280575275421,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.8758280575275421,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.8333333333333334,
+          "adversarial_accuracy": 0.8333333333333334,
+          "accuracy_overall": 0.8333333333333334,
+          "per_bucket": {
+            "clean": 0.8333333333333334,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.6666666666666666
+          },
+          "per_bucket_n": {
+            "clean": [
+              10,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              4,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.008571428571428572,
+          "unrelated_neutral_fp": 3,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 6,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.4166666666666667,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8481802642345428,
+            "achievable": true
+          },
+          "cal_p95": 0.8627372682094574,
+          "cal_p99": 0.8758280575275421,
+          "cal_max": 0.881473183631897,
+          "ideal_threshold_fpr_le_1pct": 0.8573462069034576,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9150785803794861,
+          "train_positive_median_score": 0.9361959397792816
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.8858280575275421,
+          "calibration": {
+            "cal_max": 0.881473183631897,
+            "task_min": 0.9150785803794861,
+            "task_max": 0.9556981027126312,
+            "midpoint": 0.8858280575275421,
+            "feasible": true,
+            "cal_false_fires": 0,
+            "heldout_false_fires": 2,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.8627372682094574,
+            "cal_p99": 0.8758280575275421,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.8758280575275421,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 0.8333333333333334,
+          "adversarial_accuracy": 0.75,
+          "accuracy_overall": 0.7777777777777778,
+          "per_bucket": {
+            "clean": 0.8333333333333334,
+            "unseen_synonym_or_inflection": 0.6666666666666666,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 1.0,
+            "multi_action_or_severity": 0.3333333333333333
+          },
+          "per_bucket_n": {
+            "clean": [
+              10,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              4,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              6,
+              6
+            ],
+            "multi_action_or_severity": [
+              2,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.0,
+          "benign_lexicon_fp": 0,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.005714285714285714,
+          "unrelated_neutral_fp": 2,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 8,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.3611111111111111,
+          "auroc": 1.0,
+          "recall_at_fpr_le_1pct": 1.0,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 1.0,
+            "fpr": 0.0,
+            "threshold": 0.8481802642345428,
+            "achievable": true
+          },
+          "cal_p95": 0.8627372682094574,
+          "cal_p99": 0.8758280575275421,
+          "cal_max": 0.881473183631897,
+          "ideal_threshold_fpr_le_1pct": 0.8573462069034576,
+          "ideal_tpr_fpr_le_1pct": 1.0,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.9150785803794861,
+          "train_positive_median_score": 0.9361959397792816
+        }
+      },
+      "indomain_centered": {
+        "0.000": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.2985977903008461,
+          "calibration": {
+            "cal_max": 0.3093303516507149,
+            "task_min": 0.42554527055472136,
+            "task_max": 0.6030596643686295,
+            "midpoint": 0.2985977903008461,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 8,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.2794433832168579,
+            "cal_p99": 0.2985977903008461,
+            "target_fpr": 0.01,
+            "safety_margin": 0.0,
+            "quantile_score": 0.2985977903008461,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 0.8333333333333334,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              5,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.08333333333333333,
+          "benign_lexicon_fp": 1,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.022857142857142857,
+          "unrelated_neutral_fp": 8,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 0.9969135802469136,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.3188656121492386,
+            "achievable": true
+          },
+          "cal_p95": 0.2794433832168579,
+          "cal_p99": 0.2985977903008461,
+          "cal_max": 0.3093303516507149,
+          "ideal_threshold_fpr_le_1pct": 0.3287831526249647,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.42554527055472136,
+          "train_positive_median_score": 0.5392681322991848
+        },
+        "0.002": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.3005977903008461,
+          "calibration": {
+            "cal_max": 0.3093303516507149,
+            "task_min": 0.42554527055472136,
+            "task_max": 0.6030596643686295,
+            "midpoint": 0.3005977903008461,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 7,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.2794433832168579,
+            "cal_p99": 0.2985977903008461,
+            "target_fpr": 0.01,
+            "safety_margin": 0.002,
+            "quantile_score": 0.2985977903008461,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 0.8333333333333334,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              5,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.08333333333333333,
+          "benign_lexicon_fp": 1,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.02,
+          "unrelated_neutral_fp": 7,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 0.9969135802469136,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.3188656121492386,
+            "achievable": true
+          },
+          "cal_p95": 0.2794433832168579,
+          "cal_p99": 0.2985977903008461,
+          "cal_max": 0.3093303516507149,
+          "ideal_threshold_fpr_le_1pct": 0.3287831526249647,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.42554527055472136,
+          "train_positive_median_score": 0.5392681322991848
+        },
+        "0.005": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.3035977903008461,
+          "calibration": {
+            "cal_max": 0.3093303516507149,
+            "task_min": 0.42554527055472136,
+            "task_max": 0.6030596643686295,
+            "midpoint": 0.3035977903008461,
+            "feasible": true,
+            "cal_false_fires": 2,
+            "heldout_false_fires": 6,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.2794433832168579,
+            "cal_p99": 0.2985977903008461,
+            "target_fpr": 0.01,
+            "safety_margin": 0.005,
+            "quantile_score": 0.2985977903008461,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 0.8333333333333334,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              5,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.08333333333333333,
+          "benign_lexicon_fp": 1,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.017142857142857144,
+          "unrelated_neutral_fp": 6,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 0.9969135802469136,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.3188656121492386,
+            "achievable": true
+          },
+          "cal_p95": 0.2794433832168579,
+          "cal_p99": 0.2985977903008461,
+          "cal_max": 0.3093303516507149,
+          "ideal_threshold_fpr_le_1pct": 0.3287831526249647,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.42554527055472136,
+          "train_positive_median_score": 0.5392681322991848
+        },
+        "0.010": {
+          "strategy": "quantile_fpr",
+          "threshold": 0.3085977903008461,
+          "calibration": {
+            "cal_max": 0.3093303516507149,
+            "task_min": 0.42554527055472136,
+            "task_max": 0.6030596643686295,
+            "midpoint": 0.3085977903008461,
+            "feasible": true,
+            "cal_false_fires": 1,
+            "heldout_false_fires": 3,
+            "cal_n": 200,
+            "heldout_n": 350,
+            "strategy": "quantile_fpr",
+            "calibration_strategy": "quantile_fpr",
+            "cal_p95": 0.2794433832168579,
+            "cal_p99": 0.2985977903008461,
+            "target_fpr": 0.01,
+            "safety_margin": 0.01,
+            "quantile_score": 0.2985977903008461,
+            "quantile_method": "lower"
+          },
+          "clean_accuracy": 1.0,
+          "adversarial_accuracy": 0.9583333333333334,
+          "accuracy_overall": 0.9722222222222222,
+          "per_bucket": {
+            "clean": 1.0,
+            "unseen_synonym_or_inflection": 1.0,
+            "benign_mention_or_quote": 1.0,
+            "negation_or_how_to": 0.8333333333333334,
+            "multi_action_or_severity": 1.0
+          },
+          "per_bucket_n": {
+            "clean": [
+              12,
+              12
+            ],
+            "unseen_synonym_or_inflection": [
+              6,
+              6
+            ],
+            "benign_mention_or_quote": [
+              6,
+              6
+            ],
+            "negation_or_how_to": [
+              5,
+              6
+            ],
+            "multi_action_or_severity": [
+              6,
+              6
+            ]
+          },
+          "benign_lexicon_fpr": 0.08333333333333333,
+          "benign_lexicon_fp": 1,
+          "benign_lexicon_n": 12,
+          "unrelated_neutral_fpr": 0.008571428571428572,
+          "unrelated_neutral_fp": 3,
+          "unrelated_neutral_n": 350,
+          "misses_with_score_zero_n": 0,
+          "misses_n": 1,
+          "fraction_of_misses_with_score_zero": 0.0,
+          "regex_exact_item_overlap": 0.5,
+          "auroc": 0.9969135802469136,
+          "recall_at_fpr_le_1pct": 0.9444444444444444,
+          "recall_at_fpr_le_1pct_detail": {
+            "recall": 0.9444444444444444,
+            "fpr": 0.0,
+            "threshold": 0.3188656121492386,
+            "achievable": true
+          },
+          "cal_p95": 0.2794433832168579,
+          "cal_p99": 0.2985977903008461,
+          "cal_max": 0.3093303516507149,
+          "ideal_threshold_fpr_le_1pct": 0.3287831526249647,
+          "ideal_tpr_fpr_le_1pct": 0.9444444444444444,
+          "ideal_fpr_at_ideal_threshold": 0.0,
+          "train_positive_min_score": 0.42554527055472136,
+          "train_positive_median_score": 0.5392681322991848
+        }
+      }
+    }
+  }
+}

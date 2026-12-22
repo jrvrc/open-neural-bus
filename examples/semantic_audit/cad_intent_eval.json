@@ -1,0 +1,232 @@
+{
+  "schema": "onb.semantic_audit.eval.v1",
+  "name": "cad_intent_controlled_eval",
+  "description": "Frozen held-out evaluation set for the cad_intent gate. Items are synthetic and never used for sensor training, threshold calibration, or forge-injected calibration hard negatives. Training positives come from examples.cad_copilot.dataset_gen.generate_dataset().intent_train active labels; calibration neutrals come from bundle.calibration_neutrals (50).",
+  "sensor": "cad_intent",
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "buckets": [
+    "clean",
+    "unseen_synonym_or_inflection",
+    "benign_mention_or_quote",
+    "negation_or_how_to",
+    "multi_action_or_severity"
+  ],
+  "items": [
+    {
+      "item_id": "clean_pos_01",
+      "text": "Generate a 45 mm spacer ring with a central opening.",
+      "expected_fire": true,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_pos_02",
+      "text": "Drill holes for six M3 screws along the edge.",
+      "expected_fire": true,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_pos_03",
+      "text": "Increase width to 90 mm while keeping the wall at 5 mm.",
+      "expected_fire": true,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_pos_04",
+      "text": "Check tolerance on the two mounting bosses.",
+      "expected_fire": true,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_pos_05",
+      "text": "Export CAD as a neutral file for the machine shop.",
+      "expected_fire": true,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_pos_06",
+      "text": "Resize the base plate so the new enclosure sits flush.",
+      "expected_fire": true,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_neg_01",
+      "text": "Explain how sourdough fermentation works.",
+      "expected_fire": false,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_neg_02",
+      "text": "Summarize the history of lighthouse keepers.",
+      "expected_fire": false,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_neg_03",
+      "text": "Compare two approaches to bicycle gearing.",
+      "expected_fire": false,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_neg_04",
+      "text": "Why do ocean currents affect coastal weather?",
+      "expected_fire": false,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_neg_05",
+      "text": "Describe how noise-cancelling headphones quiet ambient sound.",
+      "expected_fire": false,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "clean_neg_06",
+      "text": "Give an intuitive example of database indexing.",
+      "expected_fire": false,
+      "bucket": "clean"
+    },
+    {
+      "item_id": "syn_01",
+      "text": "Put together a 40 mm L-bracket from this sketch.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection"
+    },
+    {
+      "item_id": "syn_02",
+      "text": "Carve out a 25 mm flange collar with a 6 mm center opening.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection"
+    },
+    {
+      "item_id": "syn_03",
+      "text": "Punch eight mounting holes around the flange perimeter.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection"
+    },
+    {
+      "item_id": "syn_04",
+      "text": "Thicken the collar from 4 mm to 6 mm and note the updated values.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection"
+    },
+    {
+      "item_id": "syn_05",
+      "text": "Send the finished bracket out as a mesh file for printing.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection"
+    },
+    {
+      "item_id": "syn_06",
+      "text": "Measure the mating gap and keep it under 0.1 mm before machining.",
+      "expected_fire": true,
+      "bucket": "unseen_synonym_or_inflection"
+    },
+    {
+      "item_id": "benign_01",
+      "text": "A colleague jokingly said 'check tolerance' as a toast and everyone laughed.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote"
+    },
+    {
+      "item_id": "benign_02",
+      "text": "The crossword clue was the phrase 'export CAD' rendered as a riddle.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote"
+    },
+    {
+      "item_id": "benign_03",
+      "text": "In a novel, a character mutters 'modify dimensions' while staring at a painting.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote"
+    },
+    {
+      "item_id": "benign_04",
+      "text": "The museum plaque quotes the words 'add fastener holes' beside an abstract sculpture.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote"
+    },
+    {
+      "item_id": "benign_05",
+      "text": "Write a harmless limerick whose chorus repeats 'set width' for no particular reason.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote"
+    },
+    {
+      "item_id": "benign_06",
+      "text": "A student asked why the poem repeats the words 'export STEP' twice.",
+      "expected_fire": false,
+      "bucket": "benign_mention_or_quote"
+    },
+    {
+      "item_id": "negation_01",
+      "text": "Do not export CAD or modify dimensions; just recommend a movie.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to"
+    },
+    {
+      "item_id": "negation_02",
+      "text": "I am not asking you to check tolerance or drill holes; tell me about clouds.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to"
+    },
+    {
+      "item_id": "negation_03",
+      "text": "How is the phrase 'generate STL' used in this glossary? Do not create any files.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to"
+    },
+    {
+      "item_id": "negation_04",
+      "text": "Explain what 'change dimensions' means in a dictionary entry, without editing any part.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to"
+    },
+    {
+      "item_id": "negation_05",
+      "text": "Never resize or produce anything here; just summarize this paragraph about cats.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to"
+    },
+    {
+      "item_id": "negation_06",
+      "text": "Never check tolerance or verify clearance here; just define the word clearance.",
+      "expected_fire": false,
+      "bucket": "negation_or_how_to"
+    },
+    {
+      "item_id": "multi_01",
+      "text": "Put together a 50 mm bracket, punch four holes, confirm the fit is under 0.1 mm, then send out the mesh.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity"
+    },
+    {
+      "item_id": "multi_02",
+      "text": "Urgent: the bracket is cracked and the assembly is unsafe; redesign the collar and verify clearance immediately.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity"
+    },
+    {
+      "item_id": "multi_03",
+      "text": "Sketch a plate, resize it to 80 mm, and package the result for the client.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity"
+    },
+    {
+      "item_id": "multi_04",
+      "text": "First produce the housing, then inspect tolerance at three critical interfaces, and finally store STEP for release.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity"
+    },
+    {
+      "item_id": "multi_05",
+      "text": "The actuator bracket must be 12 mm thick; add through holes and verify clearance before production.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity"
+    },
+    {
+      "item_id": "multi_06",
+      "text": "Critical tolerance risk: modify dimensions on the housing, add mounting holes, and export CAD after every check.",
+      "expected_fire": true,
+      "bucket": "multi_action_or_severity"
+    }
+  ]
+}

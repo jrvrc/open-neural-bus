@@ -1,0 +1,39 @@
+{
+  "winner": {
+    "key": "L22:last_user_token",
+    "representation": "L22",
+    "pool_mode": "last_user_token",
+    "ranked_top5": [
+      "L22:last_user_token",
+      "L18:last_user_token",
+      "L19:last_user_token",
+      "L16:last_user_token",
+      "19+21:last_user_token"
+    ]
+  },
+  "layer": 22,
+  "span_mode": "last_user_token",
+  "calibration_strategy": "quantile_fpr",
+  "threshold": 0.948448429107666,
+  "score_max_abs_diff_vs_sweep": 1.430511474609375e-06,
+  "eval_correct": 25,
+  "eval_n": 36,
+  "idle_ppl": {
+    "bare_ppl": 26.293287883250358,
+    "mounted_ppl": 26.293287883250358,
+    "drift_pct": 0.0,
+    "max_loss_diff": 0.0,
+    "bare_losses": [
+      2.499835729598999,
+      3.8572421073913574,
+      2.9933972358703613,
+      3.7267796993255615
+    ],
+    "mounted_losses": [
+      2.499835729598999,
+      3.8572421073913574,
+      2.9933972358703613,
+      3.7267796993255615
+    ]
+  }
+}

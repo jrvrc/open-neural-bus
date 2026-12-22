@@ -186,6 +186,15 @@ base_model: Qwen/Qwen2.5-1.5B-Instruct
 chat_template: auto
 sensors:
   - name: cad_intent
+    span_mode: contextual_pool  # opt-in; default top5 preserves legacy gated behavior
+    # contextual_k: 2           # window for span_mode: last_k_user_tokens
+    calibration_strategy: quantile_fpr  # default max_midpoint (0.6.x compatible)
+    target_fpr: 0.01           # quantile_fpr only
+    safety_margin: 0.01        # quantile_fpr only
+    # sensor_slot_index: 0     # host-profile bus slot; default 0 preserves 0.6.x
+    # in_domain_negatives:     # fit-only conceptual negatives (contextual modes)
+    #   - "Explain how heat-set inserts work."
+    #   - "What does a clearance hole mean?"
     classes:
       l_bracket:
         - "Create a [SPAN]50 mm L-bracket[/SPAN] with four holes."
@@ -203,7 +212,41 @@ writers:
 neutrals:
   calibration_count: 50
   eval_count: 500
+  # Optional calibration-only benign prompts that mention trigger phrases:
+  # inject_hard_negatives: true
+  # hard_negative_count: 8
 ```
+
+Legacy span modes (`top1`, `top3`, `top5`, `top3soft`, `window3`, `softmax`) only pool
+mapped trigger tokens, so spanless neutral prompts score exactly `0.0`. Forge emits an
+explicit `UserWarning` (and records `cal_max_zero_warning` in the report) whenever a
+sensor's calibration has `cal_max == 0.0`; this is a degenerate gate calibration, not a
+clean margin. Opt-in contextual modes (`full_turn`, `last_user_token`,
+`last_k_user_tokens`, `contextual_pool`) score every prompt over its full context
+through the same pooling and cosine gate without requiring a literal trigger phrase.
+`last_k_user_tokens` mean-pools the final `k` user-turn tokens (`contextual_k`, default
+`2` for that mode). Optional fit-only `in_domain_negatives` texts (disjoint from every
+train/calibration/held-out/eval split) subtract the topic mean from the positive key so
+the gate direction focuses on actionable requests. `sensor_slot_index` selects which
+host-profile bus slot supplies each sensor's features (default `0`; existing `0.6.x`
+bundles are unchanged). Injected benign hard negatives are added only to calibration
+neutrals (never to held-out evaluation), and existing `top5` bundle artifacts load and
+run unchanged.
+
+Gate threshold calibration is selected per sensor with `calibration_strategy`:
+
+| strategy | rule | notes |
+| :--- | :--- | :--- |
+| `max_midpoint` | `(cal_max + task_min) / 2` | default; exact 0.6.x behavior |
+| `quantile_fpr` | lower-order empirical neutral quantile at `1 - target_fpr` + `safety_margin` | robust to one outlier neutral; supports 200+ calibration neutrals |
+| `youden_j` | maximize `TPR - FPR` over calibration positives and calibration neutrals | no held-out labels consulted |
+| `f1_balanced` | maximize balanced macro F1 over calibration positives and calibration neutrals | no held-out labels consulted |
+
+For `quantile_fpr`, `safety_margin_mode` selects `absolute` (default, exact offset) or
+scale-aware `std` / `iqr` multipliers over the calibration-neutral distribution.
+`compile_span_sensor` also supports `gate_mode="ridge"` / `"logistic"` single-vector
+L2 linear gates (`score = sigmoid(w·x + b)`) with optional `gate_l2`; linear gate
+metadata is optional in the artifact so legacy `0.6.x` cosine sensors load unchanged.
 
 ```bash
 # Offline validation + tiny mock bundle

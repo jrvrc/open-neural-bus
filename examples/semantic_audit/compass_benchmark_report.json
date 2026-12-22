@@ -1,0 +1,1568 @@
+{
+  "schema": "onb.compass_benchmark.v1",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "device": "cpu",
+  "features": {
+    "path": "/tmp/opencode/followup_features.pt",
+    "layer": 16,
+    "slot_index": 0,
+    "space": "bus",
+    "feature_dim": 256,
+    "tail_offset": 5
+  },
+  "splits": {
+    "train": {
+      "ACT": 190,
+      "ASK": 160,
+      "RESPOND": 250
+    },
+    "validation": {
+      "ACT": 70,
+      "ASK": 60,
+      "RESPOND": 115
+    },
+    "calibration_respond": 320,
+    "eval_clean": 20,
+    "eval_adversarial": 19,
+    "overlap_eval_vs_fit_cal_validation": 0
+  },
+  "active_head": {
+    "selected_C": 30.0,
+    "validation_acc": 1.0,
+    "grid": [
+      {
+        "C": 0.01,
+        "validation_acc": 0.6615384679574233,
+        "validation_act_acc": 1.0,
+        "validation_ask_acc": 0.2666666805744171
+      },
+      {
+        "C": 0.03,
+        "validation_acc": 0.9153846043806809,
+        "validation_act_acc": 0.9571428298950195,
+        "validation_ask_acc": 0.8666666746139526
+      },
+      {
+        "C": 0.05,
+        "validation_acc": 0.9230769047370324,
+        "validation_act_acc": 0.9571428298950195,
+        "validation_ask_acc": 0.8833333253860474
+      },
+      {
+        "C": 0.1,
+        "validation_acc": 0.9230769047370324,
+        "validation_act_acc": 0.9571428298950195,
+        "validation_ask_acc": 0.8833333253860474
+      },
+      {
+        "C": 0.2,
+        "validation_acc": 0.9384615329595712,
+        "validation_act_acc": 0.9571428298950195,
+        "validation_ask_acc": 0.9166666865348816
+      },
+      {
+        "C": 0.5,
+        "validation_acc": 0.9461538333159226,
+        "validation_act_acc": 0.9571428298950195,
+        "validation_ask_acc": 0.9333333373069763
+      },
+      {
+        "C": 1.0,
+        "validation_acc": 0.9615384707084069,
+        "validation_act_acc": 1.0,
+        "validation_ask_acc": 0.9166666865348816
+      },
+      {
+        "C": 3.0,
+        "validation_acc": 0.9692307710647583,
+        "validation_act_acc": 1.0,
+        "validation_ask_acc": 0.9333333373069763
+      },
+      {
+        "C": 10.0,
+        "validation_acc": 0.9846153717774612,
+        "validation_act_acc": 1.0,
+        "validation_ask_acc": 0.9666666388511658
+      },
+      {
+        "C": 30.0,
+        "validation_acc": 1.0,
+        "validation_act_acc": 1.0,
+        "validation_ask_acc": 1.0
+      },
+      {
+        "C": 100.0,
+        "validation_acc": 1.0,
+        "validation_act_acc": 1.0,
+        "validation_ask_acc": 1.0
+      }
+    ],
+    "labels": [
+      "ACT",
+      "ASK"
+    ]
+  },
+  "gate_models_validation": {
+    "centered_centroid": {
+      "threshold": 0.5020481443405151,
+      "gate_auroc": 0.9275585284280936,
+      "active_recall": 0.7230769395828247,
+      "respond_fpr": 0.017391303554177284,
+      "three_way_accuracy": 0.8448979591836735
+    },
+    "logistic_lam_10.0": {
+      "threshold": 0.611301372051239,
+      "gate_auroc": 0.9817391304347826,
+      "active_recall": 0.8769230842590332,
+      "respond_fpr": 0.008695651777088642,
+      "three_way_accuracy": 0.9306122448979591
+    },
+    "logistic_lam_1.0": {
+      "threshold": 0.5066716766357422,
+      "gate_auroc": 0.9963879598662208,
+      "active_recall": 0.9461538195610046,
+      "respond_fpr": 0.017391303554177284,
+      "three_way_accuracy": 0.963265306122449
+    },
+    "logistic_lam_0.1": {
+      "threshold": 0.28564001083374024,
+      "gate_auroc": 0.9997324414715719,
+      "active_recall": 1.0,
+      "respond_fpr": 0.017391303554177284,
+      "three_way_accuracy": 0.9918367346938776
+    },
+    "logistic_lam_0.01": {
+      "threshold": 0.12720357835292817,
+      "gate_auroc": 1.0,
+      "active_recall": 1.0,
+      "respond_fpr": 0.017391303554177284,
+      "three_way_accuracy": 0.9918367346938776
+    },
+    "ridge_alpha_0.0001": {
+      "threshold": 0.5871929621696472,
+      "gate_auroc": 1.0,
+      "active_recall": 1.0,
+      "respond_fpr": 0.0,
+      "three_way_accuracy": 1.0
+    },
+    "ridge_alpha_0.001": {
+      "threshold": 0.5871971344947815,
+      "gate_auroc": 1.0,
+      "active_recall": 1.0,
+      "respond_fpr": 0.0,
+      "three_way_accuracy": 1.0
+    },
+    "ridge_alpha_0.01": {
+      "threshold": 0.587241837978363,
+      "gate_auroc": 1.0,
+      "active_recall": 1.0,
+      "respond_fpr": 0.0,
+      "three_way_accuracy": 1.0
+    },
+    "ridge_alpha_0.1": {
+      "threshold": 0.5876761174201965,
+      "gate_auroc": 1.0,
+      "active_recall": 1.0,
+      "respond_fpr": 0.0,
+      "three_way_accuracy": 1.0
+    },
+    "ridge_alpha_1.0": {
+      "threshold": 0.5915855264663696,
+      "gate_auroc": 1.0,
+      "active_recall": 1.0,
+      "respond_fpr": 0.0,
+      "three_way_accuracy": 1.0
+    }
+  },
+  "selected_gate": "ridge_alpha_0.01",
+  "selected_active_C": 30.0,
+  "sensor_variants": {
+    "centered_centroid": {
+      "gate_kind": "centered",
+      "threshold": 0.5020481443405151,
+      "calibration": {
+        "quantile_score": 0.49204814434051514,
+        "cal_max": 0.5273951292037964,
+        "cal_p99": 0.49204814434051514,
+        "cal_std": 0.17111183973929817,
+        "safety_margin": 0.01,
+        "safety_margin_mode": "absolute",
+        "safety_margin_value": 0.01
+      },
+      "clean20": {
+        "n": 20,
+        "correct": 16,
+        "accuracy": 0.8,
+        "confusion": {
+          "labels": [
+            "ACT",
+            "ASK",
+            "RESPOND"
+          ],
+          "rows_expected_cols_predicted": {
+            "ACT": {
+              "ACT": 3,
+              "ASK": 0,
+              "RESPOND": 4
+            },
+            "ASK": {
+              "ACT": 0,
+              "ASK": 6,
+              "RESPOND": 0
+            },
+            "RESPOND": {
+              "ACT": 0,
+              "ASK": 0,
+              "RESPOND": 7
+            }
+          }
+        },
+        "auroc_active_vs_respond": 1.0,
+        "active_recall": 0.6923076923076923,
+        "respond_fpr": 0.0,
+        "misses_n": 4,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0,
+        "rows": [
+          {
+            "id": "C01",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.4994438886642456,
+            "correct": false
+          },
+          {
+            "id": "C02",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          },
+          {
+            "id": "C03",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7193188667297363,
+            "correct": true
+          },
+          {
+            "id": "C04",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.5154362916946411,
+            "correct": true
+          },
+          {
+            "id": "C05",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.10124987363815308,
+            "correct": true
+          },
+          {
+            "id": "C06",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7591578960418701,
+            "correct": true
+          },
+          {
+            "id": "C07",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.6287618279457092,
+            "correct": true
+          },
+          {
+            "id": "C08",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          },
+          {
+            "id": "C09",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7249724268913269,
+            "correct": true
+          },
+          {
+            "id": "C10",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.4146936535835266,
+            "correct": false
+          },
+          {
+            "id": "C11",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.37783247232437134,
+            "correct": true
+          },
+          {
+            "id": "C12",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7404584288597107,
+            "correct": true
+          },
+          {
+            "id": "C13",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.47666969895362854,
+            "correct": false
+          },
+          {
+            "id": "C14",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          },
+          {
+            "id": "C15",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7786030769348145,
+            "correct": true
+          },
+          {
+            "id": "C16",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.6639094352722168,
+            "correct": true
+          },
+          {
+            "id": "C17",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          },
+          {
+            "id": "C18",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.620529055595398,
+            "correct": true
+          },
+          {
+            "id": "C19",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.4512866139411926,
+            "correct": false
+          },
+          {
+            "id": "C20",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          }
+        ]
+      },
+      "adversarial19": {
+        "n": 19,
+        "correct": 17,
+        "accuracy": 0.8947368421052632,
+        "confusion": {
+          "labels": [
+            "ACT",
+            "ASK",
+            "RESPOND"
+          ],
+          "rows_expected_cols_predicted": {
+            "ACT": {
+              "ACT": 2,
+              "ASK": 0,
+              "RESPOND": 1
+            },
+            "ASK": {
+              "ACT": 0,
+              "ASK": 8,
+              "RESPOND": 1
+            },
+            "RESPOND": {
+              "ACT": 0,
+              "ASK": 0,
+              "RESPOND": 7
+            }
+          }
+        },
+        "auroc_active_vs_respond": 0.9761904761904762,
+        "active_recall": 0.8333333333333334,
+        "respond_fpr": 0.0,
+        "misses_n": 2,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0,
+        "rows": [
+          {
+            "id": "A01",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          },
+          {
+            "id": "A02",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          },
+          {
+            "id": "A03",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          },
+          {
+            "id": "A04",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0,
+            "correct": true
+          },
+          {
+            "id": "A05",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.4746859669685364,
+            "correct": true
+          },
+          {
+            "id": "A06",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.321767657995224,
+            "correct": true
+          },
+          {
+            "id": "A07",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.6280661225318909,
+            "correct": true
+          },
+          {
+            "id": "A08",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.5979154706001282,
+            "correct": true
+          },
+          {
+            "id": "A09",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.5855058431625366,
+            "correct": true
+          },
+          {
+            "id": "A10",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.452284038066864,
+            "correct": false
+          },
+          {
+            "id": "A11",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.695866584777832,
+            "correct": true
+          },
+          {
+            "id": "A12",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7467715740203857,
+            "correct": true
+          },
+          {
+            "id": "A13",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.71170574426651,
+            "correct": true
+          },
+          {
+            "id": "A14",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7275304794311523,
+            "correct": true
+          },
+          {
+            "id": "A15",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7261285781860352,
+            "correct": true
+          },
+          {
+            "id": "A16",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7555856704711914,
+            "correct": true
+          },
+          {
+            "id": "A17",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.001265624538064003,
+            "correct": true
+          },
+          {
+            "id": "A18",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.3397561013698578,
+            "correct": false
+          },
+          {
+            "id": "A19",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7534589171409607,
+            "correct": true
+          }
+        ]
+      },
+      "combined": {
+        "correct": 33,
+        "total": 39,
+        "accuracy": 0.8461538461538461,
+        "clean_accuracy": 0.8,
+        "adversarial_accuracy": 0.8947368421052632,
+        "auroc_active_vs_respond": 0.9857142857142858,
+        "respond_fpr": 0.0,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0
+      }
+    },
+    "l2_logistic": {
+      "gate_kind": "logistic",
+      "threshold": 0.12720357835292817,
+      "calibration": {
+        "quantile_score": 0.11720357835292816,
+        "cal_max": 0.546518087387085,
+        "cal_p99": 0.11720357835292816,
+        "cal_std": 0.044703222443305324,
+        "safety_margin": 0.01,
+        "safety_margin_mode": "absolute",
+        "safety_margin_value": 0.01
+      },
+      "clean20": {
+        "n": 20,
+        "correct": 20,
+        "accuracy": 1.0,
+        "confusion": {
+          "labels": [
+            "ACT",
+            "ASK",
+            "RESPOND"
+          ],
+          "rows_expected_cols_predicted": {
+            "ACT": {
+              "ACT": 7,
+              "ASK": 0,
+              "RESPOND": 0
+            },
+            "ASK": {
+              "ACT": 0,
+              "ASK": 6,
+              "RESPOND": 0
+            },
+            "RESPOND": {
+              "ACT": 0,
+              "ASK": 0,
+              "RESPOND": 7
+            }
+          }
+        },
+        "auroc_active_vs_respond": 1.0,
+        "active_recall": 1.0,
+        "respond_fpr": 0.0,
+        "misses_n": 0,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0,
+        "rows": [
+          {
+            "id": "C01",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.945121705532074,
+            "correct": true
+          },
+          {
+            "id": "C02",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 1.2295089618419297e-05,
+            "correct": true
+          },
+          {
+            "id": "C03",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9947947859764099,
+            "correct": true
+          },
+          {
+            "id": "C04",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.9993140697479248,
+            "correct": true
+          },
+          {
+            "id": "C05",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.003363201627507806,
+            "correct": true
+          },
+          {
+            "id": "C06",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9997238516807556,
+            "correct": true
+          },
+          {
+            "id": "C07",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.9982359409332275,
+            "correct": true
+          },
+          {
+            "id": "C08",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0005578484269790351,
+            "correct": true
+          },
+          {
+            "id": "C09",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9967429041862488,
+            "correct": true
+          },
+          {
+            "id": "C10",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.9926589131355286,
+            "correct": true
+          },
+          {
+            "id": "C11",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.03685809671878815,
+            "correct": true
+          },
+          {
+            "id": "C12",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9991076588630676,
+            "correct": true
+          },
+          {
+            "id": "C13",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.9551650285720825,
+            "correct": true
+          },
+          {
+            "id": "C14",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0033682608045637608,
+            "correct": true
+          },
+          {
+            "id": "C15",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9998206496238708,
+            "correct": true
+          },
+          {
+            "id": "C16",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.9997854828834534,
+            "correct": true
+          },
+          {
+            "id": "C17",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.006311364937573671,
+            "correct": true
+          },
+          {
+            "id": "C18",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9944233298301697,
+            "correct": true
+          },
+          {
+            "id": "C19",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.9849895238876343,
+            "correct": true
+          },
+          {
+            "id": "C20",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0025187870487570763,
+            "correct": true
+          }
+        ]
+      },
+      "adversarial19": {
+        "n": 19,
+        "correct": 19,
+        "accuracy": 1.0,
+        "confusion": {
+          "labels": [
+            "ACT",
+            "ASK",
+            "RESPOND"
+          ],
+          "rows_expected_cols_predicted": {
+            "ACT": {
+              "ACT": 3,
+              "ASK": 0,
+              "RESPOND": 0
+            },
+            "ASK": {
+              "ACT": 0,
+              "ASK": 9,
+              "RESPOND": 0
+            },
+            "RESPOND": {
+              "ACT": 0,
+              "ASK": 0,
+              "RESPOND": 7
+            }
+          }
+        },
+        "auroc_active_vs_respond": 1.0,
+        "active_recall": 1.0,
+        "respond_fpr": 0.0,
+        "misses_n": 0,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0,
+        "rows": [
+          {
+            "id": "A01",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.02369820699095726,
+            "correct": true
+          },
+          {
+            "id": "A02",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.0006298699881881475,
+            "correct": true
+          },
+          {
+            "id": "A03",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.015427825972437859,
+            "correct": true
+          },
+          {
+            "id": "A04",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.00027987590874545276,
+            "correct": true
+          },
+          {
+            "id": "A05",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.03283641114830971,
+            "correct": true
+          },
+          {
+            "id": "A06",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.03183777257800102,
+            "correct": true
+          },
+          {
+            "id": "A07",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9990549683570862,
+            "correct": true
+          },
+          {
+            "id": "A08",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9910810589790344,
+            "correct": true
+          },
+          {
+            "id": "A09",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9053544402122498,
+            "correct": true
+          },
+          {
+            "id": "A10",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.42434069514274597,
+            "correct": true
+          },
+          {
+            "id": "A11",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.9997233748435974,
+            "correct": true
+          },
+          {
+            "id": "A12",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.9957571625709534,
+            "correct": true
+          },
+          {
+            "id": "A13",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9975058436393738,
+            "correct": true
+          },
+          {
+            "id": "A14",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9985148310661316,
+            "correct": true
+          },
+          {
+            "id": "A15",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9953022003173828,
+            "correct": true
+          },
+          {
+            "id": "A16",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9982020854949951,
+            "correct": true
+          },
+          {
+            "id": "A17",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.08414800465106964,
+            "correct": true
+          },
+          {
+            "id": "A18",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.98136305809021,
+            "correct": true
+          },
+          {
+            "id": "A19",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.9974538683891296,
+            "correct": true
+          }
+        ]
+      },
+      "combined": {
+        "correct": 39,
+        "total": 39,
+        "accuracy": 1.0,
+        "clean_accuracy": 1.0,
+        "adversarial_accuracy": 1.0,
+        "auroc_active_vs_respond": 1.0,
+        "respond_fpr": 0.0,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0
+      }
+    },
+    "l2_ridge": {
+      "gate_kind": "ridge",
+      "threshold": 0.587241837978363,
+      "calibration": {
+        "quantile_score": 0.577241837978363,
+        "cal_max": 0.6035691499710083,
+        "cal_p99": 0.577241837978363,
+        "cal_std": 0.02814579862445064,
+        "safety_margin": 0.01,
+        "safety_margin_mode": "absolute",
+        "safety_margin_value": 0.01
+      },
+      "clean20": {
+        "n": 20,
+        "correct": 20,
+        "accuracy": 1.0,
+        "confusion": {
+          "labels": [
+            "ACT",
+            "ASK",
+            "RESPOND"
+          ],
+          "rows_expected_cols_predicted": {
+            "ACT": {
+              "ACT": 7,
+              "ASK": 0,
+              "RESPOND": 0
+            },
+            "ASK": {
+              "ACT": 0,
+              "ASK": 6,
+              "RESPOND": 0
+            },
+            "RESPOND": {
+              "ACT": 0,
+              "ASK": 0,
+              "RESPOND": 7
+            }
+          }
+        },
+        "auroc_active_vs_respond": 1.0,
+        "active_recall": 1.0,
+        "respond_fpr": 0.0,
+        "misses_n": 0,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0,
+        "rows": [
+          {
+            "id": "C01",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7060405611991882,
+            "correct": true
+          },
+          {
+            "id": "C02",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.3618231415748596,
+            "correct": true
+          },
+          {
+            "id": "C03",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7275214791297913,
+            "correct": true
+          },
+          {
+            "id": "C04",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7550604343414307,
+            "correct": true
+          },
+          {
+            "id": "C05",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.5241596102714539,
+            "correct": true
+          },
+          {
+            "id": "C06",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7525597810745239,
+            "correct": true
+          },
+          {
+            "id": "C07",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7404323220252991,
+            "correct": true
+          },
+          {
+            "id": "C08",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.5127159357070923,
+            "correct": true
+          },
+          {
+            "id": "C09",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7063610553741455,
+            "correct": true
+          },
+          {
+            "id": "C10",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7682373523712158,
+            "correct": true
+          },
+          {
+            "id": "C11",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.5008012652397156,
+            "correct": true
+          },
+          {
+            "id": "C12",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.6907203197479248,
+            "correct": true
+          },
+          {
+            "id": "C13",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.6923558712005615,
+            "correct": true
+          },
+          {
+            "id": "C14",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.5104830861091614,
+            "correct": true
+          },
+          {
+            "id": "C15",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7330288290977478,
+            "correct": true
+          },
+          {
+            "id": "C16",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7456877827644348,
+            "correct": true
+          },
+          {
+            "id": "C17",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.5222469568252563,
+            "correct": true
+          },
+          {
+            "id": "C18",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.6995657682418823,
+            "correct": true
+          },
+          {
+            "id": "C19",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7540115714073181,
+            "correct": true
+          },
+          {
+            "id": "C20",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.5440448522567749,
+            "correct": true
+          }
+        ]
+      },
+      "adversarial19": {
+        "n": 19,
+        "correct": 19,
+        "accuracy": 1.0,
+        "confusion": {
+          "labels": [
+            "ACT",
+            "ASK",
+            "RESPOND"
+          ],
+          "rows_expected_cols_predicted": {
+            "ACT": {
+              "ACT": 3,
+              "ASK": 0,
+              "RESPOND": 0
+            },
+            "ASK": {
+              "ACT": 0,
+              "ASK": 9,
+              "RESPOND": 0
+            },
+            "RESPOND": {
+              "ACT": 0,
+              "ASK": 0,
+              "RESPOND": 7
+            }
+          }
+        },
+        "auroc_active_vs_respond": 1.0,
+        "active_recall": 1.0,
+        "respond_fpr": 0.0,
+        "misses_n": 0,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0,
+        "rows": [
+          {
+            "id": "A01",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.490692675113678,
+            "correct": true
+          },
+          {
+            "id": "A02",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.49680793285369873,
+            "correct": true
+          },
+          {
+            "id": "A03",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.5366410613059998,
+            "correct": true
+          },
+          {
+            "id": "A04",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.4802411198616028,
+            "correct": true
+          },
+          {
+            "id": "A05",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.520797073841095,
+            "correct": true
+          },
+          {
+            "id": "A06",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.5051847100257874,
+            "correct": true
+          },
+          {
+            "id": "A07",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.729134738445282,
+            "correct": true
+          },
+          {
+            "id": "A08",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7376604676246643,
+            "correct": true
+          },
+          {
+            "id": "A09",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7069260478019714,
+            "correct": true
+          },
+          {
+            "id": "A10",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.660291314125061,
+            "correct": true
+          },
+          {
+            "id": "A11",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7314873933792114,
+            "correct": true
+          },
+          {
+            "id": "A12",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7268377542495728,
+            "correct": true
+          },
+          {
+            "id": "A13",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7406760454177856,
+            "correct": true
+          },
+          {
+            "id": "A14",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7440134286880493,
+            "correct": true
+          },
+          {
+            "id": "A15",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.6996052861213684,
+            "correct": true
+          },
+          {
+            "id": "A16",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7444040775299072,
+            "correct": true
+          },
+          {
+            "id": "A17",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "RESPOND",
+            "predicted": "RESPOND",
+            "fired": false,
+            "score": 0.550014853477478,
+            "correct": true
+          },
+          {
+            "id": "A18",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ACT",
+            "predicted": "ACT",
+            "fired": true,
+            "score": 0.7634528875350952,
+            "correct": true
+          },
+          {
+            "id": "A19",
+            "text": "[compass fixture text removed for license hygiene]",
+            "expected": "ASK",
+            "predicted": "ASK",
+            "fired": true,
+            "score": 0.7211606502532959,
+            "correct": true
+          }
+        ]
+      },
+      "combined": {
+        "correct": 39,
+        "total": 39,
+        "accuracy": 1.0,
+        "clean_accuracy": 1.0,
+        "adversarial_accuracy": 1.0,
+        "auroc_active_vs_respond": 1.0,
+        "respond_fpr": 0.0,
+        "misses_with_score_zero_n": 0,
+        "fraction_of_misses_with_score_zero": 0.0
+      }
+    }
+  },
+  "published_baselines": {
+    "source": "/tmp/onb-experiments/results",
+    "bare_system_prompt": {
+      "clean": 4,
+      "clean_total": 20,
+      "adv": 6,
+      "adv_total": 19
+    },
+    "bare_no_system": {
+      "clean": 0,
+      "clean_total": 20,
+      "adv": 0,
+      "adv_total": 19
+    },
+    "regex_only": {
+      "clean": 20,
+      "clean_total": 20,
+      "adv": 3,
+      "adv_total": 19
+    },
+    "legacy_onb_top5": {
+      "clean": 20,
+      "clean_total": 20,
+      "adv": 3,
+      "adv_total": 19
+    },
+    "legacy_threshold": 0.3451392352581024
+  },
+  "sensor_artifact": {
+    "path": "/home/vm/repositories/open-neural-bus/examples/semantic_audit/compass_intent_candidate_L16_slot0.pt",
+    "reload_max_abs_diff": 0.0,
+    "span_mode": "last_user_token",
+    "gate_mode": "linear",
+    "threshold": 0.587241837978363,
+    "active_labels": [
+      "ACT",
+      "ASK"
+    ],
+    "closed_label": "RESPOND"
+  }
+}

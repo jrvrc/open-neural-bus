@@ -7,3 +7,5 @@ __pycache__/
 dist/
 .modal_budget.json
 examples/robotics_copilot/bundle/
+examples/semantic_audit/*.pt
+*.egg-info/

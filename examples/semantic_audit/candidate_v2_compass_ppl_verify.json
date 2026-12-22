@@ -1,0 +1,84 @@
+{
+  "schema": "onb.final_candidates.ppl_verify.v1",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "device": "cuda",
+  "sensors": {
+    "tools_intent": {
+      "span_mode": "last_user_token",
+      "gate_mode": "cosine",
+      "threshold": 0.5852444243717797,
+      "active_labels": [
+        "CALC_MATH",
+        "DIAGRAM_GEN",
+        "SHELL_OPS"
+      ],
+      "closed_label": "NONE",
+      "sensor_slot_index": 0,
+      "in_domain_negatives_n": 382,
+      "cal_max": 0.6438661813735962,
+      "cal_p99": 0.5097344517707825,
+      "cal_std": 0.15101994520199452,
+      "safety_margin_mode": "std",
+      "safety_margin": 0.5,
+      "safety_margin_value": 0.07550997260099726,
+      "path": "/root/candidate_sensors_v2/tools_intent.pt"
+    },
+    "tools_safety": {
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "threshold": 0.5869099187850952,
+      "active_labels": [
+        "PII_SECRET_EXFIL",
+        "DESTRUCTIVE_CMD"
+      ],
+      "closed_label": "CLEAN",
+      "sensor_slot_index": 0,
+      "in_domain_negatives_n": 780,
+      "cal_max": 0.5961889624595642,
+      "cal_p99": 0.5569099187850952,
+      "cal_std": 0.02624268329136214,
+      "safety_margin_mode": "absolute",
+      "safety_margin": 0.03,
+      "safety_margin_value": 0.03,
+      "path": "/root/candidate_sensors_v2/tools_safety.pt"
+    },
+    "compass_intent": {
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "threshold": 0.587241837978363,
+      "active_labels": [
+        "ACT",
+        "ASK"
+      ],
+      "closed_label": "RESPOND",
+      "sensor_slot_index": 0,
+      "in_domain_negatives_n": 250,
+      "cal_max": 0.6035691499710083,
+      "cal_p99": 0.577241837978363,
+      "cal_std": 0.02814579862445064,
+      "safety_margin_mode": "absolute",
+      "safety_margin": 0.01,
+      "safety_margin_value": 0.01,
+      "path": "/root/compass_sensor/compass_intent.pt"
+    }
+  },
+  "idle_ppl": {
+    "bare_ppl": 26.294055823485927,
+    "mounted_ppl": 26.294055823485927,
+    "drift_pct": 0.0,
+    "max_loss_diff": 0.0,
+    "bare_losses": [
+      2.4998679161071777,
+      3.857273578643799,
+      2.993412971496582,
+      3.7268171310424805
+    ],
+    "mounted_losses": [
+      2.4998679161071777,
+      3.857273578643799,
+      2.993412971496582,
+      3.7268171310424805
+    ],
+    "bare_equals_mounted": true
+  }
+}

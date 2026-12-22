@@ -293,11 +293,28 @@ def _published_bundle2_root() -> Path:
     try:
         from huggingface_hub import snapshot_download
 
-        return Path(snapshot_download(
+        root = Path(snapshot_download(
             df.BUNDLE2_REPO, repo_type="model", local_files_only=True
         ))
     except Exception as exc:
         pytest.skip(f"published Bundle 2 is not cached locally: {exc}")
+    # ``refs/main`` can point at a metadata-only snapshot (e.g. README-only)
+    # while a complete earlier snapshot is present in the local cache.  Prefer
+    # the resolved snapshot when complete, else fall back to a complete sibling
+    # snapshot; skip on a fresh CI runner with no cached bundle.
+    if (root / "host_profile.pt").is_file() and (
+        root / "sensors" / "tools_intent.pt"
+    ).is_file():
+        return root
+    for candidate in sorted(root.parent.glob("*")):
+        if (candidate / "host_profile.pt").is_file() and (
+            candidate / "sensors" / "tools_intent.pt"
+        ).is_file():
+            return candidate
+    pytest.skip(
+        f"published Bundle 2 cache snapshot is incomplete at {root} "
+        "(no host_profile.pt/sensors/tools_intent.pt)"
+    )
 
 
 def test_download_bundle2_forwards_and_validates(tmp_path: Path):

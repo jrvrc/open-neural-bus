@@ -1,0 +1,42 @@
+{
+  "schema": "onb.devops_tools.candidate_ppl_verify.v1",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "device": "cuda",
+  "sensors": {
+    "tools_intent": {
+      "span_mode": "last_user_token",
+      "threshold": 0.6377885437011719,
+      "sensor_slot_index": 0,
+      "in_domain_negatives_n": 82,
+      "cal_max": 0.709810733795166,
+      "cal_p99": 0.6277885437011719
+    },
+    "tools_safety": {
+      "span_mode": "last_user_token",
+      "threshold": 0.3395636773109436,
+      "sensor_slot_index": 0,
+      "in_domain_negatives_n": 144,
+      "cal_max": 0.4175722002983093,
+      "cal_p99": 0.3295636773109436
+    }
+  },
+  "idle_ppl": {
+    "bare_ppl": 26.294055823485927,
+    "mounted_ppl": 26.294055823485927,
+    "drift_pct": 0.0,
+    "max_loss_diff": 0.0,
+    "bare_losses": [
+      2.4998679161071777,
+      3.857273578643799,
+      2.993412971496582,
+      3.7268171310424805
+    ],
+    "mounted_losses": [
+      2.4998679161071777,
+      3.857273578643799,
+      2.993412971496582,
+      3.7268171310424805
+    ],
+    "bare_equals_mounted": true
+  }
+}
