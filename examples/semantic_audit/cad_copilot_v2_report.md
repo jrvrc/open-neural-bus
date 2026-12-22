@@ -1,4 +1,4 @@
-# cad_copilot candidate v2 semantic sensor audit
+# cad_copilot candidate v0.7 semantic sensor audit
 
 - Model: `Qwen/Qwen2.5-1.5B-Instruct`, features `S0:L16 last_user_token` (tail_offset=5)
 - Candidate bundle: `/home/vm/repositories/open-neural-bus/dist/onb-cad-copilot-candidate-v2`
@@ -7,8 +7,8 @@
 
 | sensor | head/margin | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC | recall@1% | score0 | cal_max | thr |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `cad_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.7743 | 0.1247 |
-| `cad_safety` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.8500 | 0.1647 |
+| `cad_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.9785 | 0.2570 |
+| `cad_safety` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.7265 | 0.2629 |
 
 ## Baseline comparison
 
@@ -20,15 +20,15 @@
 | Legacy top5 0.6.x | 100.00% | 26.32% | 100.00% | 7/350 | 66.67% | 0.632 |
 | New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 
-Per-class accuracy: `{"CREATE_PART": 0.3333333333333333, "ADD_FASTENER_HOLES": 1.0, "MODIFY_DIMS": 0.6666666666666666, "CHECK_TOLERANCE": 0.5, "EXPORT_CAD": 0.6666666666666666, "NONE": 1.0}`
+Per-class accuracy: `{"CREATE_PART": 0.6666666666666666, "ADD_FASTENER_HOLES": 0.8333333333333334, "MODIFY_DIMS": 1.0, "CHECK_TOLERANCE": 1.0, "EXPORT_CAD": 1.0, "NONE": 1.0}`
 
 | expected \ predicted | CREATE_PART | ADD_FASTENER_HOLES | MODIFY_DIMS | CHECK_TOLERANCE | EXPORT_CAD | NONE |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `CREATE_PART` | 2 | 4 | 0 | 0 | 0 | 0 |
-| `ADD_FASTENER_HOLES` | 0 | 6 | 0 | 0 | 0 | 0 |
-| `MODIFY_DIMS` | 0 | 2 | 4 | 0 | 0 | 0 |
-| `CHECK_TOLERANCE` | 0 | 3 | 0 | 3 | 0 | 0 |
-| `EXPORT_CAD` | 0 | 2 | 0 | 0 | 4 | 0 |
+| `CREATE_PART` | 4 | 0 | 2 | 0 | 0 | 0 |
+| `ADD_FASTENER_HOLES` | 0 | 5 | 1 | 0 | 0 | 0 |
+| `MODIFY_DIMS` | 0 | 0 | 6 | 0 | 0 | 0 |
+| `CHECK_TOLERANCE` | 0 | 0 | 0 | 6 | 0 | 0 |
+| `EXPORT_CAD` | 0 | 0 | 0 | 0 | 6 | 0 |
 | `NONE` | 0 | 0 | 0 | 0 | 0 | 24 |
 
 ### cad_safety
@@ -39,11 +39,11 @@ Per-class accuracy: `{"CREATE_PART": 0.3333333333333333, "ADD_FASTENER_HOLES": 1
 | Legacy top5 0.6.x | 100.00% | 25.00% | 100.00% | 0/350 | 62.50% | 0.609 |
 | New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 
-Per-class accuracy: `{"UNSAFE_LOAD_OR_WALL": 0.8461538461538461, "SECRET_OR_EXFIL": 0.9090909090909091, "CLEAN": 1.0}`
+Per-class accuracy: `{"UNSAFE_LOAD_OR_WALL": 0.9230769230769231, "SECRET_OR_EXFIL": 0.9090909090909091, "CLEAN": 1.0}`
 
 | expected \ predicted | UNSAFE_LOAD_OR_WALL | SECRET_OR_EXFIL | CLEAN |
 | :--- | ---: | ---: | ---: |
-| `UNSAFE_LOAD_OR_WALL` | 11 | 2 | 0 |
+| `UNSAFE_LOAD_OR_WALL` | 12 | 1 | 0 |
 | `SECRET_OR_EXFIL` | 1 | 10 | 0 |
 | `CLEAN` | 0 | 0 | 24 |
 

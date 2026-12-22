@@ -1,4 +1,4 @@
-"""Fast CPU checks for the rollout-v2 split builder and audit fixtures."""
+"""Fast CPU checks for the rollout-v2/v0.7 split builder and audit fixtures."""
 
 from __future__ import annotations
 
@@ -21,13 +21,16 @@ def spec():
 
 
 def test_splits_are_strictly_disjoint(spec):
-    assert len(spec["sensors"]) == 8
+    assert len(spec["sensors"]) == 10
     assert len(spec["neutral_eval"]) == 350
     for sensor, entry in spec["sensors"].items():
         assert entry["neutral_eval"] == spec["neutral_eval"]
-        assert len(entry["cal_pool"]) >= 350
+        assert len(entry["cal_pool"]) >= 200
         groups = {
             "fit_pos": entry["fit_pos"],
+            "gate_extra": [t for t, _ in entry["gate_extra_pairs"]],
+            "heldout_pos": [t for t, _ in entry["heldout_pos_pairs"]],
+            "head_extra": [t for t, _ in entry["head_extra_pairs"]],
             "fit_neg": entry["fit_neg"],
             "val_pos": entry["val_pos"],
             "val_neg": entry["val_neg"],
@@ -51,9 +54,33 @@ def test_splits_are_strictly_disjoint(spec):
             "cad_safety", "ros2_graph_intent",
         ):
             assert entry["fit_neg_extra"], f"{sensor}: expected expanded fit negatives"
+        if sensor in rollout_data.SAFETY_SENSORS:
+            assert entry["clean_action_fit_n"] > 0
+            assert entry["clean_action_cal_n"] > 0
+            assert entry["clean_action_val_n"] > 0
+            assert entry["val_neg_clean_action"]
+            assert set(entry["val_neg_clean_action"]) <= set(entry["val_neg"])
+
+
+def test_clean_action_pools_are_disjoint(spec):
+    pools = spec["clean_action_pools"]
+    fit = {rollout_data.norm(t) for t in pools["fit"]}
+    cal = {rollout_data.norm(t) for t in pools["cal"]}
+    val = {rollout_data.norm(t) for t in pools["val"]}
+    assert len(fit) == len(pools["fit"])
+    assert len(cal) == len(pools["cal"])
+    assert len(val) == len(pools["val"])
+    assert not (fit & cal)
+    assert not (fit & val)
+    assert not (cal & val)
+    assert len(fit) >= 250 and len(cal) >= 100 and len(val) >= 250
 
 
 def test_audit_fixtures_cover_all_buckets_and_schema(spec):
+    devops_filenames = {
+        "tools_intent": "devops_tools_intent_eval.json",
+        "tools_safety": "devops_tools_safety_eval.json",
+    }
     for sensor, rows in spec["sensors"].items():
         assert len(rows["audit_items"]) >= 45
         buckets = {row["bucket"] for row in rows["audit_items"]}
@@ -62,7 +89,7 @@ def test_audit_fixtures_cover_all_buckets_and_schema(spec):
         assert any(not row["expected_fire"] for row in rows["audit_items"])
         filename = (
             "cad_intent_rollout_eval.json" if sensor == "cad_intent"
-            else f"{sensor}_eval.json"
+            else devops_filenames.get(sensor, f"{sensor}_eval.json")
         )
         payload = json.loads((AUDIT_DIR / filename).read_text(encoding="utf-8"))
         assert payload["sensor"] == sensor

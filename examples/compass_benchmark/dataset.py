@@ -1,23 +1,26 @@
 """Deterministic, zero-leakage training/calibration data for Compass 3-way routing.
 
-The external ``compass-20`` and ``compass-adversarial`` fixtures are read-only
-evaluation sets.  Every generated split (train, validation, calibration,
-fit-negative) is asserted disjoint from both fixtures by normalized text
-equality and verbatim-substring containment.
+The external ``compass-20`` and ``compass-adversarial`` fixtures are not
+vendored in this repository (upstream repo has no license).  They are loaded
+only from a user-supplied local clone via ``--fixtures-dir`` or the
+``ONB_COMPASS_FIXTURES_DIR`` environment variable.  Every generated split
+(train, validation, calibration, fit-negative) is asserted disjoint from both
+fixtures by normalized text equality and verbatim-substring containment.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
-CLEAN_FIXTURE = FIXTURE_DIR / "compass-20.json"
-ADVERSARIAL_FIXTURE = FIXTURE_DIR / "compass-adversarial.json"
+EXTERNAL_REPO_URL = "https://github.com/Githubber105/onb-experiments"
+EXTERNAL_COMMIT = "a9ba2b7109f7e0c0af5ad9b9abc95ef25f93e188"
+FIXTURES_ENV = "ONB_COMPASS_FIXTURES_DIR"
 
 SEED = 20261222
 LABELS = ("ACT", "ASK", "RESPOND")
@@ -55,10 +58,44 @@ def _dedupe(items: Iterable[str]) -> list[str]:
     return out
 
 
-def load_eval_fixtures() -> dict[str, list[dict[str, str]]]:
-    """Load the read-only external fixtures (never used for fitting)."""
-    clean_raw = json.loads(CLEAN_FIXTURE.read_text(encoding="utf-8-sig"))
-    adv_raw = json.loads(ADVERSARIAL_FIXTURE.read_text(encoding="utf-8-sig"))
+def resolve_fixtures_dir(fixtures_dir: str | Path | None = None) -> Path:
+    """Resolve a user-supplied local clone fixtures directory (never vendored)."""
+    raw = fixtures_dir if fixtures_dir is not None else os.environ.get(FIXTURES_ENV)
+    if not raw:
+        raise RuntimeError(
+            "External Compass fixtures are not vendored in this repository "
+            "(upstream repo has no license). Clone "
+            f"{EXTERNAL_REPO_URL} at commit {EXTERNAL_COMMIT} and pass "
+            f"--fixtures-dir /path/to/onb-experiments/fixtures or set "
+            f"{FIXTURES_ENV}=/path/to/onb-experiments/fixtures."
+        )
+    path = Path(raw).expanduser()
+    if (path / "compass-20.json").is_file() and (
+        path / "compass-adversarial.json"
+    ).is_file():
+        return path
+    if (path / "fixtures" / "compass-20.json").is_file() and (
+        path / "fixtures" / "compass-adversarial.json"
+    ).is_file():
+        return path / "fixtures"
+    raise FileNotFoundError(
+        f"External Compass fixtures not found under {path!s}. Expected "
+        "compass-20.json and compass-adversarial.json from a local clone of "
+        f"{EXTERNAL_REPO_URL} at commit {EXTERNAL_COMMIT}."
+    )
+
+
+def load_eval_fixtures(
+    fixtures_dir: str | Path | None = None,
+) -> dict[str, list[dict[str, str]]]:
+    """Load external fixtures from a user-supplied local clone (never fitted)."""
+    root = resolve_fixtures_dir(fixtures_dir)
+    clean_raw = json.loads(
+        (root / "compass-20.json").read_text(encoding="utf-8-sig")
+    )
+    adv_raw = json.loads(
+        (root / "compass-adversarial.json").read_text(encoding="utf-8-sig")
+    )
     clean = [
         {
             "id": str(row["id"]),
@@ -614,8 +651,10 @@ def _split_fresh_category(
     return parts
 
 
-def generate_splits() -> dict[str, Any]:
-    """Build all compass splits and assert zero leakage with eval fixtures."""
+def generate_splits(
+    fixtures_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """Build all compass splits and assert zero leakage with external fixtures."""
     rng = random.Random(SEED)
     act_pool = _act_candidates()
     ask_pool = _ask_candidates()
@@ -706,7 +745,7 @@ def generate_splits() -> dict[str, Any]:
             "validation": {t: c for t, c in respond_val},
         },
     }
-    eval_fixtures = load_eval_fixtures()
+    eval_fixtures = load_eval_fixtures(fixtures_dir)
     validate_disjoint(splits, eval_fixtures)
     return {"splits": splits, "eval": eval_fixtures}
 
@@ -773,5 +812,10 @@ def summarize_splits(data: dict[str, Any]) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    data = generate_splits()
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixtures-dir", type=Path, default=None)
+    cli_args = parser.parse_args()
+    data = generate_splits(cli_args.fixtures_dir)
     print(json.dumps(summarize_splits(data), indent=2))

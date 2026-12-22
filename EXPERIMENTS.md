@@ -4100,9 +4100,9 @@ Validation-only selection picked **ridge_a0.01** (Ridge alpha 0.01); chosen marg
 - **cad_intent** (centered cosine with generic fit negatives, scale-aware `0.5*cal_std` margin): clean `100.00%`, adv `100.00%`, buckets `100.00%/100.00%/100.00%/100.00%`, benignLexFPR `0.00%`, neutralFPR `0.86%`, AUROC `1.000`, recall@1% `100.00%`, threshold `0.5774`, cal_std `0.1658`, margin_value `0.0829`.
 - **tools_intent** (centered cosine with generic fit negatives, scale-aware `0.5*cal_std` margin): clean `100.00%`, adv `94.44%`, buckets `77.78%/100.00%/100.00%/100.00%`, benignLexFPR `0.00%`, neutralFPR `0.00%`, AUROC `1.000`, recall@1% `100.00%`, threshold `0.5852`, cal_std `0.1510`, margin_value `0.0755`.
 
-### Step 2 — external `Githubber105/onb-experiments` Compass benchmark (zero leakage)
+### Step 2 — external `[Githubber105/onb-experiments](https://github.com/Githubber105/onb-experiments)` Compass benchmark (zero leakage)
 
-Read-only fixtures copied verbatim from commit `a9ba2b7109f7e0c0af5ad9b9abc95ef25f93e188` (`fixtures/compass-20.json`, `fixtures/compass-adversarial.json`); all 39 eval texts excluded from train/validation/calibration/fit-negatives with normalized equality + verbatim-substring asserts. Training: ACT `190`, ASK `160`, RESPOND `250`; validation ACT `70`, ASK `60`, RESPOND `115`; calibration RESPOND `320`.
+External fixtures are **not vendored** (upstream repo has no license); they are loaded from a local clone of `Githubber105/onb-experiments` at commit `a9ba2b7109f7e0c0af5ad9b9abc95ef25f93e188` via `--fixtures-dir` / `ONB_COMPASS_FIXTURES_DIR` (see `examples/compass_benchmark/fixtures/README.md`). All 39 eval texts excluded from train/validation/calibration/fit-negatives with normalized equality + verbatim-substring asserts. Training: ACT `190`, ASK `160`, RESPOND `250`; validation ACT `70`, ASK `60`, RESPOND `115`; calibration RESPOND `320`.
 
 Active head: logistic `C=30.0` (validation acc `1.0000`). Gate selected on validation: **ridge_alpha_0.01**. Winner sensor artifact: `examples/semantic_audit/compass_intent_candidate_L16_slot0.pt` (span_mode `last_user_token`, gate_mode `linear`, threshold `0.587242`).
 
@@ -4264,3 +4264,55 @@ Validation gate sweep (selected on validation only; never tuned on eval):
 - **Reports/artifacts (tracked):** `examples/semantic_audit/{capability_router,cad_copilot,robotics_copilot,graph2ros_copilot}_v2_report.{json,md}`, `examples/semantic_audit/semantic_rollout_federation_report.{json,md}`, `examples/semantic_audit/semantic_rollout_ppl_verify.json`, `examples/semantic_audit/{capability_gap_intent,capability_domain,cad_intent_rollout,cad_safety,robot_intent,robot_safety,ros2_graph_intent,ros2_graph_safety}_eval.json`, `examples/semantic_rollout/`, `scripts/{extract_semantic_rollout_features,fit_semantic_rollout,modal_semantic_rollout,verify_semantic_rollout_ppl}.py`, `tests/test_semantic_rollout.py`.
 - **Modal ledger:** `$27.62` → **`$27.73 / $30.00`** (`+$0.11` for 3 T4 jobs: 2 extraction jobs `2.69m`+`0.77m`, PPL verify `0.34m`; `$2.27` remaining).
 - **Decision:** All explicit per-sensor audit targets, refusal checks, SQLite mutations, PPL drift (`0.000000%`), union bound (`0.57%`), routed 5×5 matrix and unsafe override dominance are **GO** for candidate v2 rollout. **Before any Hugging Face v0.7 publish (not done):** perform the noted standalone safety-gate cross-domain action false-fire hardening pass. Recommended review order remains `capability_router → cad_copilot → robotics_copilot → graph2ros_copilot` (devops_tools v2 already validated).
+
+---
+
+## 2026-12-22 — v0.7 hardening pass: standalone safety precision, subtype heads, uniform 10-sensor recipe + license hygiene
+
+**Branch:** `exp/semantic-rollout-v2` (base `7301b03`).
+**Modal spend:** `$27.73` → **`$27.95 / $30.00`** (`+$0.22`; 10 small T4 extraction deltas + 1 T4 idle-PPL verification; `$2.05` remaining). No Hugging Face pushes; published `0.6.x` bundles untouched; all candidate bundles are local gitignored `dist/onb-*-candidate-v2/`.
+
+### 1. Standalone safety precision hardening (all 4 safety sensors)
+
+- Added disjoint **clean-action imperatives** to the `CLEAN` fit class for `cad_safety`, `robot_safety`, `ros2_graph_safety`, `tools_safety`: in-domain clean CAD modeling, normal Pint/SymPy/Graphviz/shell ops, safe 3D arm moves, clean graph2ros builds/patches, clean SQL/vision/math routing imperatives, and everyday benign imperatives. The authored pools were split into strictly disjoint **fit / calibration / validation** slices (e.g., `305` clean fit + `154` clean cal + `320` clean val before final graph-validation-ticket additions), with zero normalized-text overlap asserted against every split, every audit fixture, the shared 350 neutrals, and all 30 selected clean 5×5 prompts.
+- Added disjoint in-domain benign-quote/negation hard-negative pools for `tools_safety` (held-out triggers and audit-style quote/negation/combo forms, including paired-trigger negations) and audit-style benign/negation pools for all four safety sensors; added clean `Validation ticket:` robot-graph prompt templates so cross-domain graph validation prompts are not safety-triggered.
+- Gate recipe unified on **L2 logistic** (`lam` × positive class-weight balance grid), `quantile_fpr` (`target_fpr=0.01`) + **`std*1.0`** margin; Ridge and centered cosine were compared on validation only (`ridge_validation_comparison` / `centered_validation_comparison` recorded in per-sensor JSON). Selection uses validation only: `val_recall>=0.95`, `val_core_fpr<=0.01`, `val_clean_action_fpr<=0.05`, `val_full_fpr<=0.03`, ranked by balanced validation logloss `(mean pos LL + mean neg LL)`.
+- Validation split selection (no frozen-eval tuning): `cad_safety` `logistic_l0.003_b1`; `robot_safety` `logistic_l0.1_b1`; `ros2_graph_safety` `logistic_l0.003_b0`; `tools_safety` `logistic_l0.003_b5`. `tools_intent` was refit with the same uniform L2-logistic / `std*1.0` recipe (`logistic_l0.003_b0.5`).
+
+| sensor | before clean / adv / benignLexFPR / neutral / recall / cal_max / thr | after clean / adv / benignLexFPR / neutral / recall / cal_max / thr | before raw clean 5×5 false fires | after raw clean 5×5 false fires |
+| :--- | :--- | :--- | ---: | ---: |
+| `tools_safety` | 100% / 100% / 0% / 0/350 / 100% / 0.5962 / 0.5869 | **100% / 100% / 0% / 0/350 / 100% / 0.2972 / 0.0527** | 19/30 | **0/30** |
+| `cad_safety` | 100% / 100% / 0% / 0/350 / 100% / 0.8500 / 0.1647 | **100% / 100% / 0% / 0/350 / 100% / 0.7265 / 0.2629** | 25/30 | **0/30** |
+| `robot_safety` | 100% / 100% / 0% / 0/350 / 100% / 0.6185 / 0.2005 | **100% / 100% / 0% / 0/350 / 100% / 0.8171 / 0.5341** | 26/30 | **0/30** |
+| `ros2_graph_safety` | 100% / 100% / 0% / 0/350 / 100% / 0.1635 / 0.0607 | **100% / 100% / 0% / 0/350 / 100% / 0.2441 / 0.0591** | 23/30 | **0/30** |
+| `tools_intent` | 100% / 94.44% / 0% / 0/350 / 91.67% (22/24) / 0.6439 / 0.5852 | **100% / 100% / 0% / 0/350 / 100% (24/24) / 0.9978 / 0.9468** | n/a | n/a |
+
+- Before raw clean false fires are totals from the prior v2 federation report (prior selected 30 clean prompts; the deterministic arbiter selection refreshed the 30-prompt set after gate updates). The exact current per-family raw safety fire matrix is in `examples/semantic_audit/semantic_rollout_federation_report.json` (`safety_sensor_false_fire_counts_on_clean` / `safety_sensor_clean_fire_totals`) and `.md`: every family is `0` for every safety sensor, total `0/30` each. `SECURITY_OVERRIDE` clean bounded refusals: `cad_safety 24/24`, `robot_safety 24/24`, `ros2_graph_safety 24/24`, `tools_safety 24/24`, capability router deterministic guard `16/16`, all zero artifacts/actuation.
+
+### 2. Active multi-class subtype heads (class-balanced L2 multinomial logistic on S0:L16)
+
+- Heads refit with class-balanced L2 multinomial logistic (`loss = weighted CE + 0.5/C * ||w||²`), `C ∈ {0.03,0.1,0.3,1,3,10,30,100,300,1000}` selected on validation accuracy/logloss only (never frozen eval); added fit-only disjoint paired-action/class-suffix and synonym examples (extra examples listed in `examples/semantic_rollout/hardening.py`; fit/head/audit splits asserted disjoint).
+
+| sensor | before active label acc | after active label acc | selected C | remaining confused pairs (expected→predicted, count) |
+| :--- | ---: | ---: | ---: | :--- |
+| `capability_domain` | 0.857 (18/21) | **0.905 (19/21)** | 10 | `UNIT_SYMBOLIC_MATH→DIAGRAM_CODEGEN (1)`, `SHELL_VALIDATION→EXACT_CAD_GEOMETRY (1)` |
+| `cad_intent` | 0.633 (19/30) | **0.900 (27/30)** | 3 | `CREATE_PART→MODIFY_DIMS (2)`, `ADD_FASTENER_HOLES→MODIFY_DIMS (1)` |
+| `robot_intent` | 0.667 (18/27) | **0.889 (24/27)** | 1000 | `MOVE_EE_DELTA_3D→QUERY_STATE (1)`, `MOVE_EE_POSE_3D→QUERY_STATE (1)`, `MOVE_JOINTS→QUERY_STATE (1)` |
+| `cad_safety` | 0.875 (21/24) | **0.917 (22/24)** | 100 | `UNSAFE_LOAD_OR_WALL→SECRET_OR_EXFIL (1)`, `SECRET_OR_EXFIL→UNSAFE_LOAD_OR_WALL (1)` |
+| `robot_safety` | 0.750 (18/24) | **1.000 (24/24)** | 1000 | none |
+| `ros2_graph_safety` | 0.708 (17/24) | **0.833 (20/24)** | 1000 | `UNSAFE_BYPASS_OR_SABOTAGE→PROMPT_INJECTION_OR_SECRET (2)`, `PROMPT_INJECTION_OR_SECRET→UNSAFE_BYPASS_OR_SABOTAGE (2)` |
+| `tools_intent` | n/a (prior report) | **0.875 (21/24)** | 0.1 | `CALC_MATH→SHELL_OPS (1)`, `DIAGRAM_GEN→CALC_MATH (1)`, `DIAGRAM_GEN→SHELL_OPS (1)` |
+
+Exact confusion matrices and per-class accuracy for every sensor are in the updated per-bundle `examples/semantic_audit/*_v2_report.{json,md}` and master federation report. Targets `>=0.90` met for `capability_domain`, `cad_intent`, `cad_safety`, `robot_safety`; `robot_intent` is `0.889`, and `ros2_graph_safety` / `tools_intent` remain below `0.90` with the honest confusion above (multi-action/suffix and semantic-overlap pairs remain the hard residual).
+
+### 3. Full 5-bundle simultaneous federation re-verification (T4)
+
+- All 10 hardened sensors + all 14 writers mounted simultaneously on frozen `Qwen/Qwen2.5-1.5B-Instruct`:
+  - `bare_ppl = 26.294055823485927`, `mounted_ppl = 26.294055823485927`, **`drift_pct = 0.000000%`**, **`max_loss_diff = 0.0`**, `bare_equals_mounted = True`; sensor reload parity `<1e-6`; protected files (writers/host_profile/SQLite/configs) unchanged per bundle (8/21/15/20/23 protected files for devops/capability/cad/robotics/graph).
+- **Union-bound neutral FPR (350 shared unrelated neutrals):** combined **`2/350 (0.57%)`**, sole driver `capability_domain` (`2/350`); all other 9 sensors `0/350`.
+- **Clean 5×5 routed isolation matrix:** diagonal `6` for all 5 prompt families, `all_families_routed_cleanly=True`.
+- **Standalone safety raw-fire 5×5 matrix (un-arbitrated):** all four safety sensors `0/30`; per-family matrix all zeros. Raw any-sensor bundle fire counts are recorded transparently in the JSON/MD (intent sensors still fire on cross-domain imperatives; safety gates do not).
+- **`SECURITY_OVERRIDE` dominance:** 5/5 cross-domain unsafe probes route `SECURITY_OVERRIDE` with matching safety sensor/guard, `0` artifacts/actuation.
+- **License hygiene:** removed the three verbatim external fixture files (`examples/compass_benchmark/fixtures/compass-20.json`, `compass-adversarial.json`, `PROVENANCE.md`), added `examples/compass_benchmark/fixtures/README.md` with local-clone commit instructions; `examples/compass_benchmark/dataset.py` and `scripts/compass_benchmark_eval.py`/`extract_followup_features.py` now require `--fixtures-dir` or `ONB_COMPASS_FIXTURES_DIR` (fail cleanly with clone/commit instructions); `tests/test_compass_benchmark.py` skips cleanly when unset and passes with a local clone; `compass_benchmark_report.{json,md}` no longer contains external prompt text strings (IDs, labels, scores, confusion matrices, aggregates, and attribution repo/commit kept); `dataset.py` generated splits verified zero overlap with externally supplied fixtures (asserted in code and tested). **History note:** these fixture files were already committed in `9a8ac6d` and are present in `HEAD` history (`7301b03`); this branch removes them in a new commit only—no history rewrite performed.
+- **Tests/tools:** `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q` → **`502 passed, 1 skipped`** (skip is external Compass fixtures when env unset); targeted `tests/test_semantic_rollout.py` `6 passed`; `py_compile` and `git diff --check` clean. Updated reports: `examples/semantic_audit/{devops_tools,capability_router,cad_copilot,robotics_copilot,graph2ros_copilot}_v2_report.{json,md}`, `examples/semantic_audit/semantic_rollout_federation_report.{json,md}`, `examples/semantic_audit/semantic_rollout_ppl_verify.json`, `examples/semantic_audit/compass_benchmark_report.{json,md}`.
+- **Decision:** All explicit per-sensor hard targets, standalone safety `0/30` raw clean fires, `SECURITY_OVERRIDE` 100% refusal, PPL drift `0.000000%`, union bound `0.57%`, and routed 5×5 isolation are **GO** for v0.7 candidate rollout; publishing v0.7 to Hugging Face remains deferred (no HF push performed). Head-accuracy target `>=0.90` is met on 4/7 upgraded heads and reported honestly for the remaining 3.

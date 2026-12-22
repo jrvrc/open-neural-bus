@@ -201,7 +201,7 @@ sensors:
         - "Build a [SPAN]mounting bracket[/SPAN] with 4 M4 holes."
       NONE:
         - "Explain how heat-set inserts work."
-        - "[compass fixture text removed for license hygiene]"
+        - "What is the capital of Italy?"
     negative_labels: [NONE]
 writers:
   - name: cad_executive

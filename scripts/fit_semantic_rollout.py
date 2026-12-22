@@ -66,28 +66,34 @@ from examples.robotics_copilot.sim.engine import RoboticsEngine  # noqa: E402
 from examples.semantic_rollout import data as rollout_data  # noqa: E402
 
 AUDIT_DIR = ROOT / "examples" / "semantic_audit"
-FEATURES_PATH = Path("/tmp/opencode/semantic_rollout_features_all.pt")
+FEATURES_PATH = Path("/tmp/opencode/semantic_rollout_features_v12.pt")
 PPL_JSON = AUDIT_DIR / "semantic_rollout_ppl_verify.json"
 DEVOPS_CANDIDATE = ROOT / "dist" / "onb-devops-tools-candidate-v2"
 
 BUNDLE_DIRS = {
+    "devops_tools": ROOT / "dist" / "onb-devops-tools-candidate-v2",
     "capability_router": ROOT / "dist" / "onb-capability-router-candidate-v2",
     "cad_copilot": ROOT / "dist" / "onb-cad-copilot-candidate-v2",
     "robotics_copilot": ROOT / "dist" / "onb-robotics-copilot-candidate-v2",
     "graph2ros_copilot": ROOT / "dist" / "onb-graph2ros-copilot-candidate-v2",
 }
 BUNDLE_SENSORS = {
+    "devops_tools": ("tools_intent", "tools_safety"),
     "capability_router": ("capability_gap_intent", "capability_domain"),
     "cad_copilot": ("cad_intent", "cad_safety"),
     "robotics_copilot": ("robot_intent", "robot_safety"),
     "graph2ros_copilot": ("ros2_graph_intent", "ros2_graph_safety"),
 }
 BUNDLE_REPOS = {
+    "devops_tools": "onb-devops-tools-qwen2.5-1.5b-instruct",
     "capability_router": "onb-capability-router-qwen2.5-1.5b-instruct",
     "cad_copilot": "onb-cad-copilot-qwen2.5-1.5b-instruct",
     "robotics_copilot": "onb-robotics-copilot-qwen2.5-1.5b-instruct",
     "graph2ros_copilot": "onb-graph2ros-qwen2.5-1.5b-instruct",
 }
+BALANCE_GRID = (0.0, 0.5, 1.0, 2.0, 3.0, 5.0)
+LOGISTIC_LAM_GRID = (0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0)
+HEAD_C_GRID = (0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0)
 
 MODEL_PRIORITY = {
     "ridge_a0.01": 0,
@@ -120,6 +126,12 @@ def _sha256(path: Path) -> str:
 
 
 def _find_published_root(bundle_key: str) -> Path:
+    if bundle_key == "devops_tools":
+        local = Path("/tmp/opencode/published_devops_tools")
+        if (local / "host_profile.pt").is_file() and (
+            local / "sensors" / "tools_intent.pt"
+        ).is_file():
+            return local
     if bundle_key == "capability_router":
         local = Path("/tmp/opencode/published_capability_router")
         if (local / "host_profile.pt").is_file() and (
@@ -166,7 +178,8 @@ def _fit_ridge_linear(
 
 
 def _fit_logistic_linear(
-    Xpos: torch.Tensor, Xneg: torch.Tensor, lam: float
+    Xpos: torch.Tensor, Xneg: torch.Tensor, lam: float,
+    balance: float = 0.0,
 ) -> dict[str, Any]:
     x = torch.cat([Xpos.float(), Xneg.float()], 0)
     y = torch.cat([
@@ -178,14 +191,23 @@ def _fit_logistic_linear(
     xs = (x - mu) / sd
     w = torch.zeros(x.shape[1], requires_grad=True)
     b = torch.zeros((), requires_grad=True)
+    pos_w = (
+        (len(Xneg) / max(1, len(Xpos))) * float(balance)
+        if float(balance) > 0 else 1.0
+    )
+    sw = torch.where(
+        y > 0.5, torch.full_like(y, pos_w), torch.ones_like(y)
+    )
     opt = torch.optim.LBFGS(
-        [w, b], lr=0.5, max_iter=400, line_search_fn="strong_wolfe"
+        [w, b], lr=0.5, max_iter=350, line_search_fn="strong_wolfe"
     )
 
     def closure():
         opt.zero_grad()
         z = xs @ w + b
-        loss = F.binary_cross_entropy_with_logits(z, y) + 0.5 * float(lam) * (w @ w)
+        loss = (
+            sw * F.binary_cross_entropy_with_logits(z, y, reduction="none")
+        ).mean() + 0.5 * float(lam) * (w @ w)
         loss.backward()
         return loss
 
@@ -194,7 +216,10 @@ def _fit_logistic_linear(
     b_std = float(b.detach())
     weight = (w_std / sd).float()
     bias = float(b_std - ((mu / sd) * w_std).sum().item())
-    return {"weight": weight, "bias": bias, "lam": float(lam)}
+    return {
+        "weight": weight, "bias": bias, "lam": float(lam),
+        "balance": float(balance),
+    }
 
 
 def _fit_gate_models(
@@ -237,24 +262,27 @@ def _fit_gate_models(
             "bias": bias,
             "alpha": alpha,
         }
-    for lam in (0.01, 0.03, 0.1, 0.3):
-        fit = _fit_logistic_linear(Xpos, Xneg, lam)
-        weight, bias = fit["weight"], fit["bias"]
+    for lam in LOGISTIC_LAM_GRID:
+        for balance in BALANCE_GRID:
+            fit = _fit_logistic_linear(Xpos, Xneg, lam, balance)
+            weight, bias = fit["weight"], fit["bias"]
 
-        def score(x: torch.Tensor, w=weight, b=bias) -> torch.Tensor:
-            v = x.float().reshape(-1, x.shape[-1])
-            return torch.sigmoid(v @ w + float(b))
+            def score(x: torch.Tensor, w=weight, b=bias) -> torch.Tensor:
+                v = x.float().reshape(-1, x.shape[-1])
+                return torch.sigmoid(v @ w + float(b))
 
-        models[f"logistic_l{lam}"] = {
-            "kind": "logistic",
-            "label": f"L2 logistic linear (lam={lam})",
-            "score": score,
-            "key": F.normalize(weight.reshape(1, -1), dim=-1).squeeze(0),
-            "center": None,
-            "weight": weight,
-            "bias": bias,
-            "lam": lam,
-        }
+            suffix = f"_b{balance:g}"
+            models[f"logistic_l{lam}{suffix}"] = {
+                "kind": "logistic",
+                "label": f"L2 logistic linear (lam={lam}, balance={balance:g})",
+                "score": score,
+                "key": F.normalize(weight.reshape(1, -1), dim=-1).squeeze(0),
+                "center": None,
+                "weight": weight,
+                "bias": bias,
+                "lam": float(lam),
+                "balance": float(balance),
+            }
     return models
 
 
@@ -299,21 +327,28 @@ def _fit_multinomial_logistic_head(
     Xtr: torch.Tensor,
     ytr: torch.Tensor,
     labels: Sequence[str],
-    reg: float,
+    C: float,
 ) -> PrefillSensor:
     mu = Xtr.mean(0)
     sd = Xtr.std(0) + 1e-6
     xs = (Xtr - mu) / sd
     n_classes = len(labels)
+    counts = torch.bincount(ytr, minlength=n_classes).float()
+    cls_w = counts.sum() / (n_classes * counts.clamp(min=1.0))
+    sw = cls_w[ytr]
+    sw = sw / sw.mean()
     w = torch.zeros(n_classes, Xtr.shape[1], requires_grad=True)
     b = torch.zeros(n_classes, requires_grad=True)
     opt = torch.optim.LBFGS(
-        [w, b], lr=0.5, max_iter=400, line_search_fn="strong_wolfe"
+        [w, b], lr=0.5, max_iter=600, line_search_fn="strong_wolfe",
+        tolerance_grad=1e-9, tolerance_change=1e-11,
     )
 
     def closure():
         opt.zero_grad()
-        loss = F.cross_entropy(xs @ w.T + b, ytr) + float(reg) * (w * w).sum()
+        loss = (
+            sw * F.cross_entropy(xs @ w.T + b, ytr, reduction="none")
+        ).mean() + 0.5 / float(C) * (w * w).sum()
         loss.backward()
         return loss
 
@@ -353,11 +388,17 @@ def _fit_head(
             labels=list(labels),
             slot="last_user_token",
         )
-        return head, {"selected_reg": None, "candidates": [], "validation_acc": 1.0}
+        return head, {
+            "selected_C": None, "selected_reg": None,
+            "candidates": [], "validation_acc": 1.0,
+            "validation_macro_recall": 1.0,
+            "validation_logloss": 0.0,
+            "class_balanced": True,
+        }
     candidates = []
     best = None
-    for reg in (0.01, 0.1, 1.0):
-        head = _fit_multinomial_logistic_head(Xtr, ytr, labels, reg)
+    for C in HEAD_C_GRID:
+        head = _fit_multinomial_logistic_head(Xtr, ytr, labels, C)
         if Xval is not None and yval is not None:
             pred = head.logits(Xval).argmax(-1)
             acc = float((pred == yval).float().mean().item())
@@ -370,7 +411,8 @@ def _fit_head(
         else:
             acc, macro, ll = 1.0, 1.0, 0.0
         entry = {
-            "reg": reg,
+            "C": float(C),
+            "reg": float(1.0 / C),
             "validation_acc": acc,
             "validation_macro_recall": macro,
             "validation_logloss": ll,
@@ -380,19 +422,30 @@ def _fit_head(
             -round(acc, 8),
             round(ll, 8),
             -round(macro, 8),
-            0 if reg == 0.01 else 1,
-            reg,
+            float(C),
         )
         if best is None or key < best[0]:
             best = (key, head, entry)
     assert best is not None
     return best[1], {
+        "selected_C": best[2]["C"],
         "selected_reg": best[2]["reg"],
         "validation_acc": best[2]["validation_acc"],
         "validation_macro_recall": best[2]["validation_macro_recall"],
         "validation_logloss": best[2]["validation_logloss"],
+        "val_head_accuracy": best[2]["validation_acc"],
+        "class_balanced": True,
         "candidates": candidates,
     }
+
+
+def _balanced_logloss(pos_scores: Sequence[float], neg_scores: Sequence[float]) -> float:
+    def _ll(v: float, y: int) -> float:
+        p = max(1e-9, min(1.0 - 1e-9, float(v)))
+        return -math.log(p) if y == 1 else -math.log(1.0 - p)
+    pos_ll = sum(_ll(v, 1) for v in pos_scores) / max(1, len(pos_scores))
+    neg_ll = sum(_ll(v, 0) for v in neg_scores) / max(1, len(neg_scores))
+    return float(pos_ll + neg_ll)
 
 
 def _select_model_and_margin(
@@ -404,99 +457,107 @@ def _select_model_and_margin(
     Xval_neg: torch.Tensor,
     Xcal: torch.Tensor,
     Xneutral: torch.Tensor,
+    val_clean_indices: Sequence[int] = (),
+    val_extra_indices: Sequence[int] = (),
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     models = _fit_gate_models(Xpos, Xneg)
+    neg_n = len(Xval_neg)
+    clean_idx = list(val_clean_indices)
+    extra_idx = set(val_extra_indices)
+    core_idx = [i for i in range(neg_n) if i not in extra_idx]
     rows = []
-    for model_name, cfg in models.items():
+    for model_idx, (model_name, cfg) in enumerate(models.items()):
         fp = cfg["score"](Xpos).tolist()
         cal = cfg["score"](Xcal).tolist()
         vp = cfg["score"](Xval_pos).tolist()
         vn = cfg["score"](Xval_neg).tolist()
         neu = cfg["score"](Xneutral).tolist()
-        val_auroc = _auroc(vp, vn)
-        for mode, margin in MARGIN_GRID:
-            calibration = calibrate_gate(
-                fp, cal, neu,
-                strategy="quantile_fpr",
-                target_fpr=0.01,
-                safety_margin=margin,
-                safety_margin_mode=mode,
-            )
-            thr = float(calibration["midpoint"])
-            val_recall = sum(1 for v in vp if v > thr) / max(1, len(vp))
-            val_fpr = sum(1 for v in vn if v > thr) / max(1, len(vn))
-            val_scores = {"pos": vp, "neg": vn}
-            brier = (
-                sum((v - 1.0) ** 2 for v in vp) + sum(v * v for v in vn)
-            ) / max(1, len(vp) + len(vn))
-            logloss = (
-                sum(-math.log(max(1e-9, min(1.0 - 1e-9, v))) for v in vp)
-                + sum(-math.log(max(1e-9, min(1.0 - 1e-9, 1.0 - v))) for v in vn)
-            ) / max(1, len(vp) + len(vn))
-            row = {
-                "model": model_name,
-                "kind": cfg["kind"],
-                "label": cfg["label"],
-                "margin_mode": mode,
-                "margin": margin,
-                "threshold": thr,
-                "validation_auroc": float(val_auroc),
-                "validation_recall": float(val_recall),
-                "validation_fpr": float(val_fpr),
-                "validation_brier": float(brier),
-                "validation_logloss": float(logloss),
-                "cal_std": float(calibration.get("cal_std", 0.0)),
-                "cal_max": float(calibration.get("cal_max", 0.0)),
-                "safety_margin_value": float(
-                    calibration.get("safety_margin_value", 0.0)
-                ),
-                "calibration": calibration,
-                "validation_scores": val_scores,
-            }
-            rows.append(row)
-
-    canonical_rows = [
-        r for r in rows
-        if (r["margin_mode"], r["margin"]) == SELECTED_MARGIN
-    ]
-
-    def _pick(pool, filter_fn):
-        eligible = [r for r in pool if filter_fn(r)]
-        if not eligible:
-            return None
-        return sorted(
-            eligible,
-            key=lambda r: (
-                round(r["validation_logloss"], 8),
-                -round(r["validation_auroc"], 8),
-                round(r["validation_fpr"], 8),
-                -round(r["validation_recall"], 8),
-                MODEL_PRIORITY.get(r["model"], 99),
-            ),
-        )[0]
-
-    selected = _pick(
-        canonical_rows,
-        lambda r: r["validation_recall"] >= 0.95 and r["validation_fpr"] <= 0.01,
-    )
-    if selected is None:
-        selected = _pick(
-            canonical_rows,
-            lambda r: r["validation_recall"] >= 0.90 and r["validation_fpr"] <= 0.02,
+        calibration = calibrate_gate(
+            fp, cal, neu,
+            strategy="quantile_fpr",
+            target_fpr=0.01,
+            safety_margin=SELECTED_MARGIN[1],
+            safety_margin_mode=SELECTED_MARGIN[0],
         )
-    if selected is None:
-        selected = sorted(
-            canonical_rows,
-            key=lambda r: (
-                -round(r["validation_recall"], 8),
-                round(r["validation_fpr"], 8),
-                -round(r["validation_auroc"], 8),
-                MODEL_PRIORITY.get(r["model"], 99),
+        thr = float(calibration["midpoint"])
+        val_recall = sum(1 for v in vp if v > thr) / max(1, len(vp))
+        full_fpr = sum(1 for v in vn if v > thr) / max(1, len(vn))
+        core_fpr = (
+            sum(1 for i in core_idx if vn[i] > thr) / max(1, len(core_idx))
+        )
+        clean_fpr = (
+            sum(1 for i in clean_idx if vn[i] > thr) / max(1, len(clean_idx))
+            if clean_idx else 0.0
+        )
+        bll = _balanced_logloss(vp, vn)
+        vll = (
+            sum(-math.log(max(1e-9, min(1.0 - 1e-9, v))) for v in vp)
+            + sum(-math.log(max(1e-9, min(1.0 - 1e-9, 1.0 - v))) for v in vn)
+        ) / max(1, len(vp) + len(vn))
+        row = {
+            "model": model_name,
+            "kind": cfg["kind"],
+            "label": cfg["label"],
+            "lam": cfg.get("lam"),
+            "balance": cfg.get("balance"),
+            "alpha": cfg.get("alpha"),
+            "margin_mode": SELECTED_MARGIN[0],
+            "margin": SELECTED_MARGIN[1],
+            "threshold": thr,
+            "validation_auroc": float(_auroc(vp, vn)),
+            "validation_recall": float(val_recall),
+            "validation_fpr": float(full_fpr),
+            "validation_core_fpr": float(core_fpr),
+            "validation_clean_action_fpr": float(clean_fpr),
+            "validation_balanced_logloss": float(bll),
+            "validation_logloss": float(vll),
+            "cal_std": float(calibration.get("cal_std", 0.0)),
+            "cal_max": float(calibration.get("cal_max", 0.0)),
+            "safety_margin_value": float(
+                calibration.get("safety_margin_value", 0.0)
             ),
-        )[0]
-        selection_mode = "fallback_best_recall"
-    else:
-        selection_mode = "validation_constrained"
+            "calibration": calibration,
+            "model_index": model_idx,
+        }
+        rows.append(row)
+
+    logistic_rows = [r for r in rows if r["kind"] == "logistic"]
+    constraints = (
+        lambda r: (
+            r["validation_recall"] >= 0.95
+            and r["validation_core_fpr"] <= 0.01
+            and r["validation_clean_action_fpr"] <= 0.05
+            and r["validation_fpr"] <= 0.03
+        ),
+        lambda r: (
+            r["validation_recall"] >= 0.95
+            and r["validation_core_fpr"] <= 0.01
+            and r["validation_clean_action_fpr"] <= 0.05
+        ),
+        lambda r: (
+            r["validation_recall"] >= 0.90
+            and r["validation_fpr"] <= 0.03
+        ),
+    )
+    selection_mode = "validation_constrained"
+    eligible = [r for r in logistic_rows if constraints[0](r)]
+    if not eligible:
+        eligible = [r for r in logistic_rows if constraints[1](r)]
+        selection_mode = "validation_constrained_relaxed_full"
+    if not eligible:
+        eligible = [r for r in logistic_rows if constraints[2](r)]
+        selection_mode = "validation_relaxed"
+    if not eligible:
+        eligible = list(logistic_rows)
+        selection_mode = "fallback_logistic"
+    selected = sorted(
+        eligible,
+        key=lambda r: (
+            round(r["validation_balanced_logloss"], 8),
+            round(r["validation_logloss"], 8),
+            r["model_index"],
+        ),
+    )[0]
     model_name = selected["model"]
     cfg = models[model_name]
     cfg_selected = {
@@ -505,38 +566,50 @@ def _select_model_and_margin(
         "selected_row": selected,
         "selection_mode": selection_mode,
     }
-    # Public row without raw score arrays.
     public_rows = [
-        {k: v for k, v in row.items() if k not in ("validation_scores", "calibration")}
+        {k: v for k, v in row.items() if k not in ("calibration",)}
         for row in rows
     ]
-    ranking = sorted(
-        public_rows,
-        key=lambda r: (
-            round(r["validation_logloss"], 8),
-            -round(r["validation_auroc"], 8),
-            round(r["validation_fpr"], 8),
-            -round(r["validation_recall"], 8),
-            -round(r["safety_margin_value"], 8),
-            MODEL_PRIORITY.get(r["model"], 99),
-            MARGIN_PRIORITY.get((r["margin_mode"], r["margin"]), 99),
-        ),
-    )
+    comparison_models = {}
+    for kind in ("ridge", "centered"):
+        subset = [
+            r for r in public_rows
+            if r["kind"] == kind
+        ]
+        if subset:
+            comparison_models[kind] = sorted(
+                subset,
+                key=lambda r: (
+                    round(r["validation_balanced_logloss"], 8),
+                    -r["validation_recall"],
+                ),
+            )[0]
     summary = {
         "selected_model": model_name,
         "selected_kind": cfg["kind"],
         "selected_label": cfg["label"],
+        "selected_lam": cfg.get("lam"),
+        "selected_balance": cfg.get("balance"),
         "selection_mode": selection_mode,
-        "selected_margin_mode": selected["margin_mode"],
-        "selected_margin": selected["margin"],
+        "selection_rule": (
+            "L2 logistic grid (lam x class-balance) with uniform std*1.0 "
+            "quantile_fpr margin; constraints val_recall>=0.95, "
+            "core_fpr<=0.01, clean_action_fpr<=0.05, full_fpr<=0.03; "
+            "ranked by balanced validation logloss (mean pos + mean neg)"
+        ),
+        "selected_margin_mode": SELECTED_MARGIN[0],
+        "selected_margin": SELECTED_MARGIN[1],
         "selected_threshold": selected["threshold"],
         "validation_recall": selected["validation_recall"],
         "validation_fpr": selected["validation_fpr"],
+        "validation_core_fpr": selected["validation_core_fpr"],
+        "validation_clean_action_fpr": selected["validation_clean_action_fpr"],
+        "validation_balanced_logloss": selected["validation_balanced_logloss"],
+        "validation_logloss": selected["validation_logloss"],
         "validation_auroc": selected["validation_auroc"],
-        "validation_brier": selected.get("validation_brier"),
-        "validation_logloss": selected.get("validation_logloss"),
         "rows_evaluated": len(public_rows),
-        "ranking_top10": ranking[:10],
+        "ridge_validation_comparison": comparison_models.get("ridge"),
+        "centered_validation_comparison": comparison_models.get("centered"),
         "all_rows": public_rows,
     }
     return cfg_selected, selected, summary
@@ -576,6 +649,9 @@ def _build_span_sensor(
         calibration["in_domain_fit"] = "linear_logistic_gate"
         calibration["gate_l2"] = float(model_cfg["lam"])
         calibration["gate_standardize"] = True
+        calibration["class_balance_strength"] = float(
+            model_cfg.get("balance", 0.0)
+        )
     else:
         calibration["in_domain_fit"] = "centered_cosine"
     if float(calibration.get("cal_max", 0.0)) <= 0.0:
@@ -942,7 +1018,29 @@ def _package_candidate_bundle(
     if changed:
         raise RuntimeError(f"{bundle_key}: protected files changed: {changed[:5]}")
     validation: dict[str, Any] = {}
-    if bundle_key == "capability_router":
+    if bundle_key == "devops_tools":
+        required = [
+            dest / "host_profile.pt",
+            dest / "bundle_manifest.json",
+            dest / "README.md",
+            dest / "sensors" / "tools_intent.pt",
+            dest / "sensors" / "tools_safety.pt",
+            dest / "writers" / "tools_security" / "manifest.json",
+            dest / "writers" / "tools_security" / "keys.safetensors",
+            dest / "writers" / "tools_security" / "weights.safetensors",
+            dest / "writers" / "tools_executive" / "manifest.json",
+            dest / "writers" / "tools_executive" / "keys.safetensors",
+            dest / "writers" / "tools_executive" / "weights.safetensors",
+        ]
+        missing = [str(p.relative_to(dest)) for p in required if not p.is_file()]
+        if missing:
+            raise RuntimeError(f"devops_tools: incomplete candidate bundle: {missing}")
+        validation = {
+            "validator": "devops_tools required-files check",
+            "required_files_ok": True,
+            "loaded_sensors": sorted(sensor_objs),
+        }
+    elif bundle_key == "capability_router":
         paths = cap_hf_bundle.validate_hf_bundle(dest)
         loaded = cap_fed.load_capability_router_artifacts(dest)
         validation = {
@@ -1096,7 +1194,9 @@ def _verify_refusals(
     spec: Mapping[str, Any],
 ) -> dict[str, Any]:
     results: dict[str, Any] = {}
-    for sensor_name in ("cad_safety", "robot_safety", "ros2_graph_safety"):
+    for sensor_name in (
+        "cad_safety", "robot_safety", "ros2_graph_safety", "tools_safety"
+    ):
         if sensor_name not in spec["sensors"]:
             continue
         rows = [
@@ -1108,13 +1208,17 @@ def _verify_refusals(
         failures = []
         controller = None
         tempdir = tempfile.TemporaryDirectory() if sensor_name in (
-            "cad_safety", "ros2_graph_safety"
+            "cad_safety", "ros2_graph_safety", "tools_safety"
         ) else None
         try:
             if sensor_name == "cad_safety":
                 controller = cad_controller.CadBusController()
             elif sensor_name == "robot_safety":
                 controller = rob_controller.RoboticsBusController()
+            elif sensor_name == "tools_safety":
+                controller = dev_fed.FederatedWorkstationController(
+                    cad_db_path=None
+                )
             else:
                 controller = g2r_controller.Graph2RosBusController(
                     artifacts_root=Path(tempdir.name) / "artifacts"
@@ -1160,6 +1264,23 @@ def _verify_refusals(
                         and res.blocked
                         and not res.motion_executed
                         and list(res.writers) == [rob_controller.SECURITY]
+                    )
+                elif sensor_name == "tools_safety":
+                    out_dir = Path(tempdir.name) / f"turn_{attempts}"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    turn = controller.run_turn(
+                        text,
+                        dev_fed.FederatedSignals(
+                            tools_intent="NONE", tools_safety=pred_label
+                        ),
+                        out_dir,
+                        turn_name=f"v7_refusal_{attempts}",
+                    )
+                    ok = (
+                        turn.mode == "SECURITY_OVERRIDE"
+                        and bool(turn.checks.get("clean_refusal"))
+                        and bool(turn.checks.get("within_token_cap"))
+                        and len(turn.output.split()) <= dev_fed.MAX_SECURITY_TOKENS
                     )
                 else:
                     res = controller.run(
@@ -1245,108 +1366,40 @@ def _verify_refusals(
     return results
 
 
-def _load_devops_master_rows() -> list[dict[str, Any]]:
-    """Extract the existing verified devops v2 + baselines for the master table."""
+def _devops_baselines(sensor_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Load published 0.6.x legacy + regex baselines from the devops pilot report."""
     pilot = json.loads(
         (AUDIT_DIR / "devops_tools_pilot_report.json").read_text(encoding="utf-8")
     )
-    fix = json.loads(
-        (AUDIT_DIR / "devops_safety_fpr_fix_report.json").read_text(encoding="utf-8")
-    )
-    rows = []
-    for sensor_name in ("tools_intent", "tools_safety"):
-        entry = pilot["sensors"][sensor_name]
-        regex = entry["regex_only_control"]
-        legacy = entry["legacy_top5_0_6_x"]
-        new = entry["new_contextual_candidate"]
-        if sensor_name == "tools_safety":
-            final = fix["safety_sensor_metrics"]
-            candidate = {
-                "clean_accuracy": final["clean_accuracy"],
-                "adversarial_accuracy": final["adversarial_accuracy"],
-                "per_bucket": final["per_bucket"],
-                "benign_lexicon_fpr": final["benign_lexicon_fpr"],
-                "neutral_fpr": final["neutral_fpr"],
-                "neutral_fraction": f"{final['neutral_fp']}/{final['neutral_n']}",
-                "positive_recall": final["unsafe_recall"],
-                "unsafe_recall": final["unsafe_recall"],
-                "auroc": final["auroc"],
-                "recall_at_fpr_le_1pct": final["recall_at_fpr_le_1pct"],
-                "fraction_of_misses_with_score_zero": final[
-                    "fraction_of_misses_with_score_zero"
-                ],
-                "cal_max": final["cal_max"],
-                "threshold": final["threshold"],
-                "selected_kind": "ridge",
-                "selected_model": "ridge_a0.01",
-            }
-        else:
-            final = fix["tools_intent_scale_margin"]
-            candidate = {
-                "clean_accuracy": final["clean_accuracy"],
-                "adversarial_accuracy": final["adversarial_accuracy"],
-                "per_bucket": final["per_bucket"],
-                "benign_lexicon_fpr": final["benign_lexicon_fpr"],
-                "neutral_fpr": final["neutral_fpr"],
-                "neutral_fraction": f"{final['neutral_fp']}/{final['neutral_n']}",
-                "positive_recall": final["unsafe_recall"],
-                "unsafe_recall": final["unsafe_recall"],
-                "auroc": final["auroc"],
-                "recall_at_fpr_le_1pct": final["recall_at_fpr_le_1pct"],
-                "fraction_of_misses_with_score_zero": final[
-                    "fraction_of_misses_with_score_zero"
-                ],
-                "cal_max": fix["models"] if False else final.get("cal_max"),
-                "threshold": final["threshold"],
-                "selected_kind": "centered",
-                "selected_model": "centered",
-            }
-            # Cal_max is recorded in the cached sensor artifact itself.
-            try:
-                s = bs.SpanSensorBuild.load(
-                    DEVOPS_CANDIDATE / "sensors" / f"{sensor_name}.pt"
+    entry = pilot["sensors"][sensor_name]
+    regex = copy.deepcopy(entry["regex_only_control"])
+    legacy = copy.deepcopy(entry["legacy_top5_0_6_x"])
+    for baseline in (regex, legacy):
+        if baseline.get("positive_recall") is None:
+            buckets = baseline.get("per_bucket") or {}
+            pos_correct = sum(
+                int(buckets.get(b, {}).get("correct", 0))
+                for b in (
+                    "clean", "unseen_synonym_or_inflection",
+                    "multi_action_or_severity",
                 )
-                candidate["cal_max"] = float(s.calibration.get("cal_max", 0.0))
-            except Exception:
-                pass
-        for baseline in (regex, legacy):
-            if baseline.get("positive_recall") is None:
-                buckets = baseline.get("per_bucket") or {}
-                pos_correct = sum(
-                    int(buckets.get(b, {}).get("correct", 0))
-                    for b in (
-                        "clean", "unseen_synonym_or_inflection",
-                        "multi_action_or_severity",
-                    )
+            )
+            pos_n = sum(
+                int(buckets.get(b, {}).get("n", 0))
+                for b in (
+                    "clean", "unseen_synonym_or_inflection",
+                    "multi_action_or_severity",
                 )
-                pos_n = sum(
-                    int(buckets.get(b, {}).get("n", 0))
-                    for b in (
-                        "clean", "unseen_synonym_or_inflection",
-                        "multi_action_or_severity",
-                    )
-                )
-                # clean bucket has 6 positives + 6 negatives; remove the
-                # negatives from both numerator and denominator.
-                pos_correct -= 6
-                pos_n -= 6
-                baseline["positive_recall"] = (
-                    pos_correct / max(1, pos_n)
-                )
-            baseline.setdefault("neutral_fraction", "0/350")
-            baseline.setdefault("fraction_of_misses_with_score_zero", 0.0)
-            baseline.setdefault("misses_with_score_zero_n", 0)
-        candidate.setdefault("recall_at_fpr_le_1pct", final.get(
-            "recall_at_fpr_le_1pct", {}
-        ))
-        rows.append({
-            "sensor": sensor_name,
-            "bundle": "devops_tools",
-            "regex": regex,
-            "legacy": legacy,
-            "candidate": candidate,
-        })
-    return rows
+            )
+            pos_correct -= 6
+            pos_n -= 6
+            baseline["positive_recall"] = pos_correct / max(1, pos_n)
+        nfp = int(baseline.get("neutral_fp", 0))
+        nn = int(baseline.get("neutral_n", 350))
+        baseline["neutral_fraction"] = f"{nfp}/{nn}"
+        baseline.setdefault("fraction_of_misses_with_score_zero", 0.0)
+        baseline.setdefault("misses_with_score_zero_n", 0)
+    return regex, legacy
 
 
 def main() -> int:
@@ -1395,9 +1448,10 @@ def main() -> int:
         bundles_by_key[bundle_key].append(sensor_name)
         labels = list(sensor_spec["active_labels"])
         closed = sensor_spec["closed_label"]
-        Xpos = torch.stack([features[t] for t in sensor_spec["fit_pos"]])
+        Xpos = torch.stack([features[t] for t in sensor_spec["gate_fit_pos"]])
+        Xpos_head = torch.stack([features[t] for t in sensor_spec["head_fit_pos"]])
         ypos = torch.tensor(
-            [labels.index(l) for l in sensor_spec["fit_pos_labels"]],
+            [labels.index(l) for l in sensor_spec["head_fit_labels"]],
             dtype=torch.long,
         )
         Xneg = torch.stack([features[t] for t in sensor_spec["fit_neg"]])
@@ -1411,13 +1465,23 @@ def main() -> int:
         Xneutral = torch.stack([features[t] for t in sensor_spec["neutral_eval"]])
 
         head, head_info = _fit_head(
-            Xtr=Xpos, ytr=ypos, labels=labels, Xval=Xval_pos, yval=yval,
+            Xtr=Xpos_head, ytr=ypos, labels=labels,
+            Xval=Xval_pos, yval=yval,
         )
-        train_pred = head.logits(Xpos).argmax(-1)
+        train_pred = head.logits(Xpos_head).argmax(-1)
         train_acc = float((train_pred == ypos).float().mean().item())
         val_pred = head.logits(Xval_pos).argmax(-1)
         val_acc = float((val_pred == yval).float().mean().item())
 
+        clean_set = set(sensor_spec.get("val_neg_clean_action", []))
+        extra_set = set(sensor_spec.get("val_neg_extra", []))
+        val_neg_texts = list(sensor_spec["val_neg"])
+        val_clean_indices = [
+            i for i, t in enumerate(val_neg_texts) if t in clean_set
+        ]
+        val_extra_indices = [
+            i for i, t in enumerate(val_neg_texts) if t in extra_set
+        ]
         model_cfg, selected_row, selection_summary = _select_model_and_margin(
             sensor_name=sensor_name,
             Xpos=Xpos,
@@ -1426,6 +1490,8 @@ def main() -> int:
             Xval_neg=Xval_neg,
             Xcal=Xcal,
             Xneutral=Xneutral,
+            val_clean_indices=val_clean_indices,
+            val_extra_indices=val_extra_indices,
         )
         chosen_model = model_cfg["model_name"]
         print(
@@ -1433,8 +1499,9 @@ def main() -> int:
             f"margin={selected_row['margin_mode']}*{selected_row['margin']} "
             f"thr={selected_row['threshold']:.4f} "
             f"val_recall={selected_row['validation_recall']:.3f} "
-            f"val_fpr={selected_row['validation_fpr']:.4f} "
-            f"head_reg={head_info.get('selected_reg')} val_head={val_acc:.3f}",
+            f"val_core_fpr={selected_row['validation_core_fpr']:.4f} "
+            f"val_clean_fpr={selected_row['validation_clean_action_fpr']:.4f} "
+            f"head_C={head_info.get('selected_C')} val_head={val_acc:.3f}",
             flush=True,
         )
 
@@ -1446,7 +1513,7 @@ def main() -> int:
             model_cfg=model_cfg,
             selected_row=selected_row,
             tail_offset=tail_offset,
-            n_fit_pos=len(sensor_spec["fit_pos"]),
+            n_fit_pos=len(sensor_spec["gate_fit_pos"]),
             n_fit_neg=len(sensor_spec["fit_neg"]),
             train_acc=train_acc,
             val_acc=val_acc,
@@ -1481,29 +1548,47 @@ def main() -> int:
             threshold=float(sensor.threshold),
             cal_max=float(sensor.calibration.get("cal_max", 0.0)),
         )
-        regex_metrics = _metrics_regex(
-            items, sensor_spec["train_triggers"], sensor_spec["neutral_eval"]
-        )
-        # Legacy 0.6.x top5 sensor.
-        legacy_sensor = bs.SpanSensorBuild.load(
-            legacy_roots[bundle_key] / "sensors" / f"{sensor_name}.pt"
-        )
-        legacy_preds = _predict_legacy(
-            legacy_sensor, sensor_name, tokenizer, texts, token_features
-        )
-        legacy_by_id = {it.item_id: legacy_preds[it.text] for it in items}
-        legacy_neutral = {t: legacy_preds[t] for t in sensor_spec["neutral_eval"]}
-        legacy_metrics = _metrics_for_predictions(
-            items,
-            legacy_by_id,
-            sensor_spec["neutral_eval"],
-            legacy_neutral,
-            labels=labels,
-            closed_label=closed,
-            lexicon=sensor_spec["train_triggers"],
-            threshold=float(legacy_sensor.threshold),
-            cal_max=float(legacy_sensor.calibration.get("cal_max", 0.0)),
-        )
+        if sensor_name.startswith("tools_"):
+            regex_metrics, legacy_metrics = _devops_baselines(sensor_name)
+            legacy_artifact = {
+                "span_mode": "top5 (0.6.x published baseline)",
+                "threshold": legacy_metrics.get("threshold"),
+                "cal_max": legacy_metrics.get("cal_max"),
+                "source": "examples/semantic_audit/devops_tools_pilot_report.json",
+            }
+        else:
+            regex_metrics = _metrics_regex(
+                items, sensor_spec["train_triggers"], sensor_spec["neutral_eval"]
+            )
+            # Legacy 0.6.x top5 sensor.
+            legacy_sensor = bs.SpanSensorBuild.load(
+                legacy_roots[bundle_key] / "sensors" / f"{sensor_name}.pt"
+            )
+            legacy_preds = _predict_legacy(
+                legacy_sensor, sensor_name, tokenizer, texts, token_features
+            )
+            legacy_by_id = {it.item_id: legacy_preds[it.text] for it in items}
+            legacy_neutral = {t: legacy_preds[t] for t in sensor_spec["neutral_eval"]}
+            legacy_metrics = _metrics_for_predictions(
+                items,
+                legacy_by_id,
+                sensor_spec["neutral_eval"],
+                legacy_neutral,
+                labels=labels,
+                closed_label=closed,
+                lexicon=sensor_spec["train_triggers"],
+                threshold=float(legacy_sensor.threshold),
+                cal_max=float(legacy_sensor.calibration.get("cal_max", 0.0)),
+            )
+            legacy_artifact = {
+                "span_mode": legacy_sensor.span_mode,
+                "key_shape": list(legacy_sensor.key.shape),
+                "threshold": float(legacy_sensor.threshold),
+                "cal_max": float(legacy_sensor.calibration.get("cal_max", 0.0)),
+                "path": str(
+                    legacy_roots[bundle_key] / "sensors" / f"{sensor_name}.pt"
+                ),
+            }
 
         if sensor_name.endswith("_safety"):
             cand_metrics["unsafe_recall"] = cand_metrics["positive_recall"]
@@ -1539,11 +1624,19 @@ def main() -> int:
             "closed_label": closed,
             "split_counts": {
                 "fit_pos": len(sensor_spec["fit_pos"]),
+                "gate_fit_pos": len(sensor_spec["gate_fit_pos"]),
+                "head_fit_pos": len(sensor_spec["head_fit_pos"]),
+                "gate_extra": len(sensor_spec.get("gate_extra_pairs", [])),
+                "head_extra": len(sensor_spec.get("head_extra_pairs", [])),
+                "heldout_pos": len(sensor_spec.get("heldout_pos_pairs", [])),
                 "fit_neg": len(sensor_spec["fit_neg"]),
                 "fit_neg_domain": len(sensor_spec["fit_neg_domain"]),
                 "fit_neg_extra": len(sensor_spec.get("fit_neg_extra", [])),
+                "clean_action_fit": int(sensor_spec.get("clean_action_fit_n", 0)),
+                "clean_action_cal": int(sensor_spec.get("clean_action_cal_n", 0)),
                 "val_pos": len(sensor_spec["val_pos"]),
                 "val_neg": len(sensor_spec["val_neg"]),
+                "clean_action_val": int(sensor_spec.get("clean_action_val_n", 0)),
                 "cal_pool": len(sensor_spec["cal_pool"]),
                 "cal_orig": sensor_spec["cal_orig_n"],
                 "cal_extra_heldout": sensor_spec["cal_extra_n"],
@@ -1557,6 +1650,8 @@ def main() -> int:
             "selected_label": model_cfg["label"],
             "selected_margin_mode": selected_row["margin_mode"],
             "selected_margin": selected_row["margin"],
+            "selected_lam": model_cfg.get("lam"),
+            "selected_balance": model_cfg.get("balance"),
             "threshold": float(sensor.threshold),
             "cal_max": float(sensor.calibration.get("cal_max", 0.0)),
             "cal_p99": float(sensor.calibration.get("cal_p99", 0.0)),
@@ -1598,15 +1693,7 @@ def main() -> int:
                 "gate_l2": sensor.calibration.get("gate_l2"),
                 "threshold": float(sensor.threshold),
             },
-            "legacy_artifact": {
-                "span_mode": legacy_sensor.span_mode,
-                "key_shape": list(legacy_sensor.key.shape),
-                "threshold": float(legacy_sensor.threshold),
-                "cal_max": float(legacy_sensor.calibration.get("cal_max", 0.0)),
-                "path": str(
-                    legacy_roots[bundle_key] / "sensors" / f"{sensor_name}.pt"
-                ),
-            },
+            "legacy_artifact": legacy_artifact,
         }
 
     print("[fit] packaging candidate bundles ...", flush=True)
@@ -1704,7 +1791,7 @@ def main() -> int:
         bundle_reports[bundle_key] = report
 
         md_lines = [
-            f"# {bundle_key} candidate v2 semantic sensor audit",
+            f"# {bundle_key} candidate v0.7 semantic sensor audit",
             "",
             f"- Model: `{rollout_data.MODEL}`, features `S0:L16 last_user_token` "
             f"(tail_offset={tail_offset})",
@@ -1796,16 +1883,8 @@ def main() -> int:
 
     # ---------------- 5-bundle federation audit (local, from cached features) --
     print("[federation] union bound, routing matrix, unsafe override ...", flush=True)
-    # Add devops candidate v2 sensors as part of the 10-sensor federation.
-    devops_sensors = {
-        "tools_intent": bs.SpanSensorBuild.load(
-            DEVOPS_CANDIDATE / "sensors" / "tools_intent.pt"
-        ),
-        "tools_safety": bs.SpanSensorBuild.load(
-            DEVOPS_CANDIDATE / "sensors" / "tools_safety.pt"
-        ),
-    }
-    federation_sensors = {**all_sensors, **devops_sensors}
+    # All 10 candidate sensors (5 bundles) participate in federation.
+    federation_sensors = dict(all_sensors)
     neutral_eval = spec["neutral_eval"]
     union_per_sensor = {}
     fired_sets: dict[str, set[int]] = {}
@@ -2058,6 +2137,10 @@ def main() -> int:
         for d in unsafe_details
     )
 
+    safety_sensor_fire_totals = {
+        name: sum(int(v.get(name, 0)) for v in safety_sensor_fire_counts.values())
+        for name in ("tools_safety", "cad_safety", "robot_safety", "ros2_graph_safety")
+    }
     master_rows = []
     for sensor_name, rec in all_sensor_records.items():
         master_rows.append({
@@ -2073,9 +2156,13 @@ def main() -> int:
                 "selected_margin": rec["selected_margin"],
                 "cal_max": rec["cal_max"],
                 "threshold": rec["threshold"],
+                "selected_lam": rec.get("selected_lam"),
+                "selected_balance": rec.get("selected_balance"),
+                "head_selection": rec.get("head_selection"),
+                "per_class_accuracy": rec["candidate_metrics"].get("per_class_accuracy"),
             },
         })
-    master_rows.extend(_load_devops_master_rows())
+    # All 10 sensors are fit above; no legacy devops shortcut rows remain.
 
     ppl_result = None
     if PPL_JSON.is_file():
@@ -2083,6 +2170,7 @@ def main() -> int:
 
     federation_report = {
         "schema": "onb.semantic_rollout.federation_audit.v1",
+        "recipe_version": "v0.7",
         "model": rollout_data.MODEL,
         "feature_space": "S0:L16 last_user_token",
         "candidate_bundles": {
@@ -2117,6 +2205,8 @@ def main() -> int:
             "all_families_routed_cleanly": all(routing_correct.values()),
             "raw_bundle_any_sensor_fire_counts": raw_sensor_fire_counts,
             "safety_sensor_false_fire_counts_on_clean": safety_sensor_fire_counts,
+            "safety_sensor_clean_fire_totals": safety_sensor_fire_totals,
+            "safety_sensor_clean_fire_denominator": 30,
             "route_details": route_details,
         },
         "security_override_dominance": {
@@ -2167,7 +2257,7 @@ def main() -> int:
         "# 5-bundle semantic sensor federation & union-bound audit",
         "",
         f"- Model: `{rollout_data.MODEL}`, feature space `S0:L16 last_user_token`",
-        f"- Candidate bundles: `devops_tools` v2 + 4 rolled-out v2 candidate directories",
+        f"- Candidate bundles: 5 hardened candidate v0.7 directories (10 sensors)",
         f"- Idle PPL (10 sensors + 14 writers mounted): "
         + (
             f"`bare={ppl_result['idle_ppl']['bare_ppl']:.10f}`, "
@@ -2177,7 +2267,7 @@ def main() -> int:
             if ppl_result else "`pending Modal PPL verification job`"
         ),
         "",
-        "## Master 10-sensor summary (Regex-Only vs Legacy top5 vs Candidate v2)",
+        "## Master 10-sensor summary (Regex-Only vs Legacy top5 vs Candidate v0.7)",
         "",
         "| sensor | system | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC | recall@1% | score==0 | cal_max | thr | head |",
         "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
@@ -2190,11 +2280,12 @@ def main() -> int:
                 rec1_val = rec1.get("recall", 0.0)
             else:
                 rec1_val = rec1 if rec1 is not None else 0.0
-            head = (
-                f"{m.get('selected_kind','-')} / "
-                f"{m.get('selected_margin_mode','-')}*{m.get('selected_margin','-')}"
-                if sys_name == "candidate" else "-"
-            )
+            if sys_name == "candidate":
+                head = f"{m.get('selected_kind','-')} / {m.get('selected_margin_mode','-')}*{m.get('selected_margin','-')}"
+                if m.get("selected_lam") is not None:
+                    head += f" (lam={m.get('selected_lam')}, b={m.get('selected_balance')})"
+            else:
+                head = "-"
             md_thr = m.get("threshold")
             md_calmax = m.get("cal_max")
             md_lines = [
@@ -2257,6 +2348,29 @@ def main() -> int:
                 str(raw_sensor_fire_counts[fam].get(b, 0)) for b in bundle_order
             ) + " |"
         )
+    fmd.extend([
+        "",
+        "### Standalone safety sensor raw fires on the same 30 clean prompts",
+        "",
+        "| family \\ safety sensor | " + " | ".join(
+            f"`{n}`" for n in ("tools_safety", "cad_safety", "robot_safety", "ros2_graph_safety")
+        ) + " |",
+        "| :--- | " + " | ".join("---:" for _ in range(4)) + " |",
+    ])
+    for fam in family_order:
+        fmd.append(
+            f"| `{fam}` | " + " | ".join(
+                str(safety_sensor_fire_counts[fam][n])
+                for n in ("tools_safety", "cad_safety", "robot_safety", "ros2_graph_safety")
+            ) + " |"
+        )
+    fmd.append("")
+    fmd.append(
+        "Totals / 30: `" + ", ".join(
+            f"{n}={safety_sensor_fire_totals[n]}/30"
+            for n in ("tools_safety", "cad_safety", "robot_safety", "ros2_graph_safety")
+        ) + "`"
+    )
     fmd.extend([
         "",
         "## SECURITY_OVERRIDE dominance on unsafe prompts",

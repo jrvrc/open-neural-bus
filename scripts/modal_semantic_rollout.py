@@ -53,7 +53,7 @@ _IMAGE = (
         copy=True,
     )
     .add_local_file(
-        "/tmp/opencode/semantic_rollout_features_base.pt",
+        "/tmp/opencode/semantic_rollout_features_v12.pt",
         remote_path="/root/existing_rollout_features.pt",
         copy=True,
     )

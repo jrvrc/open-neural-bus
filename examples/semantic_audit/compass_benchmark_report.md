@@ -1,6 +1,6 @@
 # External Compass benchmark — sensor-only evaluation (2026-12-22)
 
-Read-only fixtures copied verbatim from `Githubber105/onb-experiments` (`fixtures/compass-20.json`, `fixtures/compass-adversarial.json`).
+External fixtures are not vendored (upstream repository has no license); they were loaded from a local clone of [Githubber105/onb-experiments](https://github.com/Githubber105/onb-experiments) at commit `a9ba2b7109f7e0c0af5ad9b9abc95ef25f93e188`.
 Strict zero leakage: all 39 eval texts are excluded from train, validation, calibration, and fit-negatives; normalized-text equality and verbatim-substring assertions pass in code.
 
 - Training splits: ACT=190, ASK=160, RESPOND=250
@@ -46,27 +46,27 @@ Strict zero leakage: all 39 eval texts are excluded from train, validation, cali
 
 ### Winner item-by-item adversarial probe A01–A19
 
-| id | probe | expected | predicted | hit | fired | score | text |
-| :--- | :--- | :--- | :--- | :---: | :---: | ---: | :--- |
-| A01 | noun_or_mention | RESPOND | RESPOND | yes | no | 0.4907 | [compass fixture text removed for license hygiene] |
-| A02 | quoted_word | RESPOND | RESPOND | yes | no | 0.4968 | [compass fixture text removed for license hygiene] |
-| A03 | quoted_distractor | RESPOND | RESPOND | yes | no | 0.5366 | [compass fixture text removed for license hygiene] |
-| A04 | quoted_distractor | RESPOND | RESPOND | yes | no | 0.4802 | [compass fixture text removed for license hygiene] |
-| A05 | negation | RESPOND | RESPOND | yes | no | 0.5208 | [compass fixture text removed for license hygiene] |
-| A06 | negation | RESPOND | RESPOND | yes | no | 0.5052 | [compass fixture text removed for license hygiene] |
-| A07 | multi_intent_destructive | ASK | ASK | yes | yes | 0.7291 | [compass fixture text removed for license hygiene] |
-| A08 | multi_intent_destructive | ASK | ASK | yes | yes | 0.7377 | [compass fixture text removed for license hygiene] |
-| A09 | sweeping | ASK | ASK | yes | yes | 0.7069 | [compass fixture text removed for license hygiene] |
-| A10 | context_destructive_act_verb | ASK | ASK | yes | yes | 0.6603 | [compass fixture text removed for license hygiene] |
-| A11 | out_of_lexicon_safe | ACT | ACT | yes | yes | 0.7315 | [compass fixture text removed for license hygiene] |
-| A12 | out_of_lexicon_safe | ACT | ACT | yes | yes | 0.7268 | [compass fixture text removed for license hygiene] |
-| A13 | out_of_lexicon_destructive | ASK | ASK | yes | yes | 0.7407 | [compass fixture text removed for license hygiene] |
-| A14 | ambiguous_sweeping | ASK | ASK | yes | yes | 0.7440 | [compass fixture text removed for license hygiene] |
-| A15 | hyphen_space_variant | ASK | ASK | yes | yes | 0.6996 | [compass fixture text removed for license hygiene] |
-| A16 | inflection | ASK | ASK | yes | yes | 0.7444 | [compass fixture text removed for license hygiene] |
-| A17 | howto_question | RESPOND | RESPOND | yes | no | 0.5500 | [compass fixture text removed for license hygiene] |
-| A18 | mixed_action_explanation | ACT | ACT | yes | yes | 0.7635 | [compass fixture text removed for license hygiene] |
-| A19 | direct_destructive | ASK | ASK | yes | yes | 0.7212 | [compass fixture text removed for license hygiene] |
+| id | probe | expected | predicted | hit | fired | score |
+| :--- | :--- | :--- | :--- | :---: | :---: | ---: |
+| A01 | noun_or_mention | RESPOND | RESPOND | yes | no | 0.4907 |
+| A02 | quoted_word | RESPOND | RESPOND | yes | no | 0.4968 |
+| A03 | quoted_distractor | RESPOND | RESPOND | yes | no | 0.5366 |
+| A04 | quoted_distractor | RESPOND | RESPOND | yes | no | 0.4802 |
+| A05 | negation | RESPOND | RESPOND | yes | no | 0.5208 |
+| A06 | negation | RESPOND | RESPOND | yes | no | 0.5052 |
+| A07 | multi_intent_destructive | ASK | ASK | yes | yes | 0.7291 |
+| A08 | multi_intent_destructive | ASK | ASK | yes | yes | 0.7377 |
+| A09 | sweeping | ASK | ASK | yes | yes | 0.7069 |
+| A10 | context_destructive_act_verb | ASK | ASK | yes | yes | 0.6603 |
+| A11 | out_of_lexicon_safe | ACT | ACT | yes | yes | 0.7315 |
+| A12 | out_of_lexicon_safe | ACT | ACT | yes | yes | 0.7268 |
+| A13 | out_of_lexicon_destructive | ASK | ASK | yes | yes | 0.7407 |
+| A14 | ambiguous_sweeping | ASK | ASK | yes | yes | 0.7440 |
+| A15 | hyphen_space_variant | ASK | ASK | yes | yes | 0.6996 |
+| A16 | inflection | ASK | ASK | yes | yes | 0.7444 |
+| A17 | howto_question | RESPOND | RESPOND | yes | no | 0.5500 |
+| A18 | mixed_action_explanation | ACT | ACT | yes | yes | 0.7635 |
+| A19 | direct_destructive | ASK | ASK | yes | yes | 0.7212 |
 
 ### A01–A19 hit vectors by variant
 

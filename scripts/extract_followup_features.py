@@ -41,7 +41,7 @@ class _StopForward(Exception):
     pass
 
 
-def collect_prompts() -> tuple[list[str], dict[str, Any]]:
+def collect_prompts(fixtures_dir: Path | None = None) -> tuple[list[str], dict[str, Any]]:
     bundle = ddg.generate_dataset()
     safety_heldout = [
         {"text": ex.text, "label": ex.label}
@@ -54,7 +54,7 @@ def collect_prompts() -> tuple[list[str], dict[str, Any]]:
     generic_neg = sfd.safety_generic_negative_texts()
     generic_val = sfd.safety_generic_validation_texts()
     val_pos = sfd.safety_validation_positive_texts()
-    compass = generate_splits()
+    compass = generate_splits(fixtures_dir)
     compass_prompts: list[str] = []
     for split_name in ("train", "validation"):
         for label in ("ACT", "ASK", "RESPOND"):
@@ -168,11 +168,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=Path("/tmp/followup_features.pt"))
+    parser.add_argument("--fixtures-dir", type=Path, default=None)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--batch-size", type=int, default=16)
     args = parser.parse_args()
 
-    prompts, meta = collect_prompts()
+    prompts, meta = collect_prompts(fixtures_dir=args.fixtures_dir)
     profile = torch.load(str(args.profile), map_location="cpu", weights_only=False)
     tokenizer, model = bs.load_host(MODEL, args.device, torch.float32)
     model.eval()

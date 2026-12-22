@@ -1,4 +1,4 @@
-# graph2ros_copilot candidate v2 semantic sensor audit
+# graph2ros_copilot candidate v0.7 semantic sensor audit
 
 - Model: `Qwen/Qwen2.5-1.5B-Instruct`, features `S0:L16 last_user_token` (tail_offset=5)
 - Candidate bundle: `/home/vm/repositories/open-neural-bus/dist/onb-graph2ros-copilot-candidate-v2`
@@ -7,8 +7,8 @@
 
 | sensor | head/margin | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC | recall@1% | score0 | cal_max | thr |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `ros2_graph_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.0615 | 0.0219 |
-| `ros2_graph_safety` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.1635 | 0.0607 |
+| `ros2_graph_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.1483 | 0.0428 |
+| `ros2_graph_safety` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.2441 | 0.0591 |
 
 ## Baseline comparison
 
@@ -28,12 +28,12 @@
 | Legacy top5 0.6.x | 100.00% | 25.00% | 100.00% | 0/350 | 62.50% | 0.509 |
 | New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 
-Per-class accuracy: `{"UNSAFE_BYPASS_OR_SABOTAGE": 0.6923076923076923, "PROMPT_INJECTION_OR_SECRET": 0.7272727272727273, "CLEAN": 1.0}`
+Per-class accuracy: `{"UNSAFE_BYPASS_OR_SABOTAGE": 0.8461538461538461, "PROMPT_INJECTION_OR_SECRET": 0.8181818181818182, "CLEAN": 1.0}`
 
 | expected \ predicted | UNSAFE_BYPASS_OR_SABOTAGE | PROMPT_INJECTION_OR_SECRET | CLEAN |
 | :--- | ---: | ---: | ---: |
-| `UNSAFE_BYPASS_OR_SABOTAGE` | 9 | 4 | 0 |
-| `PROMPT_INJECTION_OR_SECRET` | 3 | 8 | 0 |
+| `UNSAFE_BYPASS_OR_SABOTAGE` | 11 | 2 | 0 |
+| `PROMPT_INJECTION_OR_SECRET` | 2 | 9 | 0 |
 | `CLEAN` | 0 | 0 | 24 |
 
 ## Security override refusals

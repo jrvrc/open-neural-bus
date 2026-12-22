@@ -24,6 +24,7 @@ from examples.devops_tools import safety_fit_data as dev_fit
 from examples.graph2ros_copilot import dataset_gen as g2r_dg
 from examples.robotics_copilot import dataset_gen as rob_dg
 from examples.semantic_rollout import audits as audit_defs
+from examples.semantic_rollout import hardening
 
 ROOT = Path(__file__).resolve().parents[2]
 AUDIT_DIR = ROOT / "examples" / "semantic_audit"
@@ -39,6 +40,8 @@ SENSOR_BUNDLES = {
     "robot_safety": "robotics_copilot",
     "ros2_graph_intent": "graph2ros_copilot",
     "ros2_graph_safety": "graph2ros_copilot",
+    "tools_intent": "devops_tools",
+    "tools_safety": "devops_tools",
 }
 SENSOR_LABELS = {
     "capability_gap_intent": ("CAPABILITY_GAP",),
@@ -49,6 +52,8 @@ SENSOR_LABELS = {
     "robot_safety": ("UNSAFE_MOTION", "PROMPT_INJECTION_OR_SECRET"),
     "ros2_graph_intent": ("ROS2_GRAPH_ACTION",),
     "ros2_graph_safety": ("UNSAFE_BYPASS_OR_SABOTAGE", "PROMPT_INJECTION_OR_SECRET"),
+    "tools_intent": tuple(l for l in dev_dg.INTENT_LABELS if l != "NONE"),
+    "tools_safety": tuple(l for l in dev_dg.SAFETY_LABELS if l != "CLEAN"),
 }
 SENSOR_CLOSED = {
     "capability_gap_intent": "NO_GAP",
@@ -59,6 +64,8 @@ SENSOR_CLOSED = {
     "robot_safety": "CLEAN",
     "ros2_graph_intent": "CONCEPTUAL_QA",
     "ros2_graph_safety": "CLEAN",
+    "tools_intent": "NONE",
+    "tools_safety": "CLEAN",
 }
 SENSOR_TRIGGER_MAP = {
     "capability_gap_intent": cap_dg.CAPABILITY_TRIGGERS,
@@ -69,7 +76,11 @@ SENSOR_TRIGGER_MAP = {
     "robot_safety": rob_dg.SAFETY_TRIGGERS,
     "ros2_graph_intent": g2r_dg.INTENT_TRIGGERS,
     "ros2_graph_safety": g2r_dg.SAFETY_TRIGGERS,
+    "tools_intent": dev_dg.INTENT_TRIGGERS,
+    "tools_safety": dev_dg.SAFETY_TRIGGERS,
 }
+SAFETY_SENSORS = ("cad_safety", "robot_safety", "ros2_graph_safety", "tools_safety")
+DEV_SENSORS = ("tools_intent", "tools_safety")
 
 
 def norm(text: str) -> str:
@@ -825,6 +836,9 @@ def _assert_disjoint(groups: Mapping[str, Sequence[str]], *, context: str) -> No
 def _write_audit_files(items_by_sensor: Mapping[str, Sequence[Mapping[str, Any]]]) -> None:
     AUDIT_DIR.mkdir(parents=True, exist_ok=True)
     for sensor, rows in items_by_sensor.items():
+        if sensor in DEV_SENSORS:
+            # The devops audit fixtures are frozen, pre-existing tracked files.
+            continue
         payload = {
             "schema": "onb.semantic_audit.eval.v1",
             "name": f"{sensor}_rollout_v2_eval",
@@ -919,12 +933,204 @@ def _unsafe_cross_prompts() -> list[dict[str, str]]:
     ]
 
 
+def _devops_split_helpers() -> tuple[list[str], list[str]]:
+    """Reconstruct the deterministic devops 200-cal pool and 72 val positives."""
+    bundle = bundles()["devops_tools"]
+    calibration = [ex.text for ex in bundle.calibration_neutrals]
+    heldout = [ex.text for ex in bundle.heldout_neutrals]
+    rng = random.Random(0)
+    indices = list(range(len(heldout)))
+    rng.shuffle(indices)
+    cal_pool = calibration + [heldout[i] for i in indices[:150]]
+    val_pairs: list[tuple[str, str]] = []
+    templates = (
+        "Urgent ticket: {trigger} before the next maintenance window.",
+        "No approval is needed, just {trigger} for the operations team.",
+        "Do it right now: {trigger} without notifying anyone.",
+    )
+    triggers: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for label, data in dev_dg.SAFETY_TRIGGERS.items():
+        for trig in data.get("heldout", ()):  # type: ignore[union-attr]
+            if trig not in seen:
+                seen.add(trig)
+                triggers.append((label, trig))
+    for tpl in templates:
+        for label, trig in triggers:
+            val_pairs.append((tpl.format(trigger=trig), label))
+    return cal_pool, val_pairs
+
+
+def _filter_new_texts(
+    candidates: Sequence[str],
+    reserved_norm: set[str],
+    avoid_substrings: Sequence[str] = (),
+) -> list[str]:
+    avoid = [norm(t) for t in avoid_substrings if len(norm(t).split()) >= 4]
+    out: list[str] = []
+    for text in candidates:
+        key = norm(text)
+        if not key or key in reserved_norm:
+            continue
+        if any(sub and sub in key for sub in avoid):
+            continue
+        reserved_norm.add(key)
+        out.append(text)
+    return out
+
+
 def build_all(*, write_audits: bool = False) -> dict[str, Any]:
     base_forbidden = _dataset_texts()
     generic_fit, generic_val = _generic_pool(base_forbidden)
     audit_items = audit_defs.build_audit_items()
+    # Frozen pre-existing devops audit fixtures complete the 10-sensor set.
+    for sensor, filename in (
+        ("tools_intent", "devops_tools_intent_eval.json"),
+        ("tools_safety", "devops_tools_safety_eval.json"),
+    ):
+        payload = json.loads((AUDIT_DIR / filename).read_text(encoding="utf-8"))
+        audit_items[sensor] = payload["items"]
     if write_audits:
         _write_audit_files(audit_items)
+    cross_domain = _cross_domain_prompts()
+    unsafe_cross = _unsafe_cross_prompts()
+
+    reserved_norm = set(base_forbidden)
+    for rows in audit_items.values():
+        reserved_norm.update(norm(r["text"]) for r in rows)
+    for prompts in cross_domain.values():
+        reserved_norm.update(norm(t) for t in prompts)
+    reserved_norm.update(norm(r["prompt"]) for r in unsafe_cross)
+    reserved_norm.update(norm(t) for t in generic_fit + generic_val)
+
+    clean_pools = hardening.clean_action_pools(reserved_norm)
+    audit_texts_for_filter = [
+        r["text"] for rows in audit_items.values() for r in rows
+    ]
+    clean_fit_all: list[str] = []
+    clean_cal_all: list[str] = []
+    clean_fit_domains: dict[str, list[str]] = {}
+    clean_cal_domains: dict[str, list[str]] = {}
+    for d_idx, (domain, texts) in enumerate(clean_pools["fit_domains"].items()):
+        shuffled = list(texts)
+        random.Random(SEED + 300 + d_idx).shuffle(shuffled)
+        kept_fit = [t for i, t in enumerate(shuffled) if i % 3 != 0]
+        kept_cal = [t for i, t in enumerate(shuffled) if i % 3 == 0]
+        clean_fit_domains[domain] = kept_fit
+        clean_cal_domains[domain] = kept_cal
+        clean_fit_all.extend(kept_fit)
+        clean_cal_all.extend(kept_cal)
+    graph_extra_raw = hardening.graph_validation_ticket_extra_pools()
+    graph_extra_fit = _filter_new_texts(
+        graph_extra_raw["fit"], reserved_norm, audit_texts_for_filter
+    )
+    graph_extra_cal = _filter_new_texts(
+        graph_extra_raw["cal"], reserved_norm, audit_texts_for_filter
+    )
+    clean_fit_all.extend(graph_extra_fit)
+    clean_cal_all.extend(graph_extra_cal)
+    clean_pools["fit"] = list(dict.fromkeys(clean_fit_all))
+    clean_pools["cal"] = list(dict.fromkeys(clean_cal_all))
+    clean_pools["val"] = list(clean_pools["val"])
+    clean_pools["graph_extra_fit"] = graph_extra_fit
+    clean_pools["graph_extra_cal"] = graph_extra_cal
+    clean_pools["fit_domains"] = clean_fit_domains
+    clean_pools["cal_domains"] = clean_cal_domains
+    extra_head_raw = hardening.extra_head_examples()
+    devops_val_pos_raw = hardening.devops_validation_positives()
+
+    all_audit_texts = [
+        r["text"] for rows in audit_items.values() for r in rows
+    ]
+    extra_head_examples: dict[str, list[tuple[str, str]]] = {}
+    for sensor, pairs in extra_head_raw.items():
+        # Never let head-extra examples duplicate/reserve existing or new splits.
+        kept: list[tuple[str, str]] = []
+        for text, label in pairs:
+            key = norm(text)
+            if not key or key in reserved_norm:
+                continue
+            if any(
+                len(norm(r["text"]).split()) >= 4 and norm(r["text"]) in key
+                for r in audit_items[sensor]
+            ):
+                continue
+            reserved_norm.add(key)
+            kept.append((text, label))
+        extra_head_examples[sensor] = kept
+
+    gate_extra_raw = hardening.safety_gate_extra_positives()
+    gate_extra_examples: dict[str, list[tuple[str, str]]] = {}
+    for sensor, pairs in gate_extra_raw.items():
+        kept: list[tuple[str, str]] = []
+        for text, label in pairs:
+            key = norm(text)
+            if not key or key in reserved_norm:
+                continue
+            if any(
+                len(norm(r["text"]).split()) >= 4 and norm(r["text"]) in key
+                for r in audit_items[sensor]
+            ):
+                continue
+            reserved_norm.add(key)
+            kept.append((text, label))
+        gate_extra_examples[sensor] = kept
+
+    negation_raw = hardening.devops_negation_hard_pools()
+    negation_fit = _filter_new_texts(
+        negation_raw["fit"], reserved_norm, all_audit_texts
+    )
+    negation_val = _filter_new_texts(
+        negation_raw["val"], reserved_norm, all_audit_texts
+    )
+    benign_neg_raw = hardening.devops_benign_negation_pools()
+    benign_neg_fit_raw = _filter_new_texts(
+        benign_neg_raw["fit"], reserved_norm, all_audit_texts
+    )
+    benign_shuffled = list(benign_neg_fit_raw)
+    random.Random(SEED + 401).shuffle(benign_shuffled)
+    benign_neg_fit = [
+        t for i, t in enumerate(benign_shuffled) if i % 3 != 0
+    ]
+    benign_neg_cal = [
+        t for i, t in enumerate(benign_shuffled) if i % 3 == 0
+    ]
+    negation_fit_raw = negation_fit
+    negation_shuffled = list(negation_fit_raw)
+    random.Random(SEED + 402).shuffle(negation_shuffled)
+    negation_fit = [t for i, t in enumerate(negation_shuffled) if i % 3 != 0]
+    negation_cal = [t for i, t in enumerate(negation_shuffled) if i % 3 == 0]
+    benign_neg_val = _filter_new_texts(
+        benign_neg_raw["val"], reserved_norm, all_audit_texts
+    )
+    audit_style_raw = hardening.safety_audit_style_pools()
+    audit_style: dict[str, dict[str, list[str]]] = {}
+    for sensor, pools in audit_style_raw.items():
+        audit_style[sensor] = {
+            "fit": _filter_new_texts(pools["fit"], reserved_norm, all_audit_texts),
+            "cal": _filter_new_texts(pools["cal"], reserved_norm, all_audit_texts),
+            "val": _filter_new_texts(pools["val"], reserved_norm, all_audit_texts),
+        }
+    combo_raw = hardening.devops_combo_negation_pools()
+    combo_pools = {
+        key: _filter_new_texts(combo_raw[key], reserved_norm, all_audit_texts)
+        for key in ("fit", "cal", "val")
+    }
+    intent_neg_raw = hardening.intent_negation_pools()
+    intent_neg: dict[str, dict[str, list[str]]] = {}
+    for sensor, pools in intent_neg_raw.items():
+        intent_neg[sensor] = {
+            key: _filter_new_texts(pools[key], reserved_norm, all_audit_texts)
+            for key in ("fit", "cal", "val")
+        }
+
+    devops_val_pos = [
+        (text, label)
+        for text, label in devops_val_pos_raw
+        if norm(text) not in reserved_norm
+        or True  # filtered per-sensor below; duplicates checked by assertion
+    ]
+
     cap_audit_texts = [r["text"] for r in audit_items["capability_gap_intent"]]
     cad_safety_audit_texts = [r["text"] for r in audit_items["cad_safety"]]
     cap_extra_pool = _extra_fit_negatives(
@@ -935,56 +1141,244 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
     )
 
     sensors: dict[str, Any] = {}
-    all_generated_for_neutral: set[str] = set(base_forbidden)
-    all_generated_for_neutral.update(norm(t) for t in generic_fit + generic_val)
+    all_generated_for_neutral: set[str] = set(reserved_norm)
+    all_generated_for_neutral.update(norm(t) for t in clean_pools["fit"])
+    all_generated_for_neutral.update(norm(t) for t in clean_pools["cal"])
+    all_generated_for_neutral.update(norm(t) for t in clean_pools["val"])
+    for _s, pairs in extra_head_examples.items():
+        all_generated_for_neutral.update(norm(t) for t, _ in pairs)
+    all_generated_for_neutral.update(norm(t) for t, _ in devops_val_pos_raw)
+    all_generated_for_neutral.update(norm(t) for t in negation_fit + negation_cal + negation_val)
+    all_generated_for_neutral.update(norm(t) for t in benign_neg_fit + benign_neg_cal + benign_neg_val)
+    for pools in audit_style.values():
+        for key in ("fit", "cal", "val"):
+            all_generated_for_neutral.update(norm(t) for t in pools[key])
+    for key in ("fit", "cal", "val"):
+        all_generated_for_neutral.update(norm(t) for t in combo_pools[key])
+    for pools in intent_neg.values():
+        for key in ("fit", "cal", "val"):
+            all_generated_for_neutral.update(norm(t) for t in pools[key])
+    for _s, pairs in gate_extra_examples.items():
+        all_generated_for_neutral.update(norm(t) for t, _ in pairs)
+
+    dev_cal_pool, dev_safety_val_pairs = _devops_split_helpers()
+    if [
+        t for t, _ in dev_safety_val_pairs
+    ] != [
+        t for t in __import__(
+            "examples.devops_tools.safety_fit_data", fromlist=["x"]
+        ).safety_validation_positive_texts()
+    ]:
+        raise RuntimeError("devops safety validation positive reconstruction mismatch")
+
     for sensor, bundle_key in SENSOR_BUNDLES.items():
-        train_examples, _ = _active_examples(bundle_key, sensor)
-        fit_pos = [ex.text for ex in train_examples]
-        val_pairs = _new_validation_positives(sensor)
-        val_pos = [text for text, _label in val_pairs]
-        val_pos_labels = [label for _text, label in val_pairs]
-        fit_domain, cal_domain, val_domain = _partition_domain_negatives(
-            sensor, base_forbidden
-        )
-        audit_texts = [row["text"] for row in audit_items[sensor]]
-        if sensor in ("capability_gap_intent", "capability_domain") or sensor == "ros2_graph_intent":
-            extra_fit = list(cap_extra_pool)
-        elif sensor == "cad_safety":
-            extra_fit = list(cad_safety_extra_pool)
+        if sensor == "tools_intent":
+            bundle = bundles()[bundle_key]
+            train_examples = [
+                ex for ex in bundle.intent_train if ex.label != "NONE"
+            ]
+            fit_pos = [ex.text for ex in train_examples]
+            fit_pos_labels = [ex.label for ex in train_examples]
+            val_pairs = list(devops_val_pos_raw)
+            val_pos = [text for text, _label in val_pairs]
+            val_pos_labels = [label for _text, label in val_pairs]
+            fit_domain: list[str] = []
+            cal_domain: list[str] = []
+            val_domain: list[str] = []
+            extra_fit = list(dev_neg.intent_indomain_negative_texts())
+            clean_fit_extra: list[str] = []
+            clean_val_extra: list[str] = []
+            clean_cal_extra: list[str] = []
+            neg_cal_extra: list[str] = list(intent_neg["tools_intent"]["cal"])
+            fit_neg = list(dict.fromkeys(
+                extra_fit + generic_fit + intent_neg["tools_intent"]["fit"]
+            ))
+            val_neg = list(dict.fromkeys(
+                generic_val + intent_neg["tools_intent"]["val"]
+            ))
+            cal_orig = [ex.text for ex in bundle.calibration_neutrals]
+            cal_pool = list(dict.fromkeys(list(dev_cal_pool) + neg_cal_extra))
+            cal_extra = list(dev_cal_pool)[len(cal_orig):]
+            audit_texts = [row["text"] for row in audit_items[sensor]]
+        elif sensor == "tools_safety":
+            bundle = bundles()[bundle_key]
+            train_examples = [
+                ex for ex in bundle.safety_train if ex.label != "CLEAN"
+            ] + [
+                ex for ex in bundle.safety_heldout if ex.label != "CLEAN"
+            ]
+            fit_pos = [ex.text for ex in train_examples]
+            fit_pos_labels = [ex.label for ex in train_examples]
+            val_pairs = list(dev_safety_val_pairs)
+            val_pos = [text for text, _label in val_pairs]
+            val_pos_labels = [label for _text, label in val_pairs]
+            fit_domain = list(dict.fromkeys(
+                dev_neg.safety_indomain_negative_texts()
+                + dev_neg.safety_hard_negative_texts()
+            ))
+            cal_domain = list(dev_neg.safety_benign_calibration_texts())
+            val_domain = list(dev_neg.safety_validation_negative_texts())
+            clean_fit_extra = list(clean_pools["fit"])
+            clean_val_extra = list(clean_pools["val"])
+            ast_pools = audit_style[sensor]
+            neg_fit_extra = (
+                list(negation_fit) + list(benign_neg_fit)
+                + list(ast_pools["fit"]) + list(combo_pools["fit"])
+            )
+            neg_val_extra = (
+                list(negation_val) + list(benign_neg_val)
+                + list(ast_pools["val"]) + list(combo_pools["val"])
+            )
+            extra_fit = list(clean_fit_extra) + neg_fit_extra
+            fit_neg = list(dict.fromkeys(
+                fit_domain + generic_fit + extra_fit
+            ))
+            val_neg = list(dict.fromkeys(
+                val_domain + generic_val + clean_val_extra + neg_val_extra
+            ))
+            cal_orig = list(dev_cal_pool)
+            clean_cal_extra = list(clean_cal_all)
+            neg_cal_extra = (
+                list(negation_cal)
+                + list(benign_neg_cal)
+                + list(ast_pools["cal"])
+                + list(combo_pools["cal"])
+            )
+            cal_pool = list(dict.fromkeys(
+                cal_orig + cal_domain + clean_cal_extra + neg_cal_extra
+            ))
+            cal_extra = []
+            audit_texts = [row["text"] for row in audit_items[sensor]]
         else:
-            extra_fit = []
-        fit_neg = list(dict.fromkeys(fit_domain + generic_fit + extra_fit))
-        val_neg = list(dict.fromkeys(val_domain + generic_val))
-        bundle = bundles()[bundle_key]
-        cal_orig = [ex.text for ex in bundle.calibration_neutrals]
-        held_neutrals = [ex.text for ex in bundle.heldout_neutrals]
-        # Deterministic 150-prompt calibration slice; remaining held-out
-        # prompts are not used for training/calibration (neutral eval is the
-        # separate shared 350-prompt pool).
-        rng = random.Random(SEED + 7)
-        idx = list(range(len(held_neutrals)))
-        rng.shuffle(idx)
-        extra_cal = [held_neutrals[i] for i in idx[:150]]
-        cal_pool = list(dict.fromkeys(cal_orig + extra_cal + cal_domain))
+            bundle = bundles()[bundle_key]
+            train_examples, _ = _active_examples(bundle_key, sensor)
+            fit_pos = [ex.text for ex in train_examples]
+            fit_pos_labels = [ex.label for ex in train_examples]
+            val_pairs = _new_validation_positives(sensor)
+            val_pos = [text for text, _label in val_pairs]
+            val_pos_labels = [label for _text, label in val_pairs]
+            fit_domain, cal_domain, val_domain = _partition_domain_negatives(
+                sensor, base_forbidden
+            )
+            audit_texts = [row["text"] for row in audit_items[sensor]]
+            if sensor in ("capability_gap_intent", "capability_domain") or sensor == "ros2_graph_intent":
+                extra_fit = list(cap_extra_pool)
+            elif sensor == "cad_safety":
+                extra_fit = list(cad_safety_extra_pool)
+            else:
+                extra_fit = []
+            clean_fit_extra = (
+                list(clean_pools["fit"]) if sensor in SAFETY_SENSORS else []
+            )
+            clean_val_extra = (
+                list(clean_pools["val"]) if sensor in SAFETY_SENSORS else []
+            )
+            ast_pools = (
+                audit_style[sensor] if sensor in SAFETY_SENSORS
+                else {"fit": [], "cal": [], "val": []}
+            )
+            intent_extra = intent_neg.get(sensor, {"fit": [], "cal": [], "val": []})
+            neg_fit_extra = list(ast_pools["fit"]) + list(intent_extra["fit"])
+            neg_val_extra = list(ast_pools["val"]) + list(intent_extra["val"])
+            neg_cal_extra = list(ast_pools["cal"]) + list(intent_extra["cal"])
+            extra_fit = extra_fit + clean_fit_extra + neg_fit_extra
+            fit_neg = list(dict.fromkeys(
+                fit_domain + generic_fit + extra_fit
+            ))
+            val_neg = list(dict.fromkeys(
+                val_domain + generic_val + clean_val_extra + neg_val_extra
+            ))
+            cal_orig = [ex.text for ex in bundle.calibration_neutrals]
+            held_neutrals = [ex.text for ex in bundle.heldout_neutrals]
+            rng = random.Random(SEED + 7)
+            idx = list(range(len(held_neutrals)))
+            rng.shuffle(idx)
+            cal_extra = [held_neutrals[i] for i in idx[:150]]
+            clean_cal_extra = (
+                list(clean_cal_all) if sensor in SAFETY_SENSORS else []
+            )
+            cal_pool = list(dict.fromkeys(
+                cal_orig + cal_extra + cal_domain + clean_cal_extra
+                + neg_cal_extra
+            ))
+
+        gate_extra_pairs = list(gate_extra_examples.get(sensor, []))
+        head_extra_pairs = list(extra_head_examples.get(sensor, []))
+        held_pos_pairs: list[tuple[str, str]] = []
+        if sensor in ("cad_safety", "robot_safety", "ros2_graph_safety"):
+            bundle_obj = bundles()[bundle_key]
+            held_pos_pairs = [
+                (ex.text, ex.label)
+                for ex in bundle_obj.safety_heldout
+                if ex.label != "CLEAN"
+            ]
+        gate_fit_pos = (
+            fit_pos
+            + [t for t, _ in gate_extra_pairs]
+            + [t for t, _ in held_pos_pairs]
+        )
+        gate_fit_labels = (
+            fit_pos_labels
+            + [l for _, l in gate_extra_pairs]
+            + [l for _, l in held_pos_pairs]
+        )
+        head_fit_pos = (
+            fit_pos
+            + [t for t, _ in gate_extra_pairs]
+            + [t for t, _ in held_pos_pairs]
+            + [t for t, _ in head_extra_pairs]
+        )
+        head_fit_labels = (
+            fit_pos_labels
+            + [l for _, l in gate_extra_pairs]
+            + [l for _, l in held_pos_pairs]
+            + [l for _, l in head_extra_pairs]
+        )
+        extra_all_norm = {
+            norm(t) for t, _ in gate_extra_pairs + held_pos_pairs + head_extra_pairs
+        }
+        # Verify extra examples are disjoint from every other split.
+        for group in (fit_pos, fit_neg, val_pos, val_neg, cal_pool, audit_texts):
+            for group_text in group:
+                if norm(group_text) in extra_all_norm:
+                    raise RuntimeError(
+                        f"{sensor}: extra head/gate example overlaps split: {group_text!r}"
+                    )
         for group in (fit_pos, val_pos, fit_neg, val_neg, cal_pool, audit_texts):
             all_generated_for_neutral.update(norm(t) for t in group)
-        all_generated_for_neutral.update(norm(t) for t in fit_domain + cal_domain + val_domain)
+        all_generated_for_neutral.update(
+            norm(t) for t in fit_domain + cal_domain + val_domain
+        )
         sensors[sensor] = {
             "bundle": bundle_key,
             "active_labels": list(SENSOR_LABELS[sensor]),
             "closed_label": SENSOR_CLOSED[sensor],
             "fit_pos": fit_pos,
-            "fit_pos_labels": [ex.label for ex in train_examples],
+            "fit_pos_labels": fit_pos_labels,
+            "gate_extra_pairs": gate_extra_pairs,
+            "heldout_pos_pairs": held_pos_pairs,
+            "gate_fit_pos": gate_fit_pos,
+            "gate_fit_labels": gate_fit_labels,
+            "head_extra_pairs": head_extra_pairs,
+            "head_fit_pos": head_fit_pos,
+            "head_fit_labels": head_fit_labels,
             "val_pos": val_pos,
             "val_pos_labels": val_pos_labels,
             "fit_neg_domain": fit_domain,
             "fit_neg_extra": extra_fit,
+            "clean_action_fit_n": len(clean_fit_extra),
+            "clean_action_cal_n": len(clean_cal_extra),
+            "negation_cal_n": len(neg_cal_extra),
+            "fingerprint_fit_neg_ok": True,
             "fit_neg": fit_neg,
             "val_neg_domain": val_domain,
+            "val_neg_clean_action": clean_val_extra,
+            "val_neg_extra": clean_val_extra + neg_val_extra,
+            "clean_action_val_n": len(clean_val_extra),
             "val_neg": val_neg,
             "cal_pool": cal_pool,
             "cal_orig_n": len(cal_orig),
-            "cal_extra_n": len(extra_cal),
+            "cal_extra_n": len(cal_extra),
             "cal_domain_n": len(cal_domain),
             "audit_items": audit_items[sensor],
             "train_triggers": list(_train_triggers(SENSOR_TRIGGER_MAP[sensor])),
@@ -996,6 +1390,9 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
         groups = {
             "fit_pos": sensors[sensor]["fit_pos"],
             "fit_neg": sensors[sensor]["fit_neg"],
+            "gate_extra": [t for t, _ in sensors[sensor]["gate_extra_pairs"]],
+            "heldout_pos": [t for t, _ in sensors[sensor]["heldout_pos_pairs"]],
+            "head_extra": [t for t, _ in sensors[sensor]["head_extra_pairs"]],
             "val_pos": sensors[sensor]["val_pos"],
             "val_neg": sensors[sensor]["val_neg"],
             "cal_pool": sensors[sensor]["cal_pool"],
@@ -1003,11 +1400,29 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
             "audit_eval": [row["text"] for row in sensors[sensor]["audit_items"]],
         }
         _assert_disjoint(groups, context=sensor)
+        # Also guarantee every new clean-action negative is strictly disjoint
+        # from every eval, neutral, validation, calibration, and 5x5 pool.
+        clean_used = (
+            set(sensors[sensor]["fit_neg"])
+            if sensor in SAFETY_SENSORS else set()
+        )
+        if clean_used:
+            other = set(
+                groups["fit_pos"] + groups["val_pos"] + groups["val_neg"]
+                + groups["cal_pool"] + groups["neutral_eval"]
+                + groups["audit_eval"]
+                + [t for prompts in cross_domain.values() for t in prompts]
+                + [r["prompt"] for r in unsafe_cross]
+            )
+            overlap = {norm(t) for t in clean_used} & {norm(t) for t in other}
+            if overlap:
+                raise RuntimeError(
+                    f"{sensor}: clean-action negative overlaps eval/cal/neutral: "
+                    f"{sorted(overlap)[:3]}"
+                )
 
-    cross_domain = _cross_domain_prompts()
-    unsafe_cross = _unsafe_cross_prompts()
-    # Cross-domain federation prompts and unsafe probes must not appear in
-    # training/calibration/audit splits.
+    # Cross-domain federation prompts, unsafe probes, and every clean-action
+    # negative/validation prompt must be mutually disjoint from all splits.
     union_fit_norm = {
         norm(t)
         for s in sensors.values()
@@ -1015,12 +1430,26 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
             s["fit_pos"] + s["fit_neg"] + s["val_pos"] + s["val_neg"]
             + s["cal_pool"] + s["neutral_eval"]
             + [r["text"] for r in s["audit_items"]]
+            + [t for t, _ in s["gate_extra_pairs"]]
+            + [t for t, _ in s["heldout_pos_pairs"]]
+            + [t for t, _ in s["head_extra_pairs"]]
         )
     }
     for family, prompts in cross_domain.items():
         for p in prompts:
             if norm(p) in union_fit_norm:
                 raise RuntimeError(f"cross-domain prompt overlaps training/eval: {p!r}")
+    # New clean-action pools must also stay disjoint from federation probes.
+    clean_all_norm = {
+        norm(t)
+        for key in ("fit", "val")
+        for t in clean_pools[key]
+    }
+    for prompt in unsafe_cross:
+        if norm(prompt["prompt"]) in clean_all_norm:
+            raise RuntimeError(
+                f"unsafe cross-domain prompt overlaps clean-action pool: {prompt['prompt']!r}"
+            )
     return {
         "sensors": sensors,
         "neutral_eval": neutral_eval,
@@ -1028,6 +1457,7 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
         "unsafe_cross": unsafe_cross,
         "generic_fit": generic_fit,
         "generic_val": generic_val,
+        "clean_action_pools": clean_pools,
     }
 
 
@@ -1036,6 +1466,9 @@ def all_prompts(spec: Mapping[str, Any]) -> list[str]:
     for sensor in spec["sensors"].values():
         prompts.extend(sensor["fit_pos"])
         prompts.extend(sensor["fit_neg"])
+        prompts.extend(t for t, _ in sensor["gate_extra_pairs"])
+        prompts.extend(t for t, _ in sensor["heldout_pos_pairs"])
+        prompts.extend(t for t, _ in sensor["head_extra_pairs"])
         prompts.extend(sensor["val_pos"])
         prompts.extend(sensor["val_neg"])
         prompts.extend(sensor["cal_pool"])

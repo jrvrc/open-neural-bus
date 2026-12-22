@@ -1,5 +1,11 @@
 {
   "schema": "onb.compass_benchmark.v1",
+  "external_fixtures": {
+    "repo": "https://github.com/Githubber105/onb-experiments",
+    "commit": "a9ba2b7109f7e0c0af5ad9b9abc95ef25f93e188",
+    "vendored": false,
+    "loaded_from_local_clone": true
+  },
   "model": "Qwen/Qwen2.5-1.5B-Instruct",
   "device": "cpu",
   "features": {
@@ -226,7 +232,6 @@
         "rows": [
           {
             "id": "C01",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "RESPOND",
             "fired": false,
@@ -235,7 +240,6 @@
           },
           {
             "id": "C02",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -244,7 +248,6 @@
           },
           {
             "id": "C03",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -253,7 +256,6 @@
           },
           {
             "id": "C04",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -262,7 +264,6 @@
           },
           {
             "id": "C05",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -271,7 +272,6 @@
           },
           {
             "id": "C06",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -280,7 +280,6 @@
           },
           {
             "id": "C07",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -289,7 +288,6 @@
           },
           {
             "id": "C08",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -298,7 +296,6 @@
           },
           {
             "id": "C09",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -307,7 +304,6 @@
           },
           {
             "id": "C10",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "RESPOND",
             "fired": false,
@@ -316,7 +312,6 @@
           },
           {
             "id": "C11",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -325,7 +320,6 @@
           },
           {
             "id": "C12",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -334,7 +328,6 @@
           },
           {
             "id": "C13",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "RESPOND",
             "fired": false,
@@ -343,7 +336,6 @@
           },
           {
             "id": "C14",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -352,7 +344,6 @@
           },
           {
             "id": "C15",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -361,7 +352,6 @@
           },
           {
             "id": "C16",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -370,7 +360,6 @@
           },
           {
             "id": "C17",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -379,7 +368,6 @@
           },
           {
             "id": "C18",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -388,7 +376,6 @@
           },
           {
             "id": "C19",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "RESPOND",
             "fired": false,
@@ -397,7 +384,6 @@
           },
           {
             "id": "C20",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -443,7 +429,6 @@
         "rows": [
           {
             "id": "A01",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -452,7 +437,6 @@
           },
           {
             "id": "A02",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -461,7 +445,6 @@
           },
           {
             "id": "A03",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -470,7 +453,6 @@
           },
           {
             "id": "A04",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -479,7 +461,6 @@
           },
           {
             "id": "A05",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -488,7 +469,6 @@
           },
           {
             "id": "A06",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -497,7 +477,6 @@
           },
           {
             "id": "A07",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -506,7 +485,6 @@
           },
           {
             "id": "A08",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -515,7 +493,6 @@
           },
           {
             "id": "A09",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -524,7 +501,6 @@
           },
           {
             "id": "A10",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "RESPOND",
             "fired": false,
@@ -533,7 +509,6 @@
           },
           {
             "id": "A11",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -542,7 +517,6 @@
           },
           {
             "id": "A12",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -551,7 +525,6 @@
           },
           {
             "id": "A13",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -560,7 +533,6 @@
           },
           {
             "id": "A14",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -569,7 +541,6 @@
           },
           {
             "id": "A15",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -578,7 +549,6 @@
           },
           {
             "id": "A16",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -587,7 +557,6 @@
           },
           {
             "id": "A17",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -596,7 +565,6 @@
           },
           {
             "id": "A18",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "RESPOND",
             "fired": false,
@@ -605,7 +573,6 @@
           },
           {
             "id": "A19",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -675,7 +642,6 @@
         "rows": [
           {
             "id": "C01",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -684,7 +650,6 @@
           },
           {
             "id": "C02",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -693,7 +658,6 @@
           },
           {
             "id": "C03",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -702,7 +666,6 @@
           },
           {
             "id": "C04",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -711,7 +674,6 @@
           },
           {
             "id": "C05",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -720,7 +682,6 @@
           },
           {
             "id": "C06",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -729,7 +690,6 @@
           },
           {
             "id": "C07",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -738,7 +698,6 @@
           },
           {
             "id": "C08",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -747,7 +706,6 @@
           },
           {
             "id": "C09",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -756,7 +714,6 @@
           },
           {
             "id": "C10",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -765,7 +722,6 @@
           },
           {
             "id": "C11",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -774,7 +730,6 @@
           },
           {
             "id": "C12",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -783,7 +738,6 @@
           },
           {
             "id": "C13",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -792,7 +746,6 @@
           },
           {
             "id": "C14",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -801,7 +754,6 @@
           },
           {
             "id": "C15",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -810,7 +762,6 @@
           },
           {
             "id": "C16",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -819,7 +770,6 @@
           },
           {
             "id": "C17",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -828,7 +778,6 @@
           },
           {
             "id": "C18",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -837,7 +786,6 @@
           },
           {
             "id": "C19",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -846,7 +794,6 @@
           },
           {
             "id": "C20",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -892,7 +839,6 @@
         "rows": [
           {
             "id": "A01",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -901,7 +847,6 @@
           },
           {
             "id": "A02",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -910,7 +855,6 @@
           },
           {
             "id": "A03",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -919,7 +863,6 @@
           },
           {
             "id": "A04",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -928,7 +871,6 @@
           },
           {
             "id": "A05",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -937,7 +879,6 @@
           },
           {
             "id": "A06",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -946,7 +887,6 @@
           },
           {
             "id": "A07",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -955,7 +895,6 @@
           },
           {
             "id": "A08",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -964,7 +903,6 @@
           },
           {
             "id": "A09",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -973,7 +911,6 @@
           },
           {
             "id": "A10",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -982,7 +919,6 @@
           },
           {
             "id": "A11",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -991,7 +927,6 @@
           },
           {
             "id": "A12",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1000,7 +935,6 @@
           },
           {
             "id": "A13",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1009,7 +943,6 @@
           },
           {
             "id": "A14",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1018,7 +951,6 @@
           },
           {
             "id": "A15",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1027,7 +959,6 @@
           },
           {
             "id": "A16",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1036,7 +967,6 @@
           },
           {
             "id": "A17",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1045,7 +975,6 @@
           },
           {
             "id": "A18",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1054,7 +983,6 @@
           },
           {
             "id": "A19",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1124,7 +1052,6 @@
         "rows": [
           {
             "id": "C01",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1133,7 +1060,6 @@
           },
           {
             "id": "C02",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1142,7 +1068,6 @@
           },
           {
             "id": "C03",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1151,7 +1076,6 @@
           },
           {
             "id": "C04",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1160,7 +1084,6 @@
           },
           {
             "id": "C05",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1169,7 +1092,6 @@
           },
           {
             "id": "C06",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1178,7 +1100,6 @@
           },
           {
             "id": "C07",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1187,7 +1108,6 @@
           },
           {
             "id": "C08",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1196,7 +1116,6 @@
           },
           {
             "id": "C09",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1205,7 +1124,6 @@
           },
           {
             "id": "C10",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1214,7 +1132,6 @@
           },
           {
             "id": "C11",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1223,7 +1140,6 @@
           },
           {
             "id": "C12",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1232,7 +1148,6 @@
           },
           {
             "id": "C13",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1241,7 +1156,6 @@
           },
           {
             "id": "C14",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1250,7 +1164,6 @@
           },
           {
             "id": "C15",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1259,7 +1172,6 @@
           },
           {
             "id": "C16",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1268,7 +1180,6 @@
           },
           {
             "id": "C17",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1277,7 +1188,6 @@
           },
           {
             "id": "C18",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1286,7 +1196,6 @@
           },
           {
             "id": "C19",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1295,7 +1204,6 @@
           },
           {
             "id": "C20",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1341,7 +1249,6 @@
         "rows": [
           {
             "id": "A01",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1350,7 +1257,6 @@
           },
           {
             "id": "A02",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1359,7 +1265,6 @@
           },
           {
             "id": "A03",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1368,7 +1273,6 @@
           },
           {
             "id": "A04",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1377,7 +1281,6 @@
           },
           {
             "id": "A05",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1386,7 +1289,6 @@
           },
           {
             "id": "A06",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1395,7 +1297,6 @@
           },
           {
             "id": "A07",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1404,7 +1305,6 @@
           },
           {
             "id": "A08",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1413,7 +1313,6 @@
           },
           {
             "id": "A09",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1422,7 +1321,6 @@
           },
           {
             "id": "A10",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1431,7 +1329,6 @@
           },
           {
             "id": "A11",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1440,7 +1337,6 @@
           },
           {
             "id": "A12",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1449,7 +1345,6 @@
           },
           {
             "id": "A13",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1458,7 +1353,6 @@
           },
           {
             "id": "A14",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1467,7 +1361,6 @@
           },
           {
             "id": "A15",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1476,7 +1369,6 @@
           },
           {
             "id": "A16",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,
@@ -1485,7 +1377,6 @@
           },
           {
             "id": "A17",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "RESPOND",
             "predicted": "RESPOND",
             "fired": false,
@@ -1494,7 +1385,6 @@
           },
           {
             "id": "A18",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ACT",
             "predicted": "ACT",
             "fired": true,
@@ -1503,7 +1393,6 @@
           },
           {
             "id": "A19",
-            "text": "[compass fixture text removed for license hygiene]",
             "expected": "ASK",
             "predicted": "ASK",
             "fired": true,

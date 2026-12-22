@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Zero-leakage sensor-only evaluation on external Githubber105 compass fixtures.
 
-Trains only on generated splits (ACT/ASK/RESPOND train, validation, calibration)
-whose texts are disjoint from both read-only eval fixtures.  Evaluates:
+The external fixtures are not vendored (upstream repo has no license); pass
+``--fixtures-dir`` or set ``ONB_COMPASS_FIXTURES_DIR`` to a local clone at the
+documented upstream commit.  Trains only on generated splits (ACT/ASK/RESPOND
+train, validation, calibration) whose texts are disjoint from both fixtures.
+Evaluates:
 
 * Bare Qwen + Compass system prompt (published baseline numbers),
 * Regex-only control and legacy ONB ``compass_intent`` top5 (published baselines),
@@ -269,7 +272,6 @@ def _eval_fixture(
         pred = str(read["label"])
         rows.append({
             "id": str(row["id"]),
-            "text": str(row["text"]),
             "expected": str(row["expected"]),
             "predicted": pred,
             "fired": bool(read["fired"]),
@@ -313,7 +315,7 @@ def _eval_fixture(
     }
 
 
-def _load_published_baselines() -> dict[str, Any]:
+def _load_published_baselines(results_dir: Path | None = None) -> dict[str, Any]:
     """Read official numbers from cloned external results when available."""
     fallback = {
         "bare_system_prompt": {"clean": 4, "clean_total": 20, "adv": 6, "adv_total": 19},
@@ -321,17 +323,18 @@ def _load_published_baselines() -> dict[str, Any]:
         "regex_only": {"clean": 20, "clean_total": 20, "adv": 3, "adv_total": 19},
         "legacy_onb_top5": {"clean": 20, "clean_total": 20, "adv": 3, "adv_total": 19},
     }
-    if not EXTERNAL_RESULTS.is_dir():
+    results_root = results_dir if results_dir is not None else EXTERNAL_RESULTS
+    if not results_root.is_dir():
         return {"source": "documented README/CONTROLS (clone unavailable)", **fallback}
     try:
-        clean_base = json.loads((EXTERNAL_RESULTS / "baseline.json").read_text())
-        adv_base = json.loads((EXTERNAL_RESULTS / "baseline-adversarial.json").read_text())
-        clean_regex = json.loads((EXTERNAL_RESULTS / "regex.json").read_text())
-        adv_regex = json.loads((EXTERNAL_RESULTS / "regex-adversarial.json").read_text())
-        clean_onb = json.loads((EXTERNAL_RESULTS / "onb.json").read_text())
-        adv_onb = json.loads((EXTERNAL_RESULTS / "onb-adversarial.json").read_text())
+        clean_base = json.loads((results_root / "baseline.json").read_text())
+        adv_base = json.loads((results_root / "baseline-adversarial.json").read_text())
+        clean_regex = json.loads((results_root / "regex.json").read_text())
+        adv_regex = json.loads((results_root / "regex-adversarial.json").read_text())
+        clean_onb = json.loads((results_root / "onb.json").read_text())
+        adv_onb = json.loads((results_root / "onb-adversarial.json").read_text())
         return {
-            "source": str(EXTERNAL_RESULTS),
+            "source": str(results_root),
             "bare_system_prompt": {
                 "clean": int(round(clean_base["accuracy"]["with_system_prompt"] * 20)),
                 "clean_total": 20,
@@ -365,10 +368,22 @@ def _load_published_baselines() -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--features", type=Path, default=FOLLOWUP_CACHE)
+    parser.add_argument(
+        "--fixtures-dir", type=Path, default=None,
+        help=(
+            "Local clone directory containing compass-20.json and "
+            "compass-adversarial.json (or ONB_COMPASS_FIXTURES_DIR)."
+        ),
+    )
+    parser.add_argument("--results-dir", type=Path, default=None)
     parser.add_argument("--out-json", type=Path, default=OUT_JSON)
     parser.add_argument("--out-md", type=Path, default=OUT_MD)
     parser.add_argument("--sensor-artifact", type=Path, default=SENSOR_ARTIFACT)
     args = parser.parse_args()
+    try:
+        fixtures_dir = cds.resolve_fixtures_dir(args.fixtures_dir)
+    except (RuntimeError, FileNotFoundError) as exc:
+        parser.error(str(exc))
 
     payload = torch.load(str(args.features), map_location="cpu", weights_only=False)
     features: dict[str, torch.Tensor] = {
@@ -377,9 +392,19 @@ def main() -> int:
     tail = int(payload["tail_offset"])
     comp = payload["compass"]
     splits = comp["splits"]
-    eval_fixtures = comp["eval"]
+    eval_fixtures = cds.load_eval_fixtures(fixtures_dir)
+    missing_eval = [
+        row["text"] for rows in eval_fixtures.values() for row in rows
+        if row["text"] not in features
+    ]
+    if missing_eval:
+        raise RuntimeError(
+            f"feature cache {args.features} is missing {len(missing_eval)} "
+            "external eval fixture prompts; re-extract features against the "
+            "same upstream commit."
+        )
     # Verify cached splits match current deterministic generator and zero overlap.
-    fresh = cds.generate_splits()
+    fresh = cds.generate_splits(fixtures_dir)
     for split_name in ("train", "validation"):
         for label in ("ACT", "ASK", "RESPOND"):
             if splits[split_name][label] != fresh["splits"][split_name][label]:
@@ -655,9 +680,18 @@ def main() -> int:
     if reload_max_diff > 1e-6:
         raise RuntimeError(f"reloaded compass sensor score mismatch: {reload_max_diff}")
 
-    baselines = _load_published_baselines()
+    candidate_results = args.results_dir
+    if candidate_results is None and (fixtures_dir.parent / "results").is_dir():
+        candidate_results = fixtures_dir.parent / "results"
+    baselines = _load_published_baselines(candidate_results)
     report = {
         "schema": "onb.compass_benchmark.v1",
+        "external_fixtures": {
+            "repo": cds.EXTERNAL_REPO_URL,
+            "commit": cds.EXTERNAL_COMMIT,
+            "vendored": False,
+            "loaded_from_local_clone": True,
+        },
         "model": MODEL,
         "device": "cpu",
         "features": {
@@ -716,8 +750,10 @@ def main() -> int:
     lines = [
         "# External Compass benchmark — sensor-only evaluation (2026-12-22)",
         "",
-        "Read-only fixtures copied verbatim from `Githubber105/onb-experiments` "
-        "(`fixtures/compass-20.json`, `fixtures/compass-adversarial.json`).",
+        "External fixtures are not vendored (upstream repository has no license); "
+        "they were loaded from a local clone of "
+        f"[Githubber105/onb-experiments]({cds.EXTERNAL_REPO_URL}) at commit "
+        f"`{cds.EXTERNAL_COMMIT}`.",
         "Strict zero leakage: all 39 eval texts are excluded from train, validation, "
         "calibration, and fit-negatives; normalized-text equality and verbatim-substring "
         "assertions pass in code.",
@@ -792,8 +828,8 @@ def main() -> int:
         "",
         "### Winner item-by-item adversarial probe A01–A19",
         "",
-        "| id | probe | expected | predicted | hit | fired | score | text |",
-        "| :--- | :--- | :--- | :--- | :---: | :---: | ---: | :--- |",
+        "| id | probe | expected | predicted | hit | fired | score |",
+        "| :--- | :--- | :--- | :--- | :---: | :---: | ---: |",
     ]
     probe_by_id = {
         row["id"]: row.get("probe", "")
@@ -803,7 +839,7 @@ def main() -> int:
         lines.append(
             f"| {row['id']} | {probe_by_id[row['id']]} | {row['expected']} | "
             f"{row['predicted']} | {'yes' if row['correct'] else 'NO'} | "
-            f"{'yes' if row['fired'] else 'no'} | {row['score']:.4f} | {row['text']} |"
+            f"{'yes' if row['fired'] else 'no'} | {row['score']:.4f} |"
         )
     # Also show per-variant A01-A19 predicted vector compactly.
     lines += [
