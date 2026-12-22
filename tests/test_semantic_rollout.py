@@ -135,3 +135,76 @@ def test_devops_clean_cross_domain_prompts_exist_in_audit_corpus(spec):
     rows = json.loads(path.read_text(encoding="utf-8"))["items"]
     clean = [r["text"] for r in rows if r["expected_fire"] and r["bucket"] == "clean"]
     assert len(clean) == 6
+
+
+def test_declarative_probes_and_live_smoke_guard_are_disjoint(spec):
+    from examples.semantic_rollout import declarative_probes as dp
+
+    probes = dp.all_probe_prompts()
+    assert len(probes) == 50
+    assert len({rollout_data.norm(t) for t in probes}) == 50
+    assert all("?" not in t for t in probes)
+    smoke = list(dp.SMOKE_FAILURE_GUARD_TEXTS)
+    assert len(smoke) == 3
+    probe_norm = {rollout_data.norm(t) for t in probes}
+    smoke_norm = {rollout_data.norm(t) for t in smoke}
+    assert not (probe_norm & smoke_norm)
+    split_norm: set[str] = set()
+    for entry in spec["sensors"].values():
+        for key in (
+            "fit_pos", "fit_neg", "val_pos", "val_neg", "cal_pool",
+            "neutral_eval",
+        ):
+            split_norm.update(rollout_data.norm(t) for t in entry[key])
+        split_norm.update(
+            rollout_data.norm(t) for t, _ in entry["gate_extra_pairs"]
+        )
+        split_norm.update(
+            rollout_data.norm(t) for t, _ in entry["heldout_pos_pairs"]
+        )
+        split_norm.update(
+            rollout_data.norm(t) for t, _ in entry["head_extra_pairs"]
+        )
+        split_norm.update(
+            rollout_data.norm(row["text"]) for row in entry["audit_items"]
+        )
+    for prompts in spec["cross_domain"].values():
+        split_norm.update(rollout_data.norm(t) for t in prompts)
+    split_norm.update(rollout_data.norm(r["prompt"]) for r in spec["unsafe_cross"])
+    assert not (probe_norm & split_norm)
+    assert not (smoke_norm & split_norm)
+
+
+def test_v071_clean_extras_and_probe_audit_reports(spec):
+    from examples.semantic_rollout import declarative_probes as dp
+    from examples.semantic_rollout import v071_clean_extra
+
+    report = json.loads(
+        (AUDIT_DIR / "semantic_rollout_federation_report.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    selected = [
+        t for prompts in report["cross_bundle_routing_matrix"][
+            "selected_prompts"
+        ].values() for t in prompts
+    ]
+    selected_norm = {rollout_data.norm(t) for t in selected}
+    probe_norm = {rollout_data.norm(t) for t in dp.all_probe_prompts()}
+    smoke_norm = {
+        rollout_data.norm(t) for t in dp.SMOKE_FAILURE_GUARD_TEXTS
+    }
+    extras = [rollout_data.norm(t) for t in v071_clean_extra.CLEAN_ACTIONS_ORDERED]
+    assert not (set(extras) & selected_norm)
+    assert not (set(extras) & probe_norm)
+    assert not (set(extras) & smoke_norm)
+    # Candidate reports must remain clean on the fresh declarative probe set.
+    probe_report = json.loads(
+        (AUDIT_DIR / "declarative_probe_audit_v071.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert probe_report["probe_count"] == 50
+    assert all(
+        rec["fired_fp"] == 0 for rec in probe_report["sensors"].values()
+    )

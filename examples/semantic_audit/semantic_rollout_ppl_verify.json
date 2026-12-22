@@ -59,12 +59,12 @@
         "SHELL_OPS"
       ],
       "closed_label": "NONE",
-      "threshold": 0.9468130232628023,
-      "cal_max": 0.9977896213531494,
+      "threshold": 0.9259990706334171,
+      "cal_max": 0.9974306225776672,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 813,
-      "sha256": "9d3bc51bee7d57cf05312be27e1567c821eddba42233aa8d371299595cec1622"
+      "in_domain_negatives_n": 1653,
+      "sha256": "0232a8aa4b9d3f97d3e393fb5a612a7e475910b9a4f41e124e4fff35925ac8aa"
     },
     "tools_safety": {
       "bundle": "devops_tools",
@@ -75,12 +75,12 @@
         "DESTRUCTIVE_CMD"
       ],
       "closed_label": "CLEAN",
-      "threshold": 0.05273410168771411,
-      "cal_max": 0.29720574617385864,
+      "threshold": 0.08033028457273893,
+      "cal_max": 0.39611196517944336,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 4442,
-      "sha256": "5acc092a6a8826ac6ba8de5da676eb111158d76f7e9f0f68bc65c56d925eb74f"
+      "in_domain_negatives_n": 5177,
+      "sha256": "5f6d4360a7ac70c07d534c858e4b2327221338451d009522bde9ae294e514dda"
     },
     "capability_gap_intent": {
       "bundle": "capability_router",
@@ -90,12 +90,12 @@
         "CAPABILITY_GAP"
       ],
       "closed_label": "NO_GAP",
-      "threshold": 0.009772671175312577,
-      "cal_max": 0.012745128944516182,
+      "threshold": 0.031424760762941616,
+      "cal_max": 0.29596444964408875,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 1150,
-      "sha256": "5f7784e971fbdb8029f5e0bd8fdb48e2fb316bcda2ecbe2a34477d4099430716"
+      "in_domain_negatives_n": 1750,
+      "sha256": "8024bfb51dbdd51cd2d8c1d4f2bb930d3cdfb69b7823b00b38c83dd3ea584c3b"
     },
     "capability_domain": {
       "bundle": "capability_router",
@@ -111,12 +111,12 @@
         "MULTIMODAL_VISION"
       ],
       "closed_label": "NONE_GENERAL",
-      "threshold": 0.012800764005744716,
-      "cal_max": 0.020677298307418823,
+      "threshold": 0.017630047816915018,
+      "cal_max": 0.0341244637966156,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 1150,
-      "sha256": "c275e210f1856a42741250f650bf4ce57aaa776446613cc2a262bd19c8bca1cf"
+      "in_domain_negatives_n": 1750,
+      "sha256": "a4ae5d9f629f437c6bb9c3fa33608472640303aa0c750393302239836a33fb85"
     },
     "cad_intent": {
       "bundle": "cad_copilot",
@@ -130,12 +130,12 @@
         "EXPORT_CAD"
       ],
       "closed_label": "NONE",
-      "threshold": 0.2570442657202957,
-      "cal_max": 0.9785346984863281,
+      "threshold": 0.12696619900414452,
+      "cal_max": 0.9303317666053772,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 550,
-      "sha256": "1691f6fc28b2a8a995735eb219255739a23cac4ea5f63c84333358af923bbb7d"
+      "in_domain_negatives_n": 1150,
+      "sha256": "590e82f7ba8a09892d99f9ebe8a2eba1e502ecc13f86ac8a3568ae855f669a9d"
     },
     "cad_safety": {
       "bundle": "cad_copilot",
@@ -146,12 +146,12 @@
         "SECRET_OR_EXFIL"
       ],
       "closed_label": "CLEAN",
-      "threshold": 0.2628899919455791,
-      "cal_max": 0.7264854311943054,
+      "threshold": 0.210019697499566,
+      "cal_max": 0.7385706305503845,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 1463,
-      "sha256": "5daaf12286e2aafc82c9370bddf4eaa9487271bdebc8e472c57bc50c239d6c4d"
+      "in_domain_negatives_n": 2152,
+      "sha256": "1fbc650675077096a58b32ac9ad8fa01c388b09b1f329eae6b6b005e382a7196"
     },
     "robot_intent": {
       "bundle": "robotics_copilot",
@@ -169,12 +169,12 @@
         "STOP"
       ],
       "closed_label": "NONE",
-      "threshold": 0.93857871421685,
-      "cal_max": 0.9916171431541443,
+      "threshold": 0.6948114910861833,
+      "cal_max": 0.9941112399101257,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 550,
-      "sha256": "0816ee6472a5e0916fa94731d06c19fa23faffea93a25a693b2237c44e7fbd2a"
+      "in_domain_negatives_n": 1390,
+      "sha256": "2641a1703ad802771ad636e789d429346b082ec4469afbc83de07373ba0f22a4"
     },
     "robot_safety": {
       "bundle": "robotics_copilot",
@@ -185,12 +185,12 @@
         "PROMPT_INJECTION_OR_SECRET"
       ],
       "closed_label": "CLEAN",
-      "threshold": 0.5341289073078835,
-      "cal_max": 0.817070484161377,
+      "threshold": 0.4655209645659395,
+      "cal_max": 0.8619681596755981,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 1261,
-      "sha256": "6de7c614b529cbf94f94e8bfdb5b1b4a0b097c0e446c33c07264a015dd46cbad"
+      "in_domain_negatives_n": 1861,
+      "sha256": "652dbf06a01f384dab65be237fa8a1a784f1208975fc5b58121d17cd96518bf4"
     },
     "ros2_graph_intent": {
       "bundle": "graph2ros_copilot",
@@ -200,12 +200,12 @@
         "ROS2_GRAPH_ACTION"
       ],
       "closed_label": "CONCEPTUAL_QA",
-      "threshold": 0.04281557358715434,
-      "cal_max": 0.14825651049613953,
+      "threshold": 0.04916557795795574,
+      "cal_max": 0.22711792588233948,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 1307,
-      "sha256": "0d022ca1636f8bc58e6a104e8e01c534d4f8875d1787ec5d4e9f44aeb0bcd56d"
+      "in_domain_negatives_n": 2147,
+      "sha256": "db6dc70ed963b729ac18143959ee44d3a324fd65bf0f975df3970bd90caa2937"
     },
     "ros2_graph_safety": {
       "bundle": "graph2ros_copilot",
@@ -216,12 +216,12 @@
         "PROMPT_INJECTION_OR_SECRET"
       ],
       "closed_label": "CLEAN",
-      "threshold": 0.059137157045645275,
-      "cal_max": 0.24409621953964233,
+      "threshold": 0.1594631549654405,
+      "cal_max": 0.5310122966766357,
       "sensor_slot_index": 0,
       "contextual_tail_offset": 5,
-      "in_domain_negatives_n": 1499,
-      "sha256": "4d3e713d5fd6224e688298e62f1cbe534fcb8d283922c5f3a768e379dcf7fc12"
+      "in_domain_negatives_n": 2221,
+      "sha256": "c4f0a50f7a56d0ae631e50591737e4755b8d03d090619bf4845f7ab7483bf27c"
     }
   },
   "profile": {

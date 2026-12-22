@@ -7,8 +7,8 @@
 
 | sensor | head/margin | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC | recall@1% | score0 | cal_max | thr |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `capability_gap_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.0127 | 0.0098 |
-| `capability_domain` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 2/350 (0.57%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.0207 | 0.0128 |
+| `capability_gap_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.2960 | 0.0314 |
+| `capability_domain` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 3/350 (0.86%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.0341 | 0.0176 |
 
 ## Baseline comparison
 
@@ -17,7 +17,7 @@
 | system | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Regex-only control | 100.00% | 25.00% | 100.00% | 0/350 | 62.50% | n/a |
-| Legacy top5 0.6.x | 100.00% | 25.00% | 100.00% | 0/350 | 62.50% | 0.479 |
+| Legacy top5 0.6.x | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 | New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 
 ### capability_domain
@@ -25,8 +25,8 @@
 | system | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Regex-only control | 100.00% | 21.88% | 100.00% | 0/350 | 66.67% | n/a |
-| Legacy top5 0.6.x | 100.00% | 21.88% | 100.00% | 0/350 | 66.67% | 0.530 |
-| New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 2/350 | 100.00% | 1.000 |
+| Legacy top5 0.6.x | 100.00% | 100.00% | 0.00% | 2/350 | 100.00% | 1.000 |
+| New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 3/350 | 100.00% | 1.000 |
 
 Per-class accuracy: `{"EXACT_CAD_GEOMETRY": 1.0, "UNIT_SYMBOLIC_MATH": 0.6666666666666666, "DIAGRAM_CODEGEN": 1.0, "SHELL_VALIDATION": 0.6666666666666666, "ROBOTICS_3D_KINEMATICS": 1.0, "EXACT_SQL_TABULAR": 1.0, "MULTIMODAL_VISION": 1.0, "NONE_GENERAL": 1.0}`
 

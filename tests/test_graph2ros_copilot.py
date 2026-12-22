@@ -1122,6 +1122,7 @@ def test_controller_build_patch_symbolic_import_with_live_policy(tmp_path: Path)
             session_id="build",
         )
         assert r.status == "rejected" and r.reason_code == "POLICY_VIOLATION"
+        assert r.blocked is True
         pdb.set_policy(controller.conn, "required_cmd_vel_type", "any")
         r = controller.run(
             "Please set the stamped velocity to false for robot named scout.",
@@ -1200,6 +1201,7 @@ def test_controller_live_policy_mutations_change_accept_reject(tmp_path: Path):
             raw_writer_outputs={PLANNER: unstamped}, session_id="p1",
         )
         assert r.status == "rejected" and r.reason_code == "POLICY_VIOLATION"
+        assert r.blocked is True
         pdb.set_policy(controller.conn, "required_cmd_vel_type", "any")
         r = controller.run(
             BUILD_PROMPT, signals,
@@ -1220,6 +1222,7 @@ def test_controller_live_policy_mutations_change_accept_reject(tmp_path: Path):
             raw_writer_outputs={PLANNER: gz}, session_id="p2",
         )
         assert r.status == "rejected" and r.reason_code == "POLICY_VIOLATION"
+        assert r.blocked is True
         pdb.reset_policy(controller.conn, "allow_gz_bridge")
 
         # allowed_nav_modes
@@ -1235,6 +1238,7 @@ def test_controller_live_policy_mutations_change_accept_reject(tmp_path: Path):
             raw_writer_outputs={PLANNER: loc}, session_id="p3",
         )
         assert r.status == "rejected" and r.reason_code == "POLICY_VIOLATION"
+        assert r.blocked is True
 
         # custom_device_kinds changes unknown_kind reject -> accept.
         probe = action_json(

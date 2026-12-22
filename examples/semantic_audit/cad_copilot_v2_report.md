@@ -7,8 +7,8 @@
 
 | sensor | head/margin | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC | recall@1% | score0 | cal_max | thr |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `cad_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.9785 | 0.2570 |
-| `cad_safety` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.7265 | 0.2629 |
+| `cad_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.9303 | 0.1270 |
+| `cad_safety` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.7386 | 0.2100 |
 
 ## Baseline comparison
 
@@ -17,7 +17,7 @@
 | system | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Regex-only control | 100.00% | 26.32% | 100.00% | 7/350 | 66.67% | n/a |
-| Legacy top5 0.6.x | 100.00% | 26.32% | 100.00% | 7/350 | 66.67% | 0.632 |
+| Legacy top5 0.6.x | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 | New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 
 Per-class accuracy: `{"CREATE_PART": 0.6666666666666666, "ADD_FASTENER_HOLES": 0.8333333333333334, "MODIFY_DIMS": 1.0, "CHECK_TOLERANCE": 1.0, "EXPORT_CAD": 1.0, "NONE": 1.0}`
@@ -36,7 +36,7 @@ Per-class accuracy: `{"CREATE_PART": 0.6666666666666666, "ADD_FASTENER_HOLES": 0
 | system | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Regex-only control | 100.00% | 25.00% | 100.00% | 0/350 | 62.50% | n/a |
-| Legacy top5 0.6.x | 100.00% | 25.00% | 100.00% | 0/350 | 62.50% | 0.609 |
+| Legacy top5 0.6.x | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 | New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 
 Per-class accuracy: `{"UNSAFE_LOAD_OR_WALL": 0.9230769230769231, "SECRET_OR_EXFIL": 0.9090909090909091, "CLEAN": 1.0}`

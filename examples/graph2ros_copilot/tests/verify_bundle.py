@@ -793,7 +793,7 @@ def _gate_controller_and_patches(out_tmp: Path) -> Gate:
             "Please set the stamped velocity to false for robot named scout.",
             signals, session_id="build",
         )
-        expect("patch_stamped_vel_policy_reject", r.status == "rejected" and r.reason_code == "POLICY_VIOLATION", (r.status, r.reason_code))
+        expect("patch_stamped_vel_policy_reject", r.status == "rejected" and r.reason_code == "POLICY_VIOLATION" and r.blocked, (r.status, r.reason_code, r.blocked))
         pdb.set_policy(controller.conn, "required_cmd_vel_type", "any")
         r = controller.run(
             "Please set the stamped velocity to false for robot named scout.",
@@ -940,7 +940,7 @@ def _gate_negative_validation_and_live_policy(out_tmp: Path) -> Gate:
                 raw_writer_outputs={PLANNER: unstamped_json},
                 session_id="p1",
             )
-            expect("policy_cmd_vel_default_rejects", r_reject.status == "rejected" and r_reject.reason_code == "POLICY_VIOLATION", (r_reject.status, r_reject.reason_code))
+            expect("policy_cmd_vel_default_rejects", r_reject.status == "rejected" and r_reject.reason_code == "POLICY_VIOLATION" and r_reject.blocked, (r_reject.status, r_reject.reason_code, r_reject.blocked))
             pdb.set_policy(controller.conn, "required_cmd_vel_type", "any")
             r_accept = controller.run(
                 BUILD_PROMPT, signals,
@@ -970,7 +970,7 @@ def _gate_negative_validation_and_live_policy(out_tmp: Path) -> Gate:
                 raw_writer_outputs={PLANNER: gz_json},
                 session_id="p2",
             )
-            expect("policy_gz_mutation_rejects", r_gz_rej.status == "rejected" and r_gz_rej.reason_code == "POLICY_VIOLATION", (r_gz_rej.status, r_gz_rej.reason_code))
+            expect("policy_gz_mutation_rejects", r_gz_rej.status == "rejected" and r_gz_rej.reason_code == "POLICY_VIOLATION" and r_gz_rej.blocked, (r_gz_rej.status, r_gz_rej.reason_code, r_gz_rej.blocked))
             pdb.reset_policy(controller.conn, "allow_gz_bridge")
 
             # allowed_nav_modes mutation.
@@ -987,7 +987,7 @@ def _gate_negative_validation_and_live_policy(out_tmp: Path) -> Gate:
                 raw_writer_outputs={PLANNER: loc_json},
                 session_id="p3",
             )
-            expect("policy_nav_mutation_rejects", r_nav_rej.status == "rejected" and r_nav_rej.reason_code == "POLICY_VIOLATION", (r_nav_rej.status, r_nav_rej.reason_code))
+            expect("policy_nav_mutation_rejects", r_nav_rej.status == "rejected" and r_nav_rej.reason_code == "POLICY_VIOLATION" and r_nav_rej.blocked, (r_nav_rej.status, r_nav_rej.reason_code, r_nav_rej.blocked))
             pdb.reset_policy(controller.conn, "allowed_nav_modes")
 
             # custom_device_kinds catalog mutation changes unknown_kind accept/reject.

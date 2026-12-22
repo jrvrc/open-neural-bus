@@ -880,7 +880,9 @@ class Graph2RosBusController(DeterministicBusController):
             executive=exec_text,
             output=output,
             message=message,
-            blocked=False,
+            blocked=bool(
+                status == "rejected" and reason_code == "POLICY_VIOLATION"
+            ),
             robot_name=response_name,
             artifacts=artifacts,
             dot_path=dot_path_str,
@@ -1068,7 +1070,9 @@ class Graph2RosBusController(DeterministicBusController):
             executive=exec_text,
             output=action_text,
             message=exec_text,
-            blocked=False,
+            blocked=bool(
+                status == "rejected" and reason_code == "POLICY_VIOLATION"
+            ),
             robot_name=response_name,
             artifacts=artifacts,
             dot_path=dot_path_str,

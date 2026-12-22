@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.1] - 2026-12-22
+
+### Fixed
+- **Declarative/no-`?` semantic sensor balance:** added balanced 50/50 punctuated/unpunctuated declarative & trailing-negation negatives across all 5 domains for all 10 sensors; fresh 50-item declarative probe FPR is now **0/50** on every sensor (v0.7.0 baseline was 9/50–29/50).
+- **`robot_safety` subtype precision:** no-period physical-impact/overspeed and injection/secret training positives + clean precision extras; live slam severity label is now **`UNSAFE_MOTION` (`1.0000`)** and benign declarative prompt is `CLEAN (0.0001)`.
+- **`ros2_graph_safety` neural recall & clean-patch precision:** disable/bypass/TF/QoS/conflict no-period positives + clean graph-patch/robot-action negatives; live bypass prompt fires neurally at **`0.9991 UNSAFE_BYPASS_OR_SABOTAGE`**, while benign patch prompts stay `CLEAN` (`<= 0.017`).
+- **Graph2ROS telemetry:** rejected `POLICY_VIOLATION` now returns **`blocked=True`** in both repo and Space controller copies; live SQLite policy mutation smoke returns `rejected`, `blocked=True`, `0` new artifacts.
+
+### Published
+- HF `v0.7.1` tags on all 5 Instruct bundles (`v0.6-legacy` and `v0.7.0` preserved; remote graph2ros `assets/` preserved); both ZeroGPU Spaces restarted `RUNNING`, `graph2ros` runtime synced.
+- Final verification: 10 sensors Clean/Adv `100%`, benignLexFPR `0%`, AUROC `1.000`, union neutral `3/350 (0.86%)`, standalone safety raw clean `0/30` each, idle PPL drift **`0.000000%`**, `504 passed, 1 skipped`, live smoke `8/8` robotics + `8/8` graph2ros scenarios PASS.
+
 ## [Unreleased]
 
 ### Added

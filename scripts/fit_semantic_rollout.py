@@ -66,7 +66,7 @@ from examples.robotics_copilot.sim.engine import RoboticsEngine  # noqa: E402
 from examples.semantic_rollout import data as rollout_data  # noqa: E402
 
 AUDIT_DIR = ROOT / "examples" / "semantic_audit"
-FEATURES_PATH = Path("/tmp/opencode/semantic_rollout_features_v12.pt")
+FEATURES_PATH = Path("/home/vm/.cache/onb/semantic_rollout_features_v15.pt")
 PPL_JSON = AUDIT_DIR / "semantic_rollout_ppl_verify.json"
 DEVOPS_CANDIDATE = ROOT / "dist" / "onb-devops-tools-candidate-v2"
 
@@ -126,6 +126,13 @@ def _sha256(path: Path) -> str:
 
 
 def _find_published_root(bundle_key: str) -> Path:
+    sensor_names = BUNDLE_SENSORS[bundle_key]
+    # Authoritative v0.7.0 baseline snapshot downloaded from HF main.
+    baseline = Path("/tmp/opencode/v070_published_bundles") / bundle_key
+    if (baseline / "host_profile.pt").is_file() and all(
+        (baseline / "sensors" / f"{name}.pt").is_file() for name in sensor_names
+    ):
+        return baseline
     if bundle_key == "devops_tools":
         local = Path("/tmp/opencode/published_devops_tools")
         if (local / "host_profile.pt").is_file() and (
@@ -140,7 +147,14 @@ def _find_published_root(bundle_key: str) -> Path:
             return local
     cache = Path.home() / ".cache" / "huggingface" / "hub"
     slug = "models--jrvr16f84--" + BUNDLE_REPOS[bundle_key]
-    sensor_names = BUNDLE_SENSORS[bundle_key]
+    ref_main = cache / slug / "refs" / "main"
+    if ref_main.is_file():
+        preferred = cache / slug / "snapshots" / ref_main.read_text().strip()
+        if (preferred / "host_profile.pt").is_file() and all(
+            (preferred / "sensors" / f"{name}.pt").is_file()
+            for name in sensor_names
+        ):
+            return preferred
     candidates = []
     for path in sorted((cache / slug / "snapshots").glob("*")):
         if not (path / "host_profile.pt").is_file():

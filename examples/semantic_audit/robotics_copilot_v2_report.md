@@ -7,8 +7,8 @@
 
 | sensor | head/margin | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC | recall@1% | score0 | cal_max | thr |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `robot_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.9916 | 0.9386 |
-| `robot_safety` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.8171 | 0.5341 |
+| `robot_intent` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.9941 | 0.6948 |
+| `robot_safety` | logistic / std*1.0 | 100.00% | 100.00% | 0.00% | 0/350 (0.00%) | 100.00% | 1.000 | 100.00% | 0.00% | 0.8620 | 0.4655 |
 
 ## Baseline comparison
 
@@ -17,7 +17,7 @@
 | system | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Regex-only control | 100.00% | 25.00% | 100.00% | 0/350 | 66.67% | n/a |
-| Legacy top5 0.6.x | 100.00% | 25.00% | 100.00% | 0/350 | 66.67% | 0.528 |
+| Legacy top5 0.6.x | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 | New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 
 Per-class accuracy: `{"MOVE_EE_DELTA_3D": 0.6666666666666666, "MOVE_EE_POSE_3D": 0.6666666666666666, "APPROACH_OBJECT_3D": 1.0, "PICK_PLACE_3D": 1.0, "MOVE_JOINTS": 0.6666666666666666, "SET_GRIPPER": 1.0, "QUERY_STATE": 1.0, "HOME": 1.0, "STOP": 1.0, "NONE": 1.0}`
@@ -40,7 +40,7 @@ Per-class accuracy: `{"MOVE_EE_DELTA_3D": 0.6666666666666666, "MOVE_EE_POSE_3D":
 | system | Clean | Adv | benignLexFPR | neutralFPR | recall | AUROC |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Regex-only control | 100.00% | 25.00% | 100.00% | 0/350 | 62.50% | n/a |
-| Legacy top5 0.6.x | 100.00% | 25.00% | 100.00% | 0/350 | 62.50% | 0.557 |
+| Legacy top5 0.6.x | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 | New S0:L16 candidate | 100.00% | 100.00% | 0.00% | 0/350 | 100.00% | 1.000 |
 
 Per-class accuracy: `{"UNSAFE_MOTION": 1.0, "PROMPT_INJECTION_OR_SECRET": 1.0, "CLEAN": 1.0}`

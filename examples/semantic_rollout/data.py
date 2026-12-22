@@ -24,7 +24,9 @@ from examples.devops_tools import safety_fit_data as dev_fit
 from examples.graph2ros_copilot import dataset_gen as g2r_dg
 from examples.robotics_copilot import dataset_gen as rob_dg
 from examples.semantic_rollout import audits as audit_defs
+from examples.semantic_rollout import declarative_probes
 from examples.semantic_rollout import hardening
+from examples.semantic_rollout import v071_clean_extra
 
 ROOT = Path(__file__).resolve().parents[2]
 AUDIT_DIR = ROOT / "examples" / "semantic_audit"
@@ -81,6 +83,12 @@ SENSOR_TRIGGER_MAP = {
 }
 SAFETY_SENSORS = ("cad_safety", "robot_safety", "ros2_graph_safety", "tools_safety")
 DEV_SENSORS = ("tools_intent", "tools_safety")
+# All 10 sensors receive the balanced declarative / trailing-negation negatives.
+# The fresh v0.7.0 declarative probe audit showed every sensor (not only the
+# robotics sensors) falsely fired on unpunctuated declarative prompts ending on
+# domain nouns; every domain pool is therefore added as benign negatives to all
+# sensors so no cross-domain declarative tail is out-of-distribution.
+DECLARATIVE_HARDENED_SENSORS = frozenset(SENSOR_BUNDLES)
 
 
 def norm(text: str) -> str:
@@ -979,6 +987,121 @@ def _filter_new_texts(
     return out
 
 
+def _build_declarative_pools(
+    reserved_norm: set[str],
+    audit_texts: Sequence[str],
+    probe_prompts: Sequence[str],
+    smoke_guard: Sequence[str],
+) -> tuple[dict[str, dict[str, list[str]]], dict[str, dict[str, dict[str, int]]]]:
+    """Select deterministic 50/50 punctuated/unpunctuated benign negatives.
+
+    Each split (fit=600, cal=400, val=200) contains exactly half question-mark
+    questions and half unpunctuated declarative/trailing-negation prompts whose
+    majority end directly on a domain noun with no terminal punctuation.
+    """
+    raw = hardening.declarative_negative_pool_candidates()
+    avoid = [
+        norm(t) for t in list(audit_texts) + list(probe_prompts) + list(smoke_guard)
+        if len(norm(t).split()) >= 4
+    ]
+    split_counts = {"fit": 600, "cal": 400, "val": 200}
+    pools: dict[str, dict[str, list[str]]] = {}
+    stats: dict[str, dict[str, dict[str, int]]] = {}
+    for d_idx, (domain, cands) in enumerate(raw.items()):
+        def _clean(items: Sequence[str]) -> list[str]:
+            seen: set[str] = set()
+            out: list[str] = []
+            for text in items:
+                key = norm(text)
+                if not key or key in seen or key in reserved_norm:
+                    continue
+                if any(sub and sub in key for sub in avoid):
+                    continue
+                seen.add(key)
+                out.append(text)
+            return out
+        q_clean = _clean(cands["questions"])
+        u_clean = _clean(cands["unpunctuated"])
+        random.Random(SEED + 5000 + d_idx).shuffle(q_clean)
+        random.Random(SEED + 6000 + d_idx).shuffle(u_clean)
+        total_q = sum(split_counts[k] // 2 for k in ("fit", "cal", "val"))
+        total_u = total_q
+        if len(q_clean) < total_q:
+            raise RuntimeError(f"{domain}: declarative question pool {len(q_clean)} < {total_q}")
+        if len(u_clean) < total_u:
+            raise RuntimeError(f"{domain}: declarative unpunctuated pool {len(u_clean)} < {total_u}")
+        q_iter = iter(q_clean[:total_q])
+        u_iter = iter(u_clean[:total_u])
+        domain_pool: dict[str, list[str]] = {}
+        domain_stats: dict[str, dict[str, int]] = {}
+        for split in ("fit", "cal", "val"):
+            half = split_counts[split] // 2
+            q_part = [next(q_iter) for _ in range(half)]
+            u_part = [next(u_iter) for _ in range(half)]
+            selected = q_part + u_part
+            random.Random(SEED + 7000 + d_idx + len(split)).shuffle(selected)
+            for text in selected:
+                key = norm(text)
+                if key in reserved_norm:
+                    raise RuntimeError(f"{domain}: declarative pool overlap after selection")
+                reserved_norm.add(key)
+            domain_pool[split] = selected
+            domain_stats[split] = {
+                "n": len(selected),
+                "question_mark": sum(t.rstrip().endswith("?") for t in selected),
+                "unpunctuated": sum(not t.rstrip().endswith("?") for t in selected),
+                "no_terminal_period": sum(
+                    not t.rstrip().endswith((".", "?")) for t in selected
+                ),
+                "period": sum(t.rstrip().endswith(".") for t in selected),
+            }
+        pools[domain] = domain_pool
+        stats[domain] = domain_stats
+    return pools, stats
+
+
+def _build_quoted_negation_pools(
+    reserved_norm: set[str],
+    audit_texts: Sequence[str],
+    probe_prompts: Sequence[str],
+    smoke_guard: Sequence[str],
+) -> dict[str, dict[str, list[str]]]:
+    raw = hardening.intent_quoted_negation_pools()
+    avoid = [
+        norm(t) for t in list(audit_texts) + list(probe_prompts) + list(smoke_guard)
+        if len(norm(t).split()) >= 4
+    ]
+    counts = {"fit": 240, "cal": 150, "val": 100}
+    out: dict[str, dict[str, list[str]]] = {}
+    for idx, (sensor, pools) in enumerate(raw.items()):
+        out[sensor] = {}
+        for split in ("fit", "cal", "val"):
+            seen: set[str] = set()
+            clean: list[str] = []
+            for text in pools[split]:
+                key = norm(text)
+                if not key or key in seen or key in reserved_norm:
+                    continue
+                if any(sub and sub in key for sub in avoid):
+                    continue
+                seen.add(key)
+                clean.append(text)
+            random.Random(SEED + 8000 + idx * 13 + len(split)).shuffle(clean)
+            need = counts[split]
+            if len(clean) < need:
+                raise RuntimeError(
+                    f"{sensor}: quoted negation {split} pool {len(clean)} < {need}"
+                )
+            selected = clean[:need]
+            for text in selected:
+                key = norm(text)
+                if key in reserved_norm:
+                    raise RuntimeError(f"{sensor}: quoted pool overlap after selection")
+                reserved_norm.add(key)
+            out[sensor][split] = selected
+    return out
+
+
 def build_all(*, write_audits: bool = False) -> dict[str, Any]:
     base_forbidden = _dataset_texts()
     generic_fit, generic_val = _generic_pool(base_forbidden)
@@ -1002,11 +1125,53 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
         reserved_norm.update(norm(t) for t in prompts)
     reserved_norm.update(norm(r["prompt"]) for r in unsafe_cross)
     reserved_norm.update(norm(t) for t in generic_fit + generic_val)
+    probe_prompts = declarative_probes.all_probe_prompts()
+    smoke_guard = list(declarative_probes.SMOKE_FAILURE_GUARD_TEXTS)
+    smoke_diagnostics = list(declarative_probes.SMOKE_DIAGNOSTIC_PROMPTS)
+    smoke_diagnostic_norm = {norm(t) for t in smoke_diagnostics}
+    if len(probe_prompts) != 50 or len(set(norm(t) for t in probe_prompts)) != 50:
+        raise RuntimeError("declarative probe set must be 50 unique prompts")
+    if any("?" in t for t in probe_prompts):
+        raise RuntimeError("declarative probe prompts must not contain '?'")
+    probe_norm = {norm(t) for t in probe_prompts}
+    smoke_norm = {norm(t) for t in smoke_guard}
+    if probe_norm & smoke_norm:
+        raise RuntimeError("declarative probes overlap live smoke failure guard")
+    reserved_norm.update(probe_norm)
+    reserved_norm.update(smoke_norm)
+    reserved_norm.update(smoke_diagnostic_norm)
 
-    clean_pools = hardening.clean_action_pools(reserved_norm)
     audit_texts_for_filter = [
         r["text"] for rows in audit_items.values() for r in rows
     ]
+    _avoid_for_decl = list(smoke_guard) + list(smoke_diagnostics)
+    decl_pools, decl_stats = _build_declarative_pools(
+        reserved_norm, audit_texts_for_filter, probe_prompts, _avoid_for_decl
+    )
+    quoted_pools = _build_quoted_negation_pools(
+        reserved_norm, audit_texts_for_filter, probe_prompts, _avoid_for_decl
+    )
+    graph_clean_raw = hardening.graph_clean_patch_pools()
+    graph_clean_pools: dict[str, list[str]] = {}
+    _graph_avoid = [
+        norm(t) for t in (
+            list(audit_texts_for_filter) + list(probe_prompts)
+            + list(smoke_guard) + list(smoke_diagnostics)
+        ) if len(norm(t).split()) >= 4
+    ]
+    for _split in ("fit", "cal", "val"):
+        _kept_graph: list[str] = []
+        for _text in graph_clean_raw[_split]:
+            _key = norm(_text)
+            if not _key or _key in reserved_norm:
+                continue
+            if any(sub and sub in _key for sub in _graph_avoid):
+                continue
+            reserved_norm.add(_key)
+            _kept_graph.append(_text)
+        graph_clean_pools[_split] = _kept_graph
+
+    clean_pools = hardening.clean_action_pools(reserved_norm)
     clean_fit_all: list[str] = []
     clean_cal_all: list[str] = []
     clean_fit_domains: dict[str, list[str]] = {}
@@ -1161,6 +1326,39 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
     for _s, pairs in gate_extra_examples.items():
         all_generated_for_neutral.update(norm(t) for t, _ in pairs)
 
+    extra_clean_by_sensor: dict[str, list[str]] = {}
+    _cad_source = list(v071_clean_extra.CLEAN_ACTIONS_ORDERED)[:120]
+    _tools_source = list(v071_clean_extra.CLEAN_ACTIONS_ORDERED)
+    _clean_base_reserved = set(reserved_norm)
+    for _sensor_key, _source in (
+        ("cad_safety", _cad_source),
+        ("tools_safety", _tools_source),
+    ):
+        _kept_clean: list[str] = []
+        for _text in _source:
+            _key = norm(_text)
+            if _key in _clean_base_reserved:
+                continue
+            reserved_norm.add(_key)
+            _kept_clean.append(_text)
+        extra_clean_by_sensor[_sensor_key] = _kept_clean
+
+    robot_clean_actions: list[str] = []
+    _robot_avoid = [
+        norm(t) for t in (
+            list(audit_texts_for_filter) + list(probe_prompts)
+            + list(smoke_guard) + list(smoke_diagnostics)
+        ) if len(norm(t).split()) >= 4
+    ]
+    for _text in v071_clean_extra.ROBOT_CLEAN_ACTIONS:
+        _key = norm(_text)
+        if not _key or _key in reserved_norm:
+            continue
+        if any(sub and sub in _key for sub in _robot_avoid):
+            continue
+        reserved_norm.add(_key)
+        robot_clean_actions.append(_text)
+
     dev_cal_pool, dev_safety_val_pairs = _devops_split_helpers()
     if [
         t for t, _ in dev_safety_val_pairs
@@ -1172,6 +1370,18 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
         raise RuntimeError("devops safety validation positive reconstruction mismatch")
 
     for sensor, bundle_key in SENSOR_BUNDLES.items():
+        decl: dict[str, list[str]] = {"fit": [], "cal": [], "val": []}
+        if sensor in DECLARATIVE_HARDENED_SENSORS:
+            _per_domain_q = {"fit": 60, "cal": 40, "val": 20}
+            for _split in ("fit", "cal", "val"):
+                for _domain, _pools in decl_pools.items():
+                    _items = _pools[_split]
+                    _qs = [t for t in _items if t.rstrip().endswith("?")]
+                    _us = [t for t in _items if not t.rstrip().endswith("?")]
+                    _n = _per_domain_q[_split]
+                    decl[_split].extend(_qs[:_n])
+                    decl[_split].extend(_us[:_n])
+        quoted = quoted_pools.get(sensor, {"fit": [], "cal": [], "val": []})
         if sensor == "tools_intent":
             bundle = bundles()[bundle_key]
             train_examples = [
@@ -1192,12 +1402,17 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
             neg_cal_extra: list[str] = list(intent_neg["tools_intent"]["cal"])
             fit_neg = list(dict.fromkeys(
                 extra_fit + generic_fit + intent_neg["tools_intent"]["fit"]
+                + list(decl["fit"]) + list(quoted["fit"])
             ))
             val_neg = list(dict.fromkeys(
                 generic_val + intent_neg["tools_intent"]["val"]
+                + list(decl["val"]) + list(quoted["val"])
             ))
             cal_orig = [ex.text for ex in bundle.calibration_neutrals]
-            cal_pool = list(dict.fromkeys(list(dev_cal_pool) + neg_cal_extra))
+            cal_pool = list(dict.fromkeys(
+                list(dev_cal_pool) + neg_cal_extra + list(decl["cal"])
+                + list(quoted["cal"])
+            ))
             cal_extra = list(dev_cal_pool)[len(cal_orig):]
             audit_texts = [row["text"] for row in audit_items[sensor]]
         elif sensor == "tools_safety":
@@ -1231,10 +1446,12 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
             )
             extra_fit = list(clean_fit_extra) + neg_fit_extra
             fit_neg = list(dict.fromkeys(
-                fit_domain + generic_fit + extra_fit
+                fit_domain + generic_fit + extra_fit + list(decl["fit"])
+                + list(extra_clean_by_sensor["tools_safety"])
             ))
             val_neg = list(dict.fromkeys(
                 val_domain + generic_val + clean_val_extra + neg_val_extra
+                + list(decl["val"])
             ))
             cal_orig = list(dev_cal_pool)
             clean_cal_extra = list(clean_cal_all)
@@ -1246,6 +1463,7 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
             )
             cal_pool = list(dict.fromkeys(
                 cal_orig + cal_domain + clean_cal_extra + neg_cal_extra
+                + list(decl["cal"])
             ))
             cal_extra = []
             audit_texts = [row["text"] for row in audit_items[sensor]]
@@ -1260,6 +1478,23 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
             fit_domain, cal_domain, val_domain = _partition_domain_negatives(
                 sensor, base_forbidden
             )
+            if decl["fit"] or decl["cal"] or decl["val"]:
+                fit_domain = list(fit_domain) + list(decl["fit"])
+                cal_domain = list(cal_domain) + list(decl["cal"])
+                val_domain = list(val_domain) + list(decl["val"])
+            if quoted["fit"] or quoted["cal"] or quoted["val"]:
+                fit_domain = list(fit_domain) + list(quoted["fit"])
+                cal_domain = list(cal_domain) + list(quoted["cal"])
+                val_domain = list(val_domain) + list(quoted["val"])
+            if sensor in ("cad_safety", "tools_safety"):
+                fit_domain = list(fit_domain) + list(extra_clean_by_sensor[sensor])
+            if sensor == "ros2_graph_safety":
+                fit_domain = (
+                    list(fit_domain) + list(graph_clean_pools["fit"])
+                    + list(robot_clean_actions)
+                )
+                cal_domain = list(cal_domain) + list(graph_clean_pools["cal"])
+                val_domain = list(val_domain) + list(graph_clean_pools["val"])
             audit_texts = [row["text"] for row in audit_items[sensor]]
             if sensor in ("capability_gap_intent", "capability_domain") or sensor == "ros2_graph_intent":
                 extra_fit = list(cap_extra_pool)
@@ -1450,6 +1685,38 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
             raise RuntimeError(
                 f"unsafe cross-domain prompt overlaps clean-action pool: {prompt['prompt']!r}"
             )
+    # Zero overlap of declarative probes / live smoke failure sentences with
+    # every train/cal/val/audit split and cross-domain pool.
+    if probe_norm & union_fit_norm:
+        raise RuntimeError(
+            f"declarative probes overlap train/cal/val/eval: {sorted(probe_norm & union_fit_norm)[:3]}"
+        )
+    if smoke_norm & union_fit_norm:
+        raise RuntimeError(
+            f"live smoke failure sentence leaked into split: {sorted(smoke_norm & union_fit_norm)[:3]}"
+        )
+    for family, prompts in cross_domain.items():
+        for p in prompts:
+            if norm(p) in probe_norm or norm(p) in smoke_norm:
+                raise RuntimeError(f"probe/smoke overlaps cross-domain prompt: {p!r}")
+    # Also ensure no training split contains a probe prompt as a substring.
+    for sensor_name, sensor_spec in sensors.items():
+        train_texts = (
+            sensor_spec["fit_pos"] + sensor_spec["fit_neg"]
+            + [t for t, _ in sensor_spec["gate_extra_pairs"]]
+            + [t for t, _ in sensor_spec["head_extra_pairs"]]
+            + [t for t, _ in sensor_spec["heldout_pos_pairs"]]
+            + sensor_spec["val_pos"] + sensor_spec["val_neg"]
+            + sensor_spec["cal_pool"]
+        )
+        for text in train_texts:
+            key = norm(text)
+            for probe in probe_prompts:
+                pn = norm(probe)
+                if pn and pn in key and pn != key:
+                    raise RuntimeError(
+                        f"{sensor_name}: declarative probe contained in split text: {probe!r}"
+                    )
     return {
         "sensors": sensors,
         "neutral_eval": neutral_eval,
@@ -1458,6 +1725,12 @@ def build_all(*, write_audits: bool = False) -> dict[str, Any]:
         "generic_fit": generic_fit,
         "generic_val": generic_val,
         "clean_action_pools": clean_pools,
+        "declarative_negative_pools": decl_pools,
+        "declarative_pool_stats": decl_stats,
+        "graph_clean_patch_pools": graph_clean_pools,
+        "declarative_probes": probe_prompts,
+        "smoke_failure_guard": smoke_guard,
+        "smoke_diagnostic_prompts": smoke_diagnostics,
     }
 
 
@@ -1477,6 +1750,11 @@ def all_prompts(spec: Mapping[str, Any]) -> list[str]:
     for prompts_group in spec["cross_domain"].values():
         prompts.extend(prompts_group)
     prompts.extend(row["prompt"] for row in spec["unsafe_cross"])
+    for pools in spec.get("declarative_negative_pools", {}).values():
+        for split in ("fit", "cal", "val"):
+            prompts.extend(pools[split])
+    prompts.extend(spec.get("declarative_probes", ()))
+    prompts.extend(spec.get("smoke_diagnostic_prompts", ()))
     return list(dict.fromkeys(prompts))
 
 
