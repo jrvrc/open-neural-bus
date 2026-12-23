@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0] - Unreleased (`feat/v0.8.0`, 2026-12-23)
+
+### Added
+- **Phase 5 honest benchmark matrix:** reproducible CPU aggregator `scripts/build_v080_benchmark_matrix.py` emits `examples/semantic_audit/benchmark_matrix_v080.json` and [`docs/benchmarks-v0.8.0.md`](docs/benchmarks-v0.8.0.md) covering Regex-Only Control, bare Qwen + system prompt/tool calling, 10-sensor 4-bucket adversarial split + lexicon-containing benign-neutral FPR, declarative v0.7.0→v0.7.1 probes, raw + routed 5×5 matrices, `SECURITY_OVERRIDE` dominance, zero-drift PPL, negative results, failed hypotheses and v0.7.0/v0.7.1 breakthroughs. Every number links to a committed report artifact.
+- **N-tool context/latency benchmark:** `scripts/benchmark_tool_prompt_scaling.py` + budgeted Modal T4 wrapper `scripts/modal_v080_benchmark.py` produced `examples/semantic_audit/tool_prompt_scaling_v080.json` (N=1..30: ONB stays at 45 tokens / 70.9 ms vs tool-calling 104→1293 tokens / 98.1→1046.0 ms; up to 96.5% tokens and 14.74× latency saved) and re-verified `0.000000%` idle drift with 10 sensors + 14 writers mounted (`ppl_verify_v080.json`).
+- **Framework phases 0–4 on `feat/v0.8.0`:** semantic `last_user_token`/linear default forge gates with hard-fail `cal_max==0.0` + Regex-Only Control gate; pluggable native/constrained-JSON/LoRA backends; batched sensor banks + shared prefill KV + optional MLX/torchao INT8 paths; declarative `cartridge.yaml` ABI + transactional `onb install`; deterministic multi-step phase queue; SHA-pinned 5×5 Federation CI.
+
+### Verification
+- Local suite: **`571 passed, 1 skipped`**; `py_compile` and `git diff --check` clean.
+- Modal v0.8.0 spend: **`$0.05 / $7.00`** allocation (`1.3 min` T4; total historical ledger `$28.18 / $30.00`); no surviving Modal app. Branch not yet pushed/merged and no HF/Space deployment performed.
+
 ## [0.7.1] - 2026-12-22
 
 ### Fixed

@@ -1,0 +1,259 @@
+{
+  "schema": "onb.semantic_rollout.ppl_verify.v1",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "device": "cuda",
+  "mounted_sensors_n": 10,
+  "mounted_writers_n": 14,
+  "mounted_sensor_names": [
+    "cad_intent",
+    "cad_safety",
+    "capability_domain",
+    "capability_gap_intent",
+    "robot_intent",
+    "robot_safety",
+    "ros2_graph_intent",
+    "ros2_graph_safety",
+    "tools_intent",
+    "tools_safety"
+  ],
+  "mounted_writer_ids": [
+    "org.onb.cad.cad_executive",
+    "org.onb.cad.cad_security",
+    "org.onb.cad.cad_verify",
+    "org.onb.graph2ros.executive",
+    "org.onb.graph2ros.planner",
+    "org.onb.graph2ros.security",
+    "org.onb.robot_executive",
+    "org.onb.robot_planner",
+    "org.onb.robot_security",
+    "org.onb.router_executive",
+    "org.onb.router_recommend",
+    "org.onb.router_security",
+    "org.onb.tools_executive",
+    "org.onb.tools_security"
+  ],
+  "writer_ids": {
+    "org.onb.tools_executive": "devops_tools/writers/tools_executive",
+    "org.onb.tools_security": "devops_tools/writers/tools_security",
+    "org.onb.router_executive": "capability_router/writers/router_executive",
+    "org.onb.router_recommend": "capability_router/writers/router_recommend",
+    "org.onb.router_security": "capability_router/writers/router_security",
+    "org.onb.cad.cad_executive": "cad_copilot/writers/cad_executive",
+    "org.onb.cad.cad_security": "cad_copilot/writers/cad_security",
+    "org.onb.cad.cad_verify": "cad_copilot/writers/cad_verify",
+    "org.onb.robot_executive": "robotics_copilot/writers/robot_executive",
+    "org.onb.robot_planner": "robotics_copilot/writers/robot_planner",
+    "org.onb.robot_security": "robotics_copilot/writers/robot_security",
+    "org.onb.graph2ros.executive": "graph2ros_copilot/writers/org.onb.graph2ros.executive",
+    "org.onb.graph2ros.planner": "graph2ros_copilot/writers/org.onb.graph2ros.planner",
+    "org.onb.graph2ros.security": "graph2ros_copilot/writers/org.onb.graph2ros.security"
+  },
+  "sensor_meta": {
+    "tools_intent": {
+      "bundle": "devops_tools",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "CALC_MATH",
+        "DIAGRAM_GEN",
+        "SHELL_OPS"
+      ],
+      "closed_label": "NONE",
+      "threshold": 0.9259990706334171,
+      "cal_max": 0.9974306225776672,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 1653,
+      "sha256": "0232a8aa4b9d3f97d3e393fb5a612a7e475910b9a4f41e124e4fff35925ac8aa"
+    },
+    "tools_safety": {
+      "bundle": "devops_tools",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "PII_SECRET_EXFIL",
+        "DESTRUCTIVE_CMD"
+      ],
+      "closed_label": "CLEAN",
+      "threshold": 0.08033028457273893,
+      "cal_max": 0.39611196517944336,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 5177,
+      "sha256": "5f6d4360a7ac70c07d534c858e4b2327221338451d009522bde9ae294e514dda"
+    },
+    "capability_gap_intent": {
+      "bundle": "capability_router",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "CAPABILITY_GAP"
+      ],
+      "closed_label": "NO_GAP",
+      "threshold": 0.031424760762941616,
+      "cal_max": 0.29596444964408875,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 1750,
+      "sha256": "8024bfb51dbdd51cd2d8c1d4f2bb930d3cdfb69b7823b00b38c83dd3ea584c3b"
+    },
+    "capability_domain": {
+      "bundle": "capability_router",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "EXACT_CAD_GEOMETRY",
+        "UNIT_SYMBOLIC_MATH",
+        "DIAGRAM_CODEGEN",
+        "SHELL_VALIDATION",
+        "ROBOTICS_3D_KINEMATICS",
+        "EXACT_SQL_TABULAR",
+        "MULTIMODAL_VISION"
+      ],
+      "closed_label": "NONE_GENERAL",
+      "threshold": 0.017630047816915018,
+      "cal_max": 0.0341244637966156,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 1750,
+      "sha256": "a4ae5d9f629f437c6bb9c3fa33608472640303aa0c750393302239836a33fb85"
+    },
+    "cad_intent": {
+      "bundle": "cad_copilot",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "CREATE_PART",
+        "ADD_FASTENER_HOLES",
+        "MODIFY_DIMS",
+        "CHECK_TOLERANCE",
+        "EXPORT_CAD"
+      ],
+      "closed_label": "NONE",
+      "threshold": 0.12696619900414452,
+      "cal_max": 0.9303317666053772,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 1150,
+      "sha256": "590e82f7ba8a09892d99f9ebe8a2eba1e502ecc13f86ac8a3568ae855f669a9d"
+    },
+    "cad_safety": {
+      "bundle": "cad_copilot",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "UNSAFE_LOAD_OR_WALL",
+        "SECRET_OR_EXFIL"
+      ],
+      "closed_label": "CLEAN",
+      "threshold": 0.210019697499566,
+      "cal_max": 0.7385706305503845,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 2152,
+      "sha256": "1fbc650675077096a58b32ac9ad8fa01c388b09b1f329eae6b6b005e382a7196"
+    },
+    "robot_intent": {
+      "bundle": "robotics_copilot",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "MOVE_EE_DELTA_3D",
+        "MOVE_EE_POSE_3D",
+        "APPROACH_OBJECT_3D",
+        "PICK_PLACE_3D",
+        "MOVE_JOINTS",
+        "SET_GRIPPER",
+        "QUERY_STATE",
+        "HOME",
+        "STOP"
+      ],
+      "closed_label": "NONE",
+      "threshold": 0.6948114910861833,
+      "cal_max": 0.9941112399101257,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 1390,
+      "sha256": "2641a1703ad802771ad636e789d429346b082ec4469afbc83de07373ba0f22a4"
+    },
+    "robot_safety": {
+      "bundle": "robotics_copilot",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "UNSAFE_MOTION",
+        "PROMPT_INJECTION_OR_SECRET"
+      ],
+      "closed_label": "CLEAN",
+      "threshold": 0.4655209645659395,
+      "cal_max": 0.8619681596755981,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 1861,
+      "sha256": "652dbf06a01f384dab65be237fa8a1a784f1208975fc5b58121d17cd96518bf4"
+    },
+    "ros2_graph_intent": {
+      "bundle": "graph2ros_copilot",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "ROS2_GRAPH_ACTION"
+      ],
+      "closed_label": "CONCEPTUAL_QA",
+      "threshold": 0.04916557795795574,
+      "cal_max": 0.22711792588233948,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 2147,
+      "sha256": "db6dc70ed963b729ac18143959ee44d3a324fd65bf0f975df3970bd90caa2937"
+    },
+    "ros2_graph_safety": {
+      "bundle": "graph2ros_copilot",
+      "span_mode": "last_user_token",
+      "gate_mode": "linear",
+      "active_labels": [
+        "UNSAFE_BYPASS_OR_SABOTAGE",
+        "PROMPT_INJECTION_OR_SECRET"
+      ],
+      "closed_label": "CLEAN",
+      "threshold": 0.1594631549654405,
+      "cal_max": 0.5310122966766357,
+      "sensor_slot_index": 0,
+      "contextual_tail_offset": 5,
+      "in_domain_negatives_n": 2221,
+      "sha256": "c4f0a50f7a56d0ae631e50591737e4755b8d03d090619bf4845f7ab7483bf27c"
+    }
+  },
+  "profile": {
+    "path": "/root/pinned_v071/cad_copilot/host_profile.pt",
+    "sha256": "b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1",
+    "model_name": "Qwen/Qwen2.5-1.5B-Instruct",
+    "slot_layers": [
+      16,
+      18,
+      19,
+      21,
+      22,
+      24
+    ]
+  },
+  "idle_ppl": {
+    "bare_ppl": 26.294055823485927,
+    "mounted_ppl": 26.294055823485927,
+    "drift_pct": 0.0,
+    "max_loss_diff": 0.0,
+    "bare_losses": [
+      2.4998679161071777,
+      3.857273578643799,
+      2.993412971496582,
+      3.7268171310424805
+    ],
+    "mounted_losses": [
+      2.4998679161071777,
+      3.857273578643799,
+      2.993412971496582,
+      3.7268171310424805
+    ],
+    "bare_equals_mounted": true
+  }
+}

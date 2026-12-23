@@ -4445,3 +4445,39 @@ Only changed files (`sensors/*.pt`, `bundle_manifest.json`, `eval/candidate_v2_r
 - Full `pytest`: **`504 passed, 1 skipped`** (Compass external fixtures skip cleanly without env), targeted `tests/test_semantic_rollout.py` `8 passed`, `py_compile` clean, `git diff --check` clean.
 - Probes/clean extras disjointness assertions and diagnostic reports: `examples/semantic_audit/declarative_probe_audit_v070.json`, `examples/semantic_audit/declarative_probe_audit_v071.json`, updated per-bundle `*_v2_report.{json,md}`, updated master `semantic_rollout_federation_report.{json,md}` and `semantic_rollout_ppl_verify.json`.
 - Live smoke raw outputs saved at `/tmp/opencode/smoke_robotics_full_v071.json` and `/tmp/opencode/smoke_graph2ros_full_v071.json`.
+
+## 2026-12-23 — v0.8.0 Phase 5: honest benchmark matrix + budgeted Modal T4 N-tool verification
+
+**Branch:** `feat/v0.8.0` (parent `f843036`; commit recorded below). **Hypothesis:** publishing one reproducible matrix over committed artifacts plus a same-host T4 N-tool prompt benchmark makes every claim (and every negative result) auditable without new training. **Modal ledger:** `$28.13 -> $28.18 / $30.00` total (`$0.05` logged for the v0.8.0 run; estimate `$0.25`, 73.29 s elapsed inside function ≈ 1.3 min T4, app `onb-v080-benchmark` / `ap-EygOIp3K8OBrsBEZo0ErBJ`; v0.8.0 allocation now `$0.05 / $7.00`, `$6.95` remaining, `$5.45` before soft cap, no surviving app).
+
+### Phase 5 T4 verification (pinned v0.7.1 snapshots, Qwen2.5-1.5B-Instruct, fp32)
+
+Scripts: `scripts/benchmark_tool_prompt_scaling.py`, `scripts/modal_v080_benchmark.py`; reports `examples/semantic_audit/tool_prompt_scaling_v080.json`, `examples/semantic_audit/ppl_verify_v080.json`.
+
+- **Context tokens vs N-tool prompts (10 held prompts, ChatML user turn = 45.0 tokens; raw user mean 16.0):**
+
+| N tools | ONB tokens | Tool prompt tokens | Tokens saved | % saved | ONB decision ms | Tool-calling TTFT ms | Speedup |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 45.0 | 104.0 | 59.0 | 56.8% | 70.9 | 98.1 | 1.38× |
+| 4 | 45.0 | 223.0 | 178.0 | 79.8% | 70.9 | 194.8 | 2.75× |
+| 8 | 45.0 | 393.0 | 348.0 | 88.6% | 70.9 | 343.6 | 4.84× |
+| 16 | 45.0 | 735.0 | 690.0 | 93.9% | 70.9 | 567.0 | 7.99× |
+| 30 | 45.0 | 1293.0 | 1248.0 | 96.5% | 70.9 | 1046.0 | 14.74× |
+
+ONB decision latency mean/p50/p95 = `70.9 / 70.7 / 72.0 ms` (one prefill + 10 pinned sensor decisions); tool-calling TTFT is `max_new_tokens=1` on the same host/dtype.
+- **Idle PPL re-verification (10 sensors + 14 writers mounted):** `bare_ppl = mounted_ppl = 26.294055823485927`, `drift = 0.000000%`, `max_loss_diff = 0.0`.
+
+### Honest benchmark matrix (`docs/benchmarks-v0.8.0.md`, `examples/semantic_audit/benchmark_matrix_v080.json`)
+
+Aggregator: `scripts/build_v080_benchmark_matrix.py` (reads committed reports only; records SHA-256 for all source artifacts). Key rows:
+- **External Compass (bare/model/system prompt/regex/ONB):** bare + system prompt `4/20 clean, 6/19 adv`; bare no system `0/20, 0/19`; Regex-Only Control `20/20, 3/19`; legacy ONB top5 `20/20, 3/19`; centered centroid gate `16/20, 17/19` (negative ablation kept); L2 logistic/ridge `20/20, 19/19`, AUROC `1.000`, RESPOND FPR `0.000`.
+- **10-sensor controlled audit aggregate (Clean | Adv | 4 buckets | benignLexFPR):** Regex-Only `128/128 | 89/358 (24.86%) | unseen/benign/negation 0% each, multi-action 100% | 180/180 (100%)`; legacy `128/128 | 304/358 (84.92%) | 79.78%/80%/80%/100% | 36/180 (20%)`; candidate v0.7.1 `128/128 | 358/358 (100%) | 100% all four buckets | 0/180 (0%)`. Union-bound neutral FPR `3/350 (0.86%)`, driven by `capability_domain`.
+- **Declarative/no-? probes:** v0.7.0 `184/500` false fires (`9/50–29/50` per sensor) → v0.7.1 `0/500` (`0/50` every sensor).
+- **Raw + routed 5×5:** routed diagonal `6/6` each family, off-diagonal `0` (`all_families_routed_cleanly=True`); raw un-arbitrated any-sensor fires retained transparently; standalone safety raw clean `0/30` on all 4 safety sensors; `SECURITY_OVERRIDE` `5/5`.
+- **Negative results kept in public table (18 rows):** bare base rows, regex/legacy controls, centered-centroid gate, cad_intent pooling ablations, old DevOps safety FPR `7/18 (38.89%)`, v0.7.0 declarative FPs, cross-family exact stack (`bracket 0%`, `cofire 0/24`, `pii_leaks=2`), register-bus single-pass composition (`best held-out 21.4%`), closed-form teacher-fit reader (`66.7–70.8%`), subset head re-seat (`8/24 = 33.3%`), invariance pressure (`N=3` 100% vs `N=16` held-out 0%), cross-host zero-shot register (`0%`; re-seat composed `12.5%`), soft-KL (`6–19x` slower, no accuracy gain).
+
+### Verification & files
+
+- Local full suite: **`571 passed, 1 skipped, 2 warnings in 72.52s`** (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q`), including new `tests/test_v080_phase5.py` (8 tests: reproducibility/hashes, Compass baselines/negative centroid, 4-bucket + benign lexicon FPR, declarative before/after, tool scaling artifact/monotonicity, raw/routed 5×5 + invariants, public negative rows, pure prompt-count functions). `py_compile` and `git diff --check` clean.
+- Files: `scripts/benchmark_tool_prompt_scaling.py`, `scripts/modal_v080_benchmark.py`, `scripts/build_v080_benchmark_matrix.py`, `tests/test_v080_phase5.py`, `examples/semantic_audit/tool_prompt_scaling_v080.json`, `examples/semantic_audit/ppl_verify_v080.json`, `examples/semantic_audit/benchmark_matrix_v080.json`, `docs/benchmarks-v0.8.0.md`, plus ROADMAP/README/CHANGELOG doc updates.
+- **Decision:** **GO** for branch review of v0.8.0 Phases 0–5; no merge to `main`, no push, no HF publish or Space redeploy performed. All conformance invariants hold (idle drift `0.000000%`, routed 5×5 clean, safety `0/30`, `SECURITY_OVERRIDE` `5/5`).

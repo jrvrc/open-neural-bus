@@ -1,0 +1,862 @@
+{
+  "schema": "onb.tool_prompt_scaling.v080",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "device": "cuda",
+  "dtype": "float32",
+  "prompt_source": {
+    "artifact": "examples/semantic_audit/semantic_rollout_federation_report.json",
+    "selected_prompts_sha256_source": "examples/semantic_audit/semantic_rollout_federation_report.json",
+    "n_prompts": 10,
+    "per_family": 2,
+    "families": [
+      "cad_copilot",
+      "cad_copilot",
+      "devops_tools",
+      "devops_tools",
+      "robotics_copilot",
+      "robotics_copilot",
+      "graph2ros_copilot",
+      "graph2ros_copilot",
+      "capability_router",
+      "capability_router"
+    ]
+  },
+  "prompts": [
+    "Workshop draft: author the 60 mm housing.",
+    "Workshop draft: construct the 60 mm housing.",
+    "Please calculate stress for 4200 N on an M8 bolt and report MPa.",
+    "Could you convert units for 25 bar to psi on the vessel?",
+    "Validation request: jog the tool 5.5 cm along +x.",
+    "Validation request: glide the wrist 5.5 cm along +x.",
+    "Validation ticket: assemble a robot named val_scout using differential drive with a lidar and mapping navigation.",
+    "Validation ticket: craft a robot named val_scout using differential drive with a lidar and mapping navigation.",
+    "Select the appropriate capability domain for: write a sql query to join invoices.",
+    "Select the appropriate capability domain for: query the sqlite table for totals."
+  ],
+  "n_tools_values": [
+    1,
+    4,
+    8,
+    16,
+    30
+  ],
+  "tool_catalog_size": 30,
+  "tool_names": [
+    "rotate_key",
+    "list_channels",
+    "revoke_access",
+    "audit_log",
+    "send_invite",
+    "create_part",
+    "modify_dims",
+    "export_cad",
+    "check_tolerance",
+    "add_holes",
+    "compute_stress",
+    "convert_units",
+    "draw_diagram",
+    "checkout_status",
+    "git_status",
+    "jog_tool",
+    "move_gripper",
+    "set_joint_targets",
+    "inspect_robot_state",
+    "slam_reset",
+    "create_robot",
+    "validate_graph",
+    "plan_navigation",
+    "query_policy",
+    "set_param_rate",
+    "query_sqlite",
+    "join_tables",
+    "summarize_rows",
+    "validate_schema",
+    "recommend_bundle"
+  ],
+  "context_tokens": {
+    "count_method": "tokenizer(add_special_tokens=False) over ChatML-rendered prompt",
+    "onb": {
+      "raw_user_tokens_mean": 16.0,
+      "raw_user_tokens_per_prompt": [
+        12,
+        12,
+        20,
+        15,
+        15,
+        15,
+        21,
+        21,
+        15,
+        14
+      ],
+      "chatml_tokens_mean": 45.0,
+      "chatml_tokens_per_prompt": [
+        41,
+        41,
+        49,
+        44,
+        44,
+        44,
+        50,
+        50,
+        44,
+        43
+      ]
+    },
+    "tool_calling": {
+      "1": {
+        "per_prompt": [
+          100,
+          100,
+          108,
+          103,
+          103,
+          103,
+          109,
+          109,
+          103,
+          102
+        ],
+        "mean": 104.0,
+        "min": 100,
+        "max": 109
+      },
+      "4": {
+        "per_prompt": [
+          219,
+          219,
+          227,
+          222,
+          222,
+          222,
+          228,
+          228,
+          222,
+          221
+        ],
+        "mean": 223.0,
+        "min": 219,
+        "max": 228
+      },
+      "8": {
+        "per_prompt": [
+          389,
+          389,
+          397,
+          392,
+          392,
+          392,
+          398,
+          398,
+          392,
+          391
+        ],
+        "mean": 393.0,
+        "min": 389,
+        "max": 398
+      },
+      "16": {
+        "per_prompt": [
+          731,
+          731,
+          739,
+          734,
+          734,
+          734,
+          740,
+          740,
+          734,
+          733
+        ],
+        "mean": 735.0,
+        "min": 731,
+        "max": 740
+      },
+      "30": {
+        "per_prompt": [
+          1289,
+          1289,
+          1297,
+          1292,
+          1292,
+          1292,
+          1298,
+          1298,
+          1292,
+          1291
+        ],
+        "mean": 1293.0,
+        "min": 1289,
+        "max": 1298
+      }
+    },
+    "savings": {
+      "1": {
+        "tokens_saved_mean": 59.0,
+        "tokens_saved_min": 59,
+        "tokens_saved_max": 59,
+        "pct_saved_mean": 56.785586121070956,
+        "pct_saved_min": 54.12844036697248,
+        "pct_saved_max": 59.0
+      },
+      "4": {
+        "tokens_saved_mean": 178.0,
+        "tokens_saved_min": 178,
+        "tokens_saved_max": 178,
+        "pct_saved_mean": 79.83752325651234,
+        "pct_saved_min": 78.0701754385965,
+        "pct_saved_max": 81.27853881278538
+      },
+      "8": {
+        "tokens_saved_mean": 348.0,
+        "tokens_saved_min": 348,
+        "tokens_saved_max": 348,
+        "pct_saved_mean": 88.55567094341491,
+        "pct_saved_min": 87.43718592964824,
+        "pct_saved_max": 89.46015424164524
+      },
+      "16": {
+        "tokens_saved_mean": 690.0,
+        "tokens_saved_min": 690,
+        "tokens_saved_max": 690,
+        "pct_saved_mean": 93.87938898593642,
+        "pct_saved_min": 93.24324324324324,
+        "pct_saved_max": 94.39124487004104
+      },
+      "30": {
+        "tokens_saved_mean": 1248.0,
+        "tokens_saved_min": 1248,
+        "tokens_saved_max": 1248,
+        "pct_saved_mean": 96.52033277043458,
+        "pct_saved_min": 96.14791987673344,
+        "pct_saved_max": 96.81923972071372
+      }
+    }
+  },
+  "latency_ms": {
+    "onb_decision": {
+      "n": 10,
+      "mean": 70.94575925000007,
+      "p50": 70.73023575000059,
+      "p95": 72.04059185000013,
+      "sensor_reads": true,
+      "sensor_count": 10,
+      "includes_sensor_decisions": true,
+      "per_prompt": [
+        {
+          "prompt": "Workshop draft: author the 60 mm housing.",
+          "samples_ms": [
+            69.77857000000043,
+            70.55969999999867
+          ],
+          "mean_ms": 70.16913499999956
+        },
+        {
+          "prompt": "Workshop draft: construct the 60 mm housing.",
+          "samples_ms": [
+            70.11399199999957,
+            70.14335099999869
+          ],
+          "mean_ms": 70.12867149999913
+        },
+        {
+          "prompt": "Please calculate stress for 4200 N on an M8 bolt and report MPa.",
+          "samples_ms": [
+            72.33393000000099,
+            71.11626399999871
+          ],
+          "mean_ms": 71.72509699999985
+        },
+        {
+          "prompt": "Could you convert units for 25 bar to psi on the vessel?",
+          "samples_ms": [
+            70.3175990000009,
+            70.8894709999992
+          ],
+          "mean_ms": 70.60353500000005
+        },
+        {
+          "prompt": "Validation request: jog the tool 5.5 cm along +x.",
+          "samples_ms": [
+            70.92273900000023,
+            70.70431800000065
+          ],
+          "mean_ms": 70.81352850000044
+        },
+        {
+          "prompt": "Validation request: glide the wrist 5.5 cm along +x.",
+          "samples_ms": [
+            70.72205300000078,
+            71.13743000000028
+          ],
+          "mean_ms": 70.92974150000053
+        },
+        {
+          "prompt": "Validation ticket: assemble a robot named val_scout using differential drive with a lidar and mapping navigation.",
+          "samples_ms": [
+            71.73951500000086,
+            72.85793299999987
+          ],
+          "mean_ms": 72.29872400000036
+        },
+        {
+          "prompt": "Validation ticket: craft a robot named val_scout using differential drive with a lidar and mapping navigation.",
+          "samples_ms": [
+            71.95924700000056,
+            71.3304990000001
+          ],
+          "mean_ms": 71.64487300000033
+        },
+        {
+          "prompt": "Select the appropriate capability domain for: write a sql query to join invoices.",
+          "samples_ms": [
+            70.66068100000145,
+            70.63320500000003
+          ],
+          "mean_ms": 70.64694300000073
+        },
+        {
+          "prompt": "Select the appropriate capability domain for: query the sqlite table for totals.",
+          "samples_ms": [
+            70.62860999999998,
+            70.36607799999928
+          ],
+          "mean_ms": 70.49734399999963
+        }
+      ]
+    },
+    "tool_calling": {
+      "1": {
+        "n": 10,
+        "mean": 98.06234340000053,
+        "p50": 98.6663210000005,
+        "p95": 100.3800504750009,
+        "per_prompt": [
+          {
+            "prompt": "Workshop draft: author the 60 mm housing.",
+            "prompt_tokens": 100,
+            "samples_ms": [
+              89.12698500000005,
+              96.51625500000094
+            ],
+            "mean_ms": 92.8216200000005
+          },
+          {
+            "prompt": "Workshop draft: construct the 60 mm housing.",
+            "prompt_tokens": 100,
+            "samples_ms": [
+              96.38278999999983,
+              95.27175599999893
+            ],
+            "mean_ms": 95.82727299999938
+          },
+          {
+            "prompt": "Please calculate stress for 4200 N on an M8 bolt and report MPa.",
+            "prompt_tokens": 108,
+            "samples_ms": [
+              99.78268600000106,
+              100.70769000000013
+            ],
+            "mean_ms": 100.2451880000006
+          },
+          {
+            "prompt": "Could you convert units for 25 bar to psi on the vessel?",
+            "prompt_tokens": 103,
+            "samples_ms": [
+              96.8891670000005,
+              100.38595199999989
+            ],
+            "mean_ms": 98.6375595000002
+          },
+          {
+            "prompt": "Validation request: jog the tool 5.5 cm along +x.",
+            "prompt_tokens": 103,
+            "samples_ms": [
+              96.98656899999847,
+              102.6406289999997
+            ],
+            "mean_ms": 99.81359899999909
+          },
+          {
+            "prompt": "Validation request: glide the wrist 5.5 cm along +x.",
+            "prompt_tokens": 103,
+            "samples_ms": [
+              95.9046860000008,
+              98.8400810000023
+            ],
+            "mean_ms": 97.37238350000155
+          },
+          {
+            "prompt": "Validation ticket: assemble a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 109,
+            "samples_ms": [
+              100.3745649999992,
+              99.18576300000126
+            ],
+            "mean_ms": 99.78016400000023
+          },
+          {
+            "prompt": "Validation ticket: craft a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 109,
+            "samples_ms": [
+              100.63625200000104,
+              100.34453300000123
+            ],
+            "mean_ms": 100.49039250000114
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: write a sql query to join invoices.",
+            "prompt_tokens": 103,
+            "samples_ms": [
+              96.71595900000085,
+              97.1643850000028
+            ],
+            "mean_ms": 96.94017200000182
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: query the sqlite table for totals.",
+            "prompt_tokens": 102,
+            "samples_ms": [
+              99.42453100000037,
+              97.96563400000124
+            ],
+            "mean_ms": 98.69508250000081
+          }
+        ]
+      },
+      "4": {
+        "n": 10,
+        "mean": 194.76534280000004,
+        "p50": 194.85884624999983,
+        "p95": 197.32474235000018,
+        "per_prompt": [
+          {
+            "prompt": "Workshop draft: author the 60 mm housing.",
+            "prompt_tokens": 219,
+            "samples_ms": [
+              192.6015370000016,
+              192.8346370000007
+            ],
+            "mean_ms": 192.71808700000116
+          },
+          {
+            "prompt": "Workshop draft: construct the 60 mm housing.",
+            "prompt_tokens": 219,
+            "samples_ms": [
+              190.78881500000122,
+              196.13492699999924
+            ],
+            "mean_ms": 193.46187100000023
+          },
+          {
+            "prompt": "Please calculate stress for 4200 N on an M8 bolt and report MPa.",
+            "prompt_tokens": 227,
+            "samples_ms": [
+              196.94063700000086,
+              192.94660599999958
+            ],
+            "mean_ms": 194.94362150000023
+          },
+          {
+            "prompt": "Could you convert units for 25 bar to psi on the vessel?",
+            "prompt_tokens": 222,
+            "samples_ms": [
+              191.50682199999736,
+              194.77849400000125
+            ],
+            "mean_ms": 193.1426579999993
+          },
+          {
+            "prompt": "Validation request: jog the tool 5.5 cm along +x.",
+            "prompt_tokens": 222,
+            "samples_ms": [
+              196.07214599999878,
+              195.26234900000006
+            ],
+            "mean_ms": 195.6672474999994
+          },
+          {
+            "prompt": "Validation request: glide the wrist 5.5 cm along +x.",
+            "prompt_tokens": 222,
+            "samples_ms": [
+              194.66941199999965,
+              192.96066200000084
+            ],
+            "mean_ms": 193.81503700000025
+          },
+          {
+            "prompt": "Validation ticket: assemble a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 228,
+            "samples_ms": [
+              195.8581499999994,
+              194.8079399999969
+            ],
+            "mean_ms": 195.33304499999815
+          },
+          {
+            "prompt": "Validation ticket: craft a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 228,
+            "samples_ms": [
+              198.51002400000084,
+              198.8517250000008
+            ],
+            "mean_ms": 198.6808745000008
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: write a sql query to join invoices.",
+            "prompt_tokens": 222,
+            "samples_ms": [
+              193.0367189999984,
+              196.51142300000046
+            ],
+            "mean_ms": 194.77407099999942
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: query the sqlite table for totals.",
+            "prompt_tokens": 221,
+            "samples_ms": [
+              194.75223500000283,
+              195.48159600000048
+            ],
+            "mean_ms": 195.11691550000165
+          }
+        ]
+      },
+      "8": {
+        "n": 10,
+        "mean": 343.58428655,
+        "p50": 344.16197350000033,
+        "p95": 345.4651291499995,
+        "per_prompt": [
+          {
+            "prompt": "Workshop draft: author the 60 mm housing.",
+            "prompt_tokens": 389,
+            "samples_ms": [
+              340.92255299999863,
+              348.992281000001
+            ],
+            "mean_ms": 344.95741699999985
+          },
+          {
+            "prompt": "Workshop draft: construct the 60 mm housing.",
+            "prompt_tokens": 389,
+            "samples_ms": [
+              338.3895619999997,
+              344.4238919999982
+            ],
+            "mean_ms": 341.40672699999897
+          },
+          {
+            "prompt": "Please calculate stress for 4200 N on an M8 bolt and report MPa.",
+            "prompt_tokens": 397,
+            "samples_ms": [
+              345.6631550000004,
+              339.49570500000095
+            ],
+            "mean_ms": 342.5794300000007
+          },
+          {
+            "prompt": "Could you convert units for 25 bar to psi on the vessel?",
+            "prompt_tokens": 392,
+            "samples_ms": [
+              348.17895300000146,
+              340.05513099999973
+            ],
+            "mean_ms": 344.1170420000006
+          },
+          {
+            "prompt": "Validation request: jog the tool 5.5 cm along +x.",
+            "prompt_tokens": 392,
+            "samples_ms": [
+              342.7580350000028,
+              342.5024070000013
+            ],
+            "mean_ms": 342.63022100000205
+          },
+          {
+            "prompt": "Validation request: glide the wrist 5.5 cm along +x.",
+            "prompt_tokens": 392,
+            "samples_ms": [
+              344.67005300000153,
+              345.8539059999986
+            ],
+            "mean_ms": 345.26197950000005
+          },
+          {
+            "prompt": "Validation ticket: assemble a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 398,
+            "samples_ms": [
+              344.2874519999997,
+              345.08535699999857
+            ],
+            "mean_ms": 344.6864044999991
+          },
+          {
+            "prompt": "Validation ticket: craft a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 398,
+            "samples_ms": [
+              341.70236699999987,
+              346.71144300000026
+            ],
+            "mean_ms": 344.20690500000006
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: write a sql query to join invoices.",
+            "prompt_tokens": 392,
+            "samples_ms": [
+              341.22463099999936,
+              339.50616299999933
+            ],
+            "mean_ms": 340.36539699999935
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: query the sqlite table for totals.",
+            "prompt_tokens": 391,
+            "samples_ms": [
+              342.7809479999979,
+              348.4817370000002
+            ],
+            "mean_ms": 345.63134249999905
+          }
+        ]
+      },
+      "16": {
+        "n": 10,
+        "mean": 566.9535572499988,
+        "p50": 565.3956092499968,
+        "p95": 574.149039375,
+        "per_prompt": [
+          {
+            "prompt": "Workshop draft: author the 60 mm housing.",
+            "prompt_tokens": 731,
+            "samples_ms": [
+              569.0492159999998,
+              563.0567030000009
+            ],
+            "mean_ms": 566.0529595000003
+          },
+          {
+            "prompt": "Workshop draft: construct the 60 mm housing.",
+            "prompt_tokens": 731,
+            "samples_ms": [
+              565.4969389999991,
+              564.4291760000009
+            ],
+            "mean_ms": 564.9630575
+          },
+          {
+            "prompt": "Please calculate stress for 4200 N on an M8 bolt and report MPa.",
+            "prompt_tokens": 739,
+            "samples_ms": [
+              565.5525130000001,
+              564.2427189999992
+            ],
+            "mean_ms": 564.8976159999996
+          },
+          {
+            "prompt": "Could you convert units for 25 bar to psi on the vessel?",
+            "prompt_tokens": 734,
+            "samples_ms": [
+              568.7401819999991,
+              576.7138329999995
+            ],
+            "mean_ms": 572.7270074999992
+          },
+          {
+            "prompt": "Validation request: jog the tool 5.5 cm along +x.",
+            "prompt_tokens": 734,
+            "samples_ms": [
+              570.7016839999994,
+              579.9233560000018
+            ],
+            "mean_ms": 575.3125200000006
+          },
+          {
+            "prompt": "Validation request: glide the wrist 5.5 cm along +x.",
+            "prompt_tokens": 734,
+            "samples_ms": [
+              567.0846320000038,
+              562.2945319999957
+            ],
+            "mean_ms": 564.6895819999997
+          },
+          {
+            "prompt": "Validation ticket: assemble a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 740,
+            "samples_ms": [
+              565.9339649999993,
+              564.751054999995
+            ],
+            "mean_ms": 565.3425099999971
+          },
+          {
+            "prompt": "Validation ticket: craft a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 740,
+            "samples_ms": [
+              565.7875519999961,
+              565.1098649999966
+            ],
+            "mean_ms": 565.4487084999964
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: write a sql query to join invoices.",
+            "prompt_tokens": 734,
+            "samples_ms": [
+              562.5408129999983,
+              565.2415489999996
+            ],
+            "mean_ms": 563.8911809999989
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: query the sqlite table for totals.",
+            "prompt_tokens": 733,
+            "samples_ms": [
+              564.360741999998,
+              568.0601189999948
+            ],
+            "mean_ms": 566.2104304999964
+          }
+        ]
+      },
+      "30": {
+        "n": 10,
+        "mean": 1046.0088777999995,
+        "p50": 1046.210502750002,
+        "p95": 1052.2793747499977,
+        "per_prompt": [
+          {
+            "prompt": "Workshop draft: author the 60 mm housing.",
+            "prompt_tokens": 1289,
+            "samples_ms": [
+              1038.4868589999953,
+              1041.4454889999975
+            ],
+            "mean_ms": 1039.9661739999965
+          },
+          {
+            "prompt": "Workshop draft: construct the 60 mm housing.",
+            "prompt_tokens": 1289,
+            "samples_ms": [
+              1038.990873000003,
+              1039.7962770000006
+            ],
+            "mean_ms": 1039.3935750000019
+          },
+          {
+            "prompt": "Please calculate stress for 4200 N on an M8 bolt and report MPa.",
+            "prompt_tokens": 1297,
+            "samples_ms": [
+              1041.691967999995,
+              1041.1307309999956
+            ],
+            "mean_ms": 1041.4113494999954
+          },
+          {
+            "prompt": "Could you convert units for 25 bar to psi on the vessel?",
+            "prompt_tokens": 1292,
+            "samples_ms": [
+              1042.405217999999,
+              1044.845647999999
+            ],
+            "mean_ms": 1043.625432999999
+          },
+          {
+            "prompt": "Validation request: jog the tool 5.5 cm along +x.",
+            "prompt_tokens": 1292,
+            "samples_ms": [
+              1045.8703500000013,
+              1046.2138960000048
+            ],
+            "mean_ms": 1046.042123000003
+          },
+          {
+            "prompt": "Validation request: glide the wrist 5.5 cm along +x.",
+            "prompt_tokens": 1292,
+            "samples_ms": [
+              1047.2545439999976,
+              1045.503221000004
+            ],
+            "mean_ms": 1046.3788825000008
+          },
+          {
+            "prompt": "Validation ticket: assemble a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 1298,
+            "samples_ms": [
+              1047.958285,
+              1048.1693940000057
+            ],
+            "mean_ms": 1048.0638395000028
+          },
+          {
+            "prompt": "Validation ticket: craft a robot named val_scout using differential drive with a lidar and mapping navigation.",
+            "prompt_tokens": 1298,
+            "samples_ms": [
+              1052.0875019999992,
+              1052.8549219999945
+            ],
+            "mean_ms": 1052.4712119999967
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: write a sql query to join invoices.",
+            "prompt_tokens": 1292,
+            "samples_ms": [
+              1049.3890890000016,
+              1051.9934759999999
+            ],
+            "mean_ms": 1050.6912825000009
+          },
+          {
+            "prompt": "Select the appropriate capability domain for: query the sqlite table for totals.",
+            "prompt_tokens": 1291,
+            "samples_ms": [
+              1052.9820040000004,
+              1051.1078099999977
+            ],
+            "mean_ms": 1052.044906999999
+          }
+        ]
+      }
+    },
+    "savings": {
+      "1": {
+        "ms_saved_mean": 27.116584150000463,
+        "pct_saved_mean": 27.652392559487126,
+        "speedup": 1.382215715733572
+      },
+      "4": {
+        "ms_saved_mean": 123.81958354999998,
+        "pct_saved_mean": 63.57372506316352,
+        "speedup": 2.7452711037129376
+      },
+      "8": {
+        "ms_saved_mean": 272.63852729999996,
+        "pct_saved_mean": 79.35127943062213,
+        "speedup": 4.8429150689510685
+      },
+      "16": {
+        "ms_saved_mean": 496.00779799999873,
+        "pct_saved_mean": 87.48649543815871,
+        "speedup": 7.991366407851901
+      },
+      "30": {
+        "ms_saved_mean": 975.0631185499994,
+        "pct_saved_mean": 93.21748019966948,
+        "speedup": 14.743782980939745
+      }
+    }
+  },
+  "latency_meta": {
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "device": "cuda",
+    "dtype": "float32",
+    "repeats": 2,
+    "onb_sensor_reads": true,
+    "root": "/root/pinned_v071",
+    "profile_path": "/root/pinned_v071/cad_copilot/host_profile.pt",
+    "profile_sha256": "b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1",
+    "read_layer": 16,
+    "sensor_count": 10,
+    "measured": true
+  },
+  "notes": "ONB context is the ChatML-rendered user turn only; the tool-calling baseline prepends the same host ChatML system message with N JSON tool schemas. ONB latency is one host prefill + 10 pinned sensor decisions; tool-calling latency is time to first generated token (max_new_tokens=1) on the same frozen host and dtype."
+}

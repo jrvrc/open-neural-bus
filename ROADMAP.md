@@ -14,6 +14,7 @@
   - **Live Spaces:** both `RUNNING` on `zero-a10g`; **`8/8` robotics + `8/8` graph2ros scenario groups PASS** (9 calls), including fresh unseen no-`?` declarative prompts, sequential motion/state carry, live SQLite mutations, and `blocked=True` policy rejection.
 - **Repository/package state:** `pyproject.toml`, `onb/__init__.py`, FastAPI server metadata, and both Space mirrors are synced to **`0.7.1`**; [`README.md`](README.md) shows Runtime `v0.7.1`. PyPI releases remain recorded through `open-neural-bus==0.6.0` in [`CHANGELOG.md`](CHANGELOG.md); `v0.7.0`/`v0.7.1` are Git/HF bundle-release tags (the package metadata was synced to `0.7.1` on `main` after the `v0.7.1` tag).
 - **Provenance:** license-purged history rewrite completed for `Githubber105/onb-experiments` fixtures (no copied fixture files remain in Git history, HF repos, or Spaces; post-rewrite scan found `0` residual matches; older clones/forks must re-clone; rewritten `v0.6.0` tag points to `a8feab4d2071`). Verbose `v0.1.0–v0.5.0` roadmap chronology is preserved **verbatim** in [`docs/ROADMAP_ARCHIVE.md`](docs/ROADMAP_ARCHIVE.md) (pre-rewrite SHAs in that archive are historical and not resolvable after the rewrite). All measured results and negative boundaries are in [`EXPERIMENTS.md`](EXPERIMENTS.md).
+- **v0.8.0 feature branch (`feat/v0.8.0`, not yet merged/pushed):** Phases 0–5 implemented and locally verified (`571 passed, 1 skipped`); honest benchmark matrix in [`docs/benchmarks-v0.8.0.md`](docs/benchmarks-v0.8.0.md) + [`examples/semantic_audit/benchmark_matrix_v080.json`](examples/semantic_audit/benchmark_matrix_v080.json). Phase 5 Modal T4 verification `$0.05 / $7.00` allocation (`$6.95` allocation remaining, `$5.45` before soft cap; total historical ledger `$28.18 / $30.00`).
 
 ### Shipped Release Detail — `v0.7.0` / `v0.7.1` (`2026-12-22`)
 
@@ -67,30 +68,30 @@
 
 These six items are the next release scope. None may regress the `v0.1.0` / `v0.7.x` conformance guards (`MountedPPL` drift `<= 1.0%`, `Solo A/B >= 95%`, `2-Hop KV >= 90%`, `SECURITY_OVERRIDE` fail-closed, `0` unauthorized artifacts/actuation, `0.0000%` idle drift).
 
-- [ ] **1. Make semantic (non-gated) sensors the default — not opt-in.**
+- [x] **1. Make semantic (non-gated) sensors the default — not opt-in.**
   Make `last_user_token` (plus optional `L18`/`L22` contextual slot/layer fusion) + `quantile_fpr` + in-domain conceptual and clean-imperative/declarative hard negatives the **default** in `onb.forge`; keep legacy `top5` literal-lexicon gating opt-in only (superseded by `v0.7.0`/`v0.7.1`); expose configurable `sensor_slot_index` / read layer (`L18` / `L22`). `onb.forge` must **hard-fail unless explicitly overridden** when a sensor has `cal_max == 0.0` or fails to beat an automatic **Regex-Only Control** on adversarial paraphrases.
   *Exit criteria:* default forge spec compiles `last_user_token`/linear sensors; legacy `0.6.x` bundles still load unchanged; `cal_max == 0.0` fails closed; every bundled sensor beats regex-only on adversarial paraphrase recall at `<= 1%` neutral FPR.
 
-- [ ] **2. Pluggable execution backends behind `DeterministicBusController`.**
+- [x] **2. Pluggable execution backends behind `DeterministicBusController`.**
   Support **strictly `<= 1` active backend per turn** with `0.0000%` idle drift:
   - (a) **Native ONB residual writer** (existing default);
   - (b) **Constrained JSON decoding (`XGrammar` / `Outlines`) on the frozen base LLM** — `0` extra weights, `100%` valid schema, full pretrained vocabulary for unseen verbs, simplifying cross-family porting to re-fitting only prefill sensors;
   - (c) optional **`PEFT` / LoRA adapter slot** — ONB as a zero-drift, `SECURITY_OVERRIDE`-enforced multi-LoRA router.
   *Exit criteria:* all three backends are selectable per turn behind the same controller contract; synthetic constrained outputs hit `100%` valid schema; adapter routing cannot run when `SECURITY_OVERRIDE` is active and keeps `0.0000%` idle drift.
 
-- [ ] **3. Batch all `N` sensors into one matrix multiply + reuse KV cache.**
+- [x] **3. Batch all `N` sensors into one matrix multiply + reuse KV cache.**
   Evaluate all mounted sensors in a single `[N, d_model]` / `[N, k_bus]` matrix multiply (`0.5–3 KB` per sensor in `fp16`; microseconds for `100+` cartridges); share the prefill KV cache into the active backend/generation; add first-class **Apple Silicon `MLX`** and **`torchao` INT8** backends.
   *Exit criteria:* `N >= 100` sensors execute in one batched matmul with output parity vs per-sensor loop; active generation reuses prefill KV (`<=` one prefill per turn); MLX and INT8 paths preserve conformance guards and report measured latency/VRAM.
 
-- [ ] **4. One declarative cartridge ABI (`cartridge.yaml`) + `onb install`.**
+- [x] **4. One declarative cartridge ABI (`cartridge.yaml`) + `onb install`.**
   `onb install <hf_repo_id>` downloads the bundle, validates the host-compatibility hash, mounts sensors + backend/SQLite engine, and **auto-registers into `onb-capability-router`'s SQLite DB with no manual SQL `INSERT`s**. Add a **SHA-pinned automated `5×5` / `N×N` Federation CI** test that prevents partial-snapshot drift like the one guarded in `tests/test_federation.py`.
   *Exit criteria:* `cartridge.yaml` schema validates all 5 bundles; one-command install mounts and registers with no manual SQL; CI fails when a snapshot is incomplete or a cross-bundle route/artifact changes without a pin update.
 
-- [ ] **5. Sequential multi-step phase queuing.**
+- [x] **5. Sequential multi-step phase queuing.**
   Add a deterministic phase queue inside `DeterministicBusController`, strictly **`<= 1` active writer per step**, re-checking `SECURITY_OVERRIDE` and SQLite invariants **between every step** for compound and cross-cartridge workflows.
   *Exit criteria:* multi-step tickets (e.g., CAD + DevOps + Graph2ROS edits) execute ordered phases with writer isolation; a security or policy mutation mid-queue blocks the remaining steps with `0` further artifacts/actuation; unit tests cover rollback/roll-forward invariants.
 
-- [ ] **6. Publish the honest benchmark matrix (including negative results).**
+- [x] **6. Publish the honest benchmark matrix (including negative results).**
   Publish a single matrix covering **Regex-Only Control**, **Bare Base Model + System Prompt / Tool Calling**, the **4-bucket adversarial split + lexicon-containing benign-neutral FPR**, latency and context-token savings vs. `N`-tool prompts, raw + routed `5×5` matrices, and a concise technical writeup covering both failed hypotheses and the `v0.7.0`/`v0.7.1` semantic breakthroughs.
   *Exit criteria:* matrix is reproducible from committed scripts/reports; every number links to a report artifact; negative results remain in the public table, not only in `EXPERIMENTS.md`.
 
