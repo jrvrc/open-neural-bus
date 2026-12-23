@@ -185,9 +185,17 @@ def load_model(model_name: str, device: str, dtype: Optional[str] = None):
         # budgets (the shipped Qwen2.5 config is bfloat16); fp32 is available
         # via --dtype float32 for small models.
         torch_dtype = torch.float16
-    model = AutoModelForCausalLM.from_pretrained(
-        model_name, dtype=torch_dtype, low_cpu_mem_usage=True
-    ).to(device)
+    import transformers as _transformers
+    major = int(str(getattr(_transformers, "__version__", "4")).split(".", 1)[0])
+    if major >= 5:
+        model = AutoModelForCausalLM.from_pretrained(
+            model_name, dtype=torch_dtype, low_cpu_mem_usage=True
+        ).to(device)
+    else:
+        # transformers 4.x uses the legacy torch_dtype keyword.
+        model = AutoModelForCausalLM.from_pretrained(
+            model_name, torch_dtype=torch_dtype, low_cpu_mem_usage=True
+        ).to(device)
     model.eval()
     for p in model.parameters():
         p.requires_grad = False
