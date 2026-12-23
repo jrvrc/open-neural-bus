@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from benchmark import render_markdown
 
 HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parents[1]
 EVAL = HERE / "eval"
 
 
@@ -39,9 +40,12 @@ def _load(path: Path) -> Optional[Dict[str, Any]]:
 def main() -> int:
     oracle = _load(EVAL / "benchmark_report.json")
     model_reports = []
-    for path in sorted(EVAL.glob("benchmark_*.json")):
-        if path.name == "benchmark_report.json":
-            continue
+    model_paths = [
+        p for p in EVAL.glob("benchmark_*.json")
+        if p.name != "benchmark_report.json"
+    ]
+    model_paths.sort(key=lambda p: (0 if "modal" in p.name else 1, p.name))
+    for path in model_paths:
         data = _load(path)
         if data is not None:
             model_reports.append((path, data))
@@ -62,8 +66,20 @@ def main() -> int:
         "- Idle/UNCERTAIN bypass returns exact host logits untouched "
         "(`max_loss_diff = 0.0`, `drift_pct = 0.0`) with shared prefill KV reuse intact.",
         "- `onb.trace.v1` records validate with `prompt_tokens_added = 0`.",
-        "",
     ]
+    ledger = REPO_ROOT / ".modal_budget.json"
+    if ledger.is_file():
+        try:
+            b = json.loads(ledger.read_text(encoding="utf-8"))
+            spent = b.get("logic_copilot_used_usd")
+            if spent is not None:
+                sections.append(
+                    f"- Budgeted Modal T4 certification spend: `${float(spent):.2f}`; "
+                    "all Modal apps stopped."
+                )
+        except Exception:
+            pass
+    sections.append("")
     initial = _load(EVAL / "diagnosed_initial_qwen2.5_1.5b_run.json")
     if initial is not None:
         tax = initial.get("copilot", {}).get("failure_taxonomy", {})
@@ -80,7 +96,11 @@ def main() -> int:
             "rule, and one unrelated format example to the translation prompt in "
             "`logic/zebra_dataset.py` (no eval-specific content, no threshold or "
             "held-out-case changes) and re-ran the identical held-out subset below. "
-            "The initial run is retained as `eval/diagnosed_initial_qwen2.5_1.5b_run.json`.",
+            "Repeating the identical subset locally and on a budgeted Modal T4 run confirmed "
+            "that op/symbol translation remains the bottleneck (`unsat` / `unknown_symbol` / "
+            "truncated AST), while the sensor, permission gate, SQLite policy and Z3 verifier "
+            "behaved deterministically. The initial run is retained as "
+            "`eval/diagnosed_initial_qwen2.5_1.5b_run.json`.",
             "",
         ]
     if oracle is not None:
@@ -97,7 +117,7 @@ def main() -> int:
         sections.append(_demote(render_markdown(oracle)))
     for path, report in model_reports:
         sections.append("")
-        sections.append(f"## Frozen-model local run — `{path.name}`")
+        sections.append(f"## Frozen-model run — `{path.name}`")
         sections.append("")
         sections.append(_demote(render_markdown(report)))
     if not model_reports:

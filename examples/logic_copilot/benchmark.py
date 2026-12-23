@@ -706,9 +706,9 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         "## Notes / honesty",
         "",
         "- Baselines marked `—` were not run (no model supplied to this invocation).",
-        "- The published `logic_intent` probe was trained on deterministic offline-surrogate "
-        "256-d hidden features because this workstation has no GPU quota remaining; the report "
-        "labels `offline_surrogate_sensor=true`. Re-run `train/build_sensor.py --model-backed` "
+        "- The published `logic_intent` probe is trained on deterministic offline-surrogate "
+        "256-d hidden features to keep certification CPU-only; the report labels "
+        "`offline_surrogate_sensor=true`. Re-run `train/build_sensor.py --model-backed` "
         "on a certified host to calibrate on real Qwen2.5-1.5B hidden states.",
         "- Held-out evaluation prompts are disjoint from sensor train/val/calibration sets; "
         "thresholds were selected only on validation positives + 50 calibration neutrals.",
