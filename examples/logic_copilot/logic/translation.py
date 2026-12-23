@@ -29,6 +29,8 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 TRANSLATION_SCHEMA_VERSION = "onb.logic_translation.v3_compact_cid_enum_symmetric"
 TRANSLATION_SCHEMA_ID = "https://open-neural-bus.dev/schemas/logic_translation.v3.json"
+PER_CLUE_SCHEMA_VERSION = "onb.logic_translation.v4_per_clue_micro"
+PER_CLUE_SCHEMA_ID = "https://open-neural-bus.dev/schemas/logic_translation.v4.json"
 
 # Operator names chosen to be self-explanatory to a small frozen host.
 SAME_ENTITY = "same_entity"
@@ -810,11 +812,17 @@ def normalize_compact_ast(
     header: PuzzleHeader,
     *,
     allowed_cids: Optional[Sequence[int]] = None,
+    allow_multi_per_cid: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Convert a compact translation document into a canonical verifier AST.
 
     Returns ``(canonical_ast, metadata)`` where metadata records the normalized
     compact constraints, present/missing clue ids and dropped exact duplicates.
+
+    ``allow_multi_per_cid`` is used by per-clue micro-translation: Python
+    attaches the same deterministic ``cid`` to 1-2 atomic constraints emitted
+    for a single compound clue, so multiple constraints per cid are legitimate
+    coverage (recorded as ``multi_constraint_cids``) rather than duplicates.
     """
     if not isinstance(compact_ast, Mapping):
         raise TranslationError("invalid_ast", "compact translation must be a JSON object")
@@ -852,9 +860,15 @@ def normalize_compact_ast(
     for node in compact_nodes:
         cid = int(node["cid"])
         counts[cid] = counts.get(cid, 0) + 1
-    duplicate_cids = sorted(cid for cid, n in counts.items() if n > 1)
+    repeated_cids = sorted(cid for cid, n in counts.items() if n > 1)
     all_cids = list(range(1, len(header.clues) + 1))
     missing_cids = [cid for cid in all_cids if cid not in set(present_cids)]
+    if allow_multi_per_cid:
+        duplicate_cids: List[int] = []
+        multi_constraint_cids = repeated_cids
+    else:
+        duplicate_cids = repeated_cids
+        multi_constraint_cids = []
     coverage_complete = not missing_cids and not duplicate_cids
     ast = {
         "num_positions": header.num_positions,
@@ -866,14 +880,18 @@ def normalize_compact_ast(
         "constraints": canonical_nodes,
     }
     metadata = {
-        "translation_schema": TRANSLATION_SCHEMA_VERSION,
+        "translation_schema": (
+            PER_CLUE_SCHEMA_VERSION if allow_multi_per_cid else TRANSLATION_SCHEMA_VERSION
+        ),
         "compact_constraints": compact_nodes,
         "present_cids": present_cids,
         "missing_cids": missing_cids,
         "duplicate_cids": duplicate_cids,
+        "multi_constraint_cids": multi_constraint_cids,
         "coverage_complete": coverage_complete,
         "dropped_duplicate_constraints": duplicates,
         "num_constraints": len(canonical_nodes),
+        "per_clue_assembly": bool(allow_multi_per_cid),
         "clue_id_map": {cid: header.clues[cid - 1] for cid in present_cids},
     }
     return ast, metadata
@@ -953,6 +971,323 @@ def build_repair_prompt(
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------------------
+# v4 per-clue micro-translation (shared prefix + one-clue suffix)
+# ---------------------------------------------------------------------------
+
+
+def build_shared_clue_prefix(header: PuzzleHeader) -> str:
+    """Compact shared prefix: rules + ``num_positions`` + exact entity table.
+
+    The same prefix is prepended to every single-clue suffix (and is reused by
+    the synthetic CSP generator so training/inference prompts match exactly).
+    """
+    lines = [
+        f"ZebraLogic: {header.num_positions} positions 1..{header.num_positions}; "
+        f"each category uses each of its {header.num_positions} values once.",
+        f"Categories ({len(header.categories)}):",
+    ]
+    for cat in header.categories:
+        lines.append(f"- {cat.display_name}: {', '.join(cat.values)}")
+    if header.entity_mode() == "value":
+        entity_rule = 'exact value, e.g. "VALUE_A"'
+    else:
+        entity_rule = 'exact "Category:value"'
+    lines.extend([
+        'Translate ONE clue to JSON {"constraints":[{"op":...,"a":...,"b":...,"k":...}]} (no cid).',
+        f"a,b = {entity_rule}; a=subject, b=object after of/from (never swap). Positions 1..N.",
+        "ops: same_entity=same house; not_same_entity=different houses; adjacent=next to; "
+        "anywhere_left_of=left of; anywhere_right_of=right of; immediately_left_of=directly left; "
+        "immediately_right_of=directly right; distance_eq k=exactly k apart ('m houses between'=>k=m+1); "
+        "at_house_1_based k=house k; not_at_house_1_based k=not house k.",
+        "phrases: with=same_entity; not with/does not=not_same_entity; neighbors/beside/adjacent=adjacent; "
+        "somewhere=anywhere_*; immediately/directly=immediately_*; first=1,last=N; "
+        "k positions away/apart=distance_eq k.",
+    ])
+    return "\n".join(lines)
+
+
+def build_single_clue_prompt(header: PuzzleHeader, cid: int) -> str:
+    """Shared prefix + exactly one clue suffix ``[cid] <clue>``."""
+    cid_int = int(cid)
+    if not (1 <= cid_int <= len(header.clues)):
+        raise ValueError(f"cid {cid} outside 1..{len(header.clues)}")
+    return "\n".join([
+        build_shared_clue_prefix(header),
+        f"Clue [{cid_int}]: {header.clues[cid_int - 1]}",
+        f"Translate ONLY clue [{cid_int}]. Output only {{\"constraints\":[...]}} (no cid field).",
+    ])
+
+
+def _single_clue_op_variant(
+    header: PuzzleHeader,
+    op: str,
+    entities: Sequence[str],
+) -> Dict[str, Any]:
+    props: Dict[str, Any] = {
+        "op": {"const": op},
+        "a": {"type": "string", "enum": list(entities)},
+    }
+    required = ["op", "a"]
+    if op in BINARY_TRANSLATION_OPS or op in DISTANCE_TRANSLATION_OPS:
+        props["b"] = {"type": "string", "enum": list(entities)}
+        required.append("b")
+    if op in POSITION_TRANSLATION_OPS:
+        props["k"] = {
+            "type": "integer",
+            "enum": list(range(1, header.num_positions + 1)),
+        }
+        required.append("k")
+    elif op in DISTANCE_TRANSLATION_OPS:
+        props["k"] = {
+            "type": "integer",
+            "enum": list(range(1, max(2, header.num_positions))),
+        }
+        required.append("k")
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": required,
+        "properties": props,
+    }
+
+
+def build_single_clue_schema(
+    header: PuzzleHeader,
+    *,
+    excluded_ops: Optional[Sequence[str]] = None,
+    max_constraints: int = 2,
+) -> Dict[str, Any]:
+    """Compile the single-clue dynamic XGrammar schema once per puzzle.
+
+    ``cid`` is attached deterministically in Python after decoding, so the
+    schema only exposes ``op`` / ``a`` / ``b`` / ``k`` with the puzzle's strict
+    entity enum.  ``minItems=1 maxItems=max_constraints`` permits 1-2 atomic
+    constraints for compound clues while keeping outputs ~20-35 tokens.
+    """
+    entities = _entity_pairs_enum(header)
+    excluded = {str(op) for op in (excluded_ops or ())}
+    ops = [op for op in TRANSLATION_OPS if op not in excluded]
+    if not ops:
+        ops = list(TRANSLATION_OPS)
+    variants = [_single_clue_op_variant(header, op, entities) for op in ops]
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": PER_CLUE_SCHEMA_ID,
+        "title": "ONB Logic Copilot Per-Clue Micro Translation AST v4",
+        "description": (
+            "Single-clue compact constraint JSON (no cid); Python attaches cid "
+            "deterministically for 100% clue coverage by construction."
+        ),
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["constraints"],
+        "properties": {
+            "constraints": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": int(max_constraints),
+                "items": {"$ref": "#/$defs/constraint"},
+            }
+        },
+        "$defs": {
+            "constraint": {"anyOf": variants},
+        },
+    }
+
+
+def build_single_clue_repair_prompt(
+    header: PuzzleHeader,
+    cid: int,
+    previous_constraints: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None,
+    *,
+    failed_attempts: Sequence[Mapping[str, Any]] = (),
+    banned_ops: Sequence[str] = (),
+) -> str:
+    """Per-clue repair prompt with anti-amnesia failed-patch history."""
+    cid_int = int(cid)
+    if not (1 <= cid_int <= len(header.clues)):
+        raise ValueError(f"cid {cid} outside 1..{len(header.clues)}")
+    if isinstance(previous_constraints, Mapping):
+        prev_list: List[Mapping[str, Any]] = [previous_constraints]
+    else:
+        prev_list = list(previous_constraints or [])
+    prev_payload = {
+        "constraints": [
+            {
+                k: v for k, v in dict(node).items()
+                if k in ("op", "a", "b", "k")
+            }
+            for node in prev_list
+        ]
+    }
+    lines = [
+        build_shared_clue_prefix(header),
+        f"Repair clue [{cid_int}]: {header.clues[cid_int - 1]}",
+        "Current parsed constraint(s): "
+        + json.dumps(prev_payload, sort_keys=True, separators=(",", ":")),
+    ]
+    banned = [str(op) for op in banned_ops if str(op)]
+    if banned:
+        lines.append(
+            "Banned operators for this clue (already failed; choose a DIFFERENT operator): "
+            + ", ".join(sorted(set(banned)))
+        )
+    if failed_attempts:
+        lines.append("Previously tried and failed for this clue (DO NOT repeat):")
+        for attempt in failed_attempts:
+            hop = attempt.get("hop", "?")
+            patch = attempt.get("patch_constraints") or []
+            if patch:
+                payload = {"constraints": [
+                    {k: v for k, v in dict(node).items() if k in ("op", "a", "b", "k")}
+                    for node in patch
+                ]}
+                lines.append(
+                    f"- hop {hop}: "
+                    + json.dumps(payload, sort_keys=False, separators=(",", ":"))
+                )
+            else:
+                lines.append(
+                    f"- hop {hop}: "
+                    + str(attempt.get("reason") or attempt.get("status") or "failed")
+                )
+    lines.extend([
+        f"Output ONLY corrected JSON {{\"constraints\":[...]}} for clue [{cid_int}] "
+        "(no cid field). Change failed fields (op/a/b/k) rather than repeating the same patch.",
+    ])
+    return "\n".join(lines)
+
+
+def normalize_single_clue_constraints(
+    obj: Mapping[str, Any],
+    header: PuzzleHeader,
+    *,
+    cid: int,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Validate one micro-translated clue and attach ``cid`` deterministically."""
+    cid_int = int(cid)
+    if not (1 <= cid_int <= len(header.clues)):
+        raise TranslationError(
+            "cid_out_of_range",
+            f"cid={cid_int} outside 1..{len(header.clues)}",
+            {"cid": cid_int, "num_clues": len(header.clues)},
+        )
+    if not isinstance(obj, Mapping):
+        raise TranslationError("invalid_ast", "single-clue translation must be a JSON object")
+    extra_top = sorted(set(obj.keys()) - {"constraints"})
+    if extra_top:
+        raise TranslationError(
+            "unknown_field",
+            f"single-clue translation has unknown top-level field(s): {extra_top}",
+            {"unknown_fields": extra_top},
+        )
+    constraints = obj.get("constraints")
+    if not isinstance(constraints, list) or not constraints:
+        raise TranslationError(
+            "missing_constraints",
+            "single-clue constraints must be a non-empty list",
+            {"cid": cid_int},
+        )
+    if len(constraints) > 2:
+        raise TranslationError(
+            "too_many_constraints",
+            "single-clue constraints must contain 1-2 atomic constraints",
+            {"cid": cid_int, "count": len(constraints)},
+        )
+    compact_nodes: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    dropped = 0
+    for idx, node in enumerate(constraints):
+        if not isinstance(node, Mapping):
+            raise TranslationError(
+                "invalid_constraint", f"constraints[{idx}] must be an object",
+                {"cid": cid_int, "index": idx},
+            )
+        extra = sorted(set(node.keys()) - {"op", "a", "b", "k"})
+        if extra:
+            raise TranslationError(
+                "unknown_field",
+                f"constraints[{idx}] has unknown field(s): {extra}",
+                {"cid": cid_int, "index": idx, "unknown_fields": extra},
+            )
+        with_cid = {**dict(node), "cid": cid_int}
+        _canonical, compact = normalize_compact_constraint(
+            with_cid, header, index=idx, allowed_cids=[cid_int]
+        )
+        marker = json.dumps(compact, sort_keys=True, separators=(",", ":"))
+        if marker in seen:
+            dropped += 1
+            continue
+        seen.add(marker)
+        compact_nodes.append(compact)
+    if not compact_nodes:
+        raise TranslationError(
+            "missing_constraints",
+            "single-clue constraints contained only exact duplicates",
+            {"cid": cid_int},
+        )
+    return compact_nodes, {
+        "cid": cid_int,
+        "num_constraints": len(compact_nodes),
+        "dropped_duplicate_constraints": dropped,
+    }
+
+
+def assemble_per_clue_constraints(
+    header: PuzzleHeader,
+    constraints_by_cid: Mapping[int, Sequence[Mapping[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """Deterministically assemble per-clue outputs into a compact AST list.
+
+    Every cid ``1..N`` is attached in Python, giving 100% clue coverage by
+    construction (no missing or duplicate cids when all clues translate).
+    """
+    expected = set(range(1, len(header.clues) + 1))
+    present = {int(c) for c in constraints_by_cid if 1 <= int(c) <= len(header.clues)}
+    missing = sorted(expected - present)
+    if missing:
+        raise TranslationError(
+            "missing_cids",
+            f"per-clue assembly missing cid(s): {missing}",
+            {"missing_cids": missing},
+        )
+    assembled: List[Dict[str, Any]] = []
+    for cid in range(1, len(header.clues) + 1):
+        nodes = list(constraints_by_cid.get(cid, ()))
+        if not nodes:
+            raise TranslationError(
+                "missing_constraints",
+                f"per-clue assembly has no constraint for cid {cid}",
+                {"cid": cid},
+            )
+        for node in nodes:
+            item = dict(node)
+            item["cid"] = cid
+            assembled.append(item)
+    assembled.sort(key=lambda c: int(c.get("cid", 0)))
+    return assembled
+
+
+def per_clue_schema_summary(header: PuzzleHeader) -> Dict[str, Any]:
+    return {
+        "schema": PER_CLUE_SCHEMA_VERSION,
+        "mode": "shared_prefix_single_clue",
+        "fields": ["op", "a", "b", "k"],
+        "cid_attached_in_python": True,
+        "operators": list(TRANSLATION_OPS),
+        "num_positions": header.num_positions,
+        "num_categories": len(header.categories),
+        "num_entities": sum(len(c.values) for c in header.categories),
+        "num_clues": len(header.clues),
+        "entity_mode": header.entity_mode(),
+        "entity_enum": header.entity_strings(),
+        "min_constraints": 1,
+        "max_constraints": 2,
+        "coverage_by_construction": True,
+    }
+
+
 __all__ = [
     "TRANSLATION_OPS",
     "BINARY_TRANSLATION_OPS",
@@ -962,6 +1297,8 @@ __all__ = [
     "CANONICAL_TO_TRANSLATION",
     "TRANSLATION_SCHEMA_VERSION",
     "TRANSLATION_SCHEMA_ID",
+    "PER_CLUE_SCHEMA_VERSION",
+    "PER_CLUE_SCHEMA_ID",
     "HeaderParseError",
     "TranslationError",
     "CategorySpec",
@@ -978,4 +1315,11 @@ __all__ = [
     "normalize_compact_constraint",
     "normalize_compact_ast",
     "build_repair_prompt",
+    "build_shared_clue_prefix",
+    "build_single_clue_prompt",
+    "build_single_clue_schema",
+    "build_single_clue_repair_prompt",
+    "normalize_single_clue_constraints",
+    "assemble_per_clue_constraints",
+    "per_clue_schema_summary",
 ]

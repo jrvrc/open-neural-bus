@@ -274,22 +274,33 @@ class LoRABackend(ExecutionBackend):
         name: str,
         adapter_dir: str | Path,
         *,
-        rank: int = 16,
-        alpha: float = 16.0,
+        rank: Optional[int] = None,
+        alpha: Optional[float] = None,
     ) -> None:
-        """Load a local PEFT LoRA adapter directory (lazy ``peft`` check)."""
-        # peft is optional; validate availability without importing at module time.
-        try:
-            import peft  # noqa: F401  # type: ignore
-        except ImportError as exc:  # pragma: no cover - optional dependency
-            raise BackendUnavailableError(
-                "loading a PEFT adapter requires optional extra 'open-neural-bus[lora]'"
-            ) from exc
+        """Load a local PEFT LoRA adapter directory without merging.
+
+        Reads ``adapter_model.safetensors`` (or ``.bin``) and
+        ``adapter_config.json``; no ``peft`` import is required at load time,
+        which keeps inference dependency-light while remaining byte-compatible
+        with adapters trained by PEFT.  Scaling is ``lora_alpha / r`` exactly
+        like :class:`MultiLoRALinear` / PEFT.
+        """
         directory = Path(adapter_dir)
         if not directory.exists():
             raise BackendError(f"adapter directory not found: {directory}")
         if not self.wrappers:
             raise BackendError("attach a model before loading PEFT adapters")
+        config: Dict[str, Any] = {}
+        config_path = directory / "adapter_config.json"
+        if config_path.is_file():
+            try:
+                config = json.loads(config_path.read_text(encoding="utf-8"))
+            except Exception as exc:
+                raise BackendError(f"invalid adapter_config.json: {exc}") from exc
+        config_rank = config.get("r")
+        config_alpha = config.get("lora_alpha")
+        rank_eff = int(rank if rank is not None else (config_rank or 16))
+        alpha_eff = float(alpha if alpha is not None else (config_alpha or rank_eff))
         state: Dict[str, torch.Tensor] = {}
         safetensors_path = directory / "adapter_model.safetensors"
         bin_path = directory / "adapter_model.bin"
@@ -304,7 +315,6 @@ class LoRABackend(ExecutionBackend):
         key = str(name)
         if key in self.registered:
             raise BackendError(f"adapter {key!r} already registered")
-        by_name = {w.module_name: w for w in self.wrappers}
         loaded: Dict[str, Tuple[torch.Tensor, torch.Tensor]] = {}
         for state_key, tensor in state.items():
             if ".lora_A." in state_key:
@@ -314,15 +324,36 @@ class LoRABackend(ExecutionBackend):
                 module = state_key.split(".lora_B.")[0]
                 a, _ = loaded.get(module, (torch.zeros(0), torch.zeros(0)))
                 loaded[module] = (a, tensor)
+        matched_wrappers = 0
         for wrapper in self.wrappers:
-            wrapper.register_adapter(key, rank=rank, alpha=alpha)
+            wrapper.register_adapter(key, rank=rank_eff, alpha=alpha_eff)
             matched = None
+            layer_idx = wrapper.layer_idx
+            suffix = wrapper.module_name.rsplit(".", 1)[-1] if wrapper.module_name else ""
             for module_key, (a, b) in loaded.items():
+                if not (a.numel() and b.numel()):
+                    continue
                 if module_key.endswith(wrapper.module_name) or wrapper.module_name in module_key:
                     matched = (a, b)
                     break
-            if matched is not None and matched[0].numel() and matched[1].numel():
-                wrapper.set_adapter_weights(key, matched[0], matched[1], alpha=alpha)
+                if (
+                    layer_idx is not None
+                    and f"layers.{int(layer_idx)}." in module_key
+                    and suffix
+                    and module_key.endswith(f".{suffix}")
+                ):
+                    matched = (a, b)
+                    break
+            if matched is not None:
+                wrapper.set_adapter_weights(key, matched[0], matched[1], alpha=alpha_eff)
+                matched_wrappers += 1
+        if matched_wrappers == 0:
+            # Undo partial registration so a missing/unknown adapter fails closed.
+            for wrapper in self.wrappers:
+                wrapper.adapters.pop(key, None)
+            raise BackendError(
+                f"no PEFT LoRA weights matched the {len(self.wrappers)} attached wrappers"
+            )
         self.registered.append(key)
 
     def disable_all(self) -> None:

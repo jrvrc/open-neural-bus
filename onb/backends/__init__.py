@@ -32,6 +32,7 @@ from .lora import (
     MultiLoRALinear,
     attach_multi_lora,
 )
+from .composition import ComposedBackend, LayerLScope, layer_l_scope
 from .native_writer import NativeWriterBackend
 from .mlx_runtime import MLX_EXTRA_HINT, MLXRuntimeBackend, mlx_available
 from .torchao_quant import (
@@ -67,6 +68,9 @@ __all__ = [
     "MultiLoRALinear",
     "attach_multi_lora",
     "LoRABackend",
+    "ComposedBackend",
+    "LayerLScope",
+    "layer_l_scope",
     "KVCachePolicyDecision",
     "KV_CACHE_POLICIES",
     "MLXRuntimeBackend",

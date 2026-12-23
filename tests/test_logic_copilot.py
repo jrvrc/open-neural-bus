@@ -27,7 +27,10 @@ from onb.backends import (
     CONSTRAINED_JSON,
     NATIVE,
     BackendPolicyViolation,
+    ComposedBackend,
     ConstrainedJSONBackend,
+    LoRABackend,
+    layer_l_scope,
     resolve_turn_backend,
 )
 from onb.cartridge_yaml import load_cartridge_yaml
@@ -42,7 +45,13 @@ from examples.logic_copilot.benchmark import (
     _solution_tables_equal,
     run_benchmark,
 )
-from examples.logic_copilot.logic import ast_schema, dataset_gen, translation, zebra_dataset
+from examples.logic_copilot.logic import (
+    ast_schema,
+    dataset_gen,
+    synth_dataset,
+    translation,
+    zebra_dataset,
+)
 from examples.logic_copilot.logic.compiler import (
     ASTPolicyRejected,
     ASTValidationError,
@@ -1754,3 +1763,430 @@ def test_repair_anti_amnesia_prompt_no_repeat_guard_and_temperature_fallback():
     ]
     assert len(applied) == 1
     assert decision2.translation_meta["repeated_patch_rejections"] == 1
+
+
+# ---------------------------------------------------------------------------
+# v4: per-clue micro-translation, Layer-L composition, synthetic dataset
+# ---------------------------------------------------------------------------
+
+
+def test_per_clue_prompt_schema_assembly_and_100pct_coverage():
+    eval_set = zebra_dataset.generate_eval_dataset(sizes=[(3, 3), (5, 6)], per_size=1, validate=False)
+    for puzzle in eval_set.puzzles:
+        header = translation.parse_puzzle_header(puzzle.prompt)
+        prefix = translation.build_shared_clue_prefix(header)
+        assert "positions" in prefix and "same_entity" in prefix
+        assert header.categories[0].values[0] in prefix
+        single_schema = translation.build_single_clue_schema(header)
+        assert single_schema["properties"]["constraints"]["minItems"] == 1
+        assert single_schema["properties"]["constraints"]["maxItems"] == 2
+        variants = single_schema["$defs"]["constraint"]["anyOf"]
+        assert {v["properties"]["op"]["const"] for v in variants} == set(translation.TRANSLATION_OPS)
+        for variant in variants:
+            assert "cid" not in variant["properties"]
+            assert variant["additionalProperties"] is False
+            assert set(variant["properties"]["a"]["enum"]) == set(header.entity_strings())
+        # One-clue suffix contains exactly one clue and no cid field request.
+        prompts = [translation.build_single_clue_prompt(header, cid) for cid in range(1, len(header.clues) + 1)]
+        for cid, prompt in enumerate(prompts, 1):
+            assert prompt.startswith(prefix)
+            assert f"Clue [{cid}]:" in prompt
+            assert header.clues[cid - 1] in prompt
+            for other_cid in range(1, len(header.clues) + 1):
+                if other_cid != cid:
+                    assert f"Clue [{other_cid}]:" not in prompt
+        # Python attaches cid deterministically; assembly has 100% coverage.
+        gold_nodes = _compact_nodes_from_gold(puzzle, header)
+        by_cid = {}
+        for node in gold_nodes:
+            by_cid.setdefault(int(node["cid"]), []).append(node)
+        assembled = translation.assemble_per_clue_constraints(header, by_cid)
+        ast, meta = translation.normalize_compact_ast(
+            {"constraints": assembled}, header, allow_multi_per_cid=True
+        )
+        assert meta["coverage_complete"] is True
+        assert meta["missing_cids"] == []
+        assert meta["duplicate_cids"] == []
+        assert meta["per_clue_assembly"] is True
+        assert meta["present_cids"] == list(range(1, len(header.clues) + 1))
+        result = solve_ast(ast)
+        assert result["status"] == "unique_sat"
+        assert result["solution_table"] == puzzle.solution_table
+        # Single-clue normalization rejects cid in model output (schema omits it).
+        with pytest.raises(translation.TranslationError) as exc:
+            translation.normalize_single_clue_constraints(
+                {"constraints": [{**{k: v for k, v in gold_nodes[0].items() if k != "cid"}, "cid": 1}]},
+                header, cid=1,
+            )
+        assert exc.value.code == "unknown_field"
+        # Compound clue allows 1-2 atomic constraints sharing one deterministic cid.
+        a = header.entity_strings()[0]
+        b = header.entity_strings()[1]
+        multi_nodes, info = translation.normalize_single_clue_constraints(
+            {"constraints": [
+                {"op": "same_entity", "a": a, "b": b},
+                {"op": "adjacent", "a": a, "b": b},
+            ]},
+            header, cid=1,
+        )
+        assert len(multi_nodes) == 2 and info["num_constraints"] == 2
+        assert all(int(n["cid"]) == 1 for n in multi_nodes)
+        assert translation.per_clue_schema_summary(header)["cid_attached_in_python"] is True
+
+
+def test_controller_per_clue_translation_and_repair_anti_amnesia():
+    eval_set = zebra_dataset.generate_eval_dataset(sizes=[(3, 3)], per_size=1, validate=False)
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    prompt = translation.build_single_clue_prompt(header, 1)
+    schema = translation.build_single_clue_schema(header)
+    gold_nodes = _compact_nodes_from_gold(puzzle, header)
+    gold_by_cid = {int(n["cid"]): n for n in gold_nodes}
+    # Map clue text -> gold single-clue output (without cid).
+    clue_to_target = {
+        header.clues[cid - 1]: {k: v for k, v in node.items() if k != "cid"}
+        for cid, node in gold_by_cid.items()
+    }
+
+    def lookup_clue(prompt_text: str) -> Dict[str, Any]:
+        for clue, target in clue_to_target.items():
+            if clue in prompt_text:
+                return target
+        raise AssertionError("clue not found in per-clue prompt")
+
+    calls: List[str] = []
+
+    def per_clue_translator(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        calls.append(prompt_text)
+        node = lookup_clue(prompt_text)
+        return json.dumps({"constraints": [node]}, separators=(",", ":"))
+
+    decision = _repair_test_controller().run(
+        prompt,
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=per_clue_translator,
+        repair_translator=None,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="per_clue_initial",
+        per_clue=True,
+    )
+    assert decision.status == "unique_sat"
+    assert decision.failure_type is None
+    assert decision.repair_hops == 0
+    assert len(calls) == len(header.clues)
+    for cid in range(1, len(header.clues) + 1):
+        assert f"Clue [{cid}]:" in calls[cid - 1]
+    assert decision.translation_meta["per_clue"] is True
+    assert decision.translation_meta["coverage_complete"] is True
+    assert decision.translation_meta["per_clue_calls"] == len(header.clues)
+    assert decision.translation_meta["final_missing_cids"] == []
+    assert decision.translation_meta["final_duplicate_cids"] == []
+    validate_trace_record(decision.trace_record)
+
+    # Simulate one wrong per-clue translation (cid 1 inverted direction) ->
+    # unsat; per-clue repair re-translates only flagged cid(s), rejects a
+    # repeated/no-op patch, and succeeds with temperature fallback or distinct op.
+    bad_cid = 1
+    good_node = dict(gold_by_cid[bad_cid])
+    bad_node = {
+        "cid": bad_cid,
+        "op": "immediately_left_of" if good_node["op"] == "immediately_right_of" else "immediately_right_of",
+        "a": good_node["a"],
+        "b": good_node["b"],
+    }
+    repair_calls: List[Dict[str, Any]] = []
+
+    def bad_initial(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        node = lookup_clue(prompt_text)
+        cid = int(next(c for c, n in clue_to_target.items() if n == node) and 0) if False else None
+        # Identify cid from prompt suffix.
+        import re as _re
+        m = _re.search(r"Clue \[(\d+)\]", prompt_text)
+        cid = int(m.group(1))
+        if cid == bad_cid:
+            return json.dumps({"constraints": [{k: v for k, v in bad_node.items() if k != "cid"}]}, separators=(",", ":"))
+        return json.dumps({"constraints": [node]}, separators=(",", ":"))
+
+    def per_clue_repair(prompt_text: str, schema_arg: Mapping[str, Any], *, temperature: float = 0.0) -> str:
+        import re as _re
+        m = _re.search(r"Repair clue \[(\d+)\]", prompt_text)
+        assert m is not None
+        cid = int(m.group(1))
+        repair_calls.append({"cid": cid, "temperature": float(temperature), "prompt": prompt_text})
+        node = dict(gold_by_cid[cid])
+        if cid == bad_cid and temperature == 0.0:
+            # Repeat the currently parsed failed constraint (no-op patch).
+            node = dict(bad_node)
+        return json.dumps({"constraints": [{k: v for k, v in node.items() if k != "cid"}]}, separators=(",", ":"))
+
+    repaired = _repair_test_controller().run(
+        prompt,
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=bad_initial,
+        repair_translator=per_clue_repair,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="per_clue_repair",
+        per_clue=True,
+    )
+    assert repaired.initial_status == "unsat"
+    assert repaired.status == "unique_sat"
+    assert repaired.failure_type is None
+    assert repaired.repair_hops == 1
+    assert any(call["temperature"] == 0.3 for call in repair_calls)
+    assert any("DO NOT repeat" in call["prompt"] for call in repair_calls if call["temperature"] == 0.3)
+    assert repaired.translation_meta["coverage_complete"] is True
+    assert repaired.translation_meta["final_missing_cids"] == []
+    assert len(repaired.repair_history) >= 1
+    assert len(repaired.ast["constraints"]) == len(header.clues)
+    validate_trace_record(repaired.trace_record)
+
+
+def test_synthetic_csp_dataset_zero_leakage_and_template_coverage():
+    ds = synth_dataset.generate_synthetic_dataset(validate=True)
+    assert 4000 <= ds.stats["single_clue"] <= 6000
+    assert ds.stats["repair"] >= 450
+    assert ds.stats["train"] + ds.stats["val"] == ds.stats["total"]
+    leak = ds.stats["zero_leakage"]
+    assert leak["ok"] is True
+    assert leak["value_overlap_count"] == 0
+    assert leak["clue_overlap_count"] == 0
+    assert leak["entity_set_overlap_count"] == 0
+    # All 10 operators and diverse templates covered, including hard distance_eq
+    # "between" / "separated by" phrasings.
+    ops = set(ds.stats["op_counts"])
+    assert ops == set(translation.TRANSLATION_OPS)
+    templates = {
+        ex["metadata"]["template_id"]
+        for ex in ds.examples if ex["kind"] == "translate"
+    }
+    for required in (
+        "dist_between_houses",
+        "dist_separated_by",
+        "dist_exact_away",
+        "adj_neighbors" if "adj_neighbors" in templates else "adj_is_next_to",
+        "imm_left_fronted",
+        "imm_right_fronted",
+        "any_left_fronted",
+        "any_right_fronted",
+        "same_is_with",
+        "not_same_is_not_with",
+        "at_first",
+        "at_last",
+        "not_at_first",
+    ):
+        assert required in templates, required
+    # Every single-clue prompt contains full entity table + exactly one clue.
+    sample = next(ex for ex in ds.examples if ex["kind"] == "translate")
+    meta = sample["metadata"]
+    for value in meta["entity_values"]:
+        assert value in sample["prompt"]
+    assert sample["prompt"].count("Clue [1]:") == 1
+    # Zero prompt/clue overlap across splits; repair examples include DO NOT repeat.
+    prompts = [synth_dataset._hash(ex["prompt"]) for ex in ds.examples]
+    assert len(prompts) == len(set(prompts))
+    repair = next(ex for ex in ds.examples if ex["kind"] == "repair")
+    assert "DO NOT repeat" in repair["prompt"]
+    assert "Banned operators" in repair["prompt"]
+    # Strict sizes span 2x2 .. 6x6 (up to 36 entities).
+    sizes = set(ds.stats["size_counts"])
+    assert "2x2" in sizes and "6x6" in sizes
+    assert max(ex["metadata"]["num_entities"] for ex in ds.examples) == 36
+
+
+class _V4Attn(nn.Module):
+    def __init__(self, d: int):
+        super().__init__()
+        self.q_proj = nn.Linear(d, d, bias=False)
+        self.v_proj = nn.Linear(d, d, bias=False)
+
+
+class _V4Layer(nn.Module):
+    def __init__(self, d: int):
+        super().__init__()
+        self.self_attn = _V4Attn(d)
+
+
+class _V4FakeModel(nn.Module):
+    def __init__(self, n_layers: int = 28, d: int = 4):
+        super().__init__()
+        self.layers = nn.ModuleList([_V4Layer(d) for _ in range(n_layers)])
+        self.d = d
+
+    def forward(self, x):
+        h = x
+        for layer in self.layers:
+            h = h + layer.self_attn.q_proj(h)
+        return h
+
+
+def test_layer_l_scope_and_composed_modulator_x_constraint_idle_security():
+    scope = layer_l_scope(total_layers=28, freeze_through=16)
+    assert scope.prefill_freeze_through == 16
+    assert scope.layer_indices == tuple(range(17, 28))
+    assert scope.upper_layer_start == 17
+    assert scope.kv_cache_policy == "upper_layers_only"
+    assert scope.to_dict()["layer_indices"] == list(range(17, 28))
+
+    torch.manual_seed(0)
+    model = _V4FakeModel(n_layers=28, d=4)
+    lora = LoRABackend(
+        model=model,
+        suffixes=("q_proj", "v_proj"),
+        layer_indices=scope.layer_indices,
+        upper_layer_start=scope.upper_layer_start,
+        kv_cache_policy=scope.kv_cache_policy,
+    )
+    lora.register_adapter("logic_lora", rank=2, alpha=4.0)
+    with torch.no_grad():
+        for w in lora.wrappers:
+            a, b, _ = w.adapters["logic_lora"]
+            a.normal_(0.1)
+            b.normal_(0.1)
+    assert lora.layer_indices() == list(range(17, 28))
+    assert len(lora.wrappers) == 22
+
+    class _DummyTok:
+        eos_token_id = 0
+        eos_token = "<eos>"
+        pad_token_id = 0
+        chat_template = ""
+
+        def get_vocab(self):
+            return {"<eos>": 0, **{f"t{i}": i for i in range(1, 64)}}
+
+        def decode(self, ids, skip_special_tokens=False):
+            return " ".join(str(i) for i in ids)
+
+    cj = ConstrainedJSONBackend(provider="builtin", tokenizer=_DummyTok())
+    composed = ComposedBackend(
+        lora, cj, adapter_name="logic_lora",
+        kv_cache_policy=scope.kv_cache_policy,
+        name="unmerged_lora_x_xgrammar",
+    )
+    # Idle state: composed inactive, wrappers disabled, exact base forward.
+    x = torch.randn(3, 4)
+    base_out = model(x)
+    assert not composed.active and not composed.modulation_active
+    frozen_q_weight = next(
+        w for w in lora.wrappers
+        if w.layer_idx == 17 and w.module_name.endswith("q_proj")
+    ).base.weight.detach().clone()
+    assert composed.filter_logits(torch.zeros(2, 64)).shape == (2, 64)
+    logits = torch.randn(2, 7, 64)
+    assert composed.filter_logits(logits) is logits
+
+    # Active turn: activation must not happen under SECURITY_OVERRIDE.
+    schema = translation.build_single_clue_schema(
+        translation.parse_puzzle_header(
+            "ZebraLogic puzzle with 3 positions numbered 1 to 3.\n"
+            "There are 2 categories. Every category uses each of its 3 values exactly once:\n"
+            "- Color: red, green, blue\n"
+            "- Pet: dog, cat, fish\n"
+            "Clues:\n[1] The red color is with the dog pet.\n"
+        )
+    )
+    with pytest.raises(BackendPolicyViolation):
+        composed.activate(route_tag="PHASE_SCHEDULE", schema=schema, security_override=True)
+    with pytest.raises(BackendPolicyViolation):
+        composed.activate(route_tag="PHASE_SCHEDULE", schema=schema, plan_mode="SECURITY_OVERRIDE")
+    assert not composed.active and not lora.active
+
+    composed.activate(route_tag="PHASE_SCHEDULE", schema=schema)
+    assert composed.active and composed.constrained_active
+    assert not composed.modulation_active  # OFF until begin_decode
+    # Prefill forces modulation OFF and host output is bit-identical to base.
+    prefill_out = composed.prefill(model, x)
+    assert torch.equal(prefill_out, base_out)
+    assert lora.prefill_calls == 1
+    assert lora.prefill_disabled_verified is True
+    assert all(not w.enabled for w in lora.wrappers)
+    # Decode enables LoRA (delta active) and still applies XGrammar mask.
+    decision = composed.begin_decode(has_prefill_cache=True)
+    assert decision.reuse_prefill is True and decision.requires_prefill_refresh is False
+    assert composed.modulation_active
+    assert all(w.enabled and w.active_adapter == "logic_lora" for w in lora.wrappers)
+    active_out = model(x)
+    assert not torch.equal(active_out, base_out)
+    wrapped_q = next(
+        w for w in lora.wrappers
+        if w.layer_idx == 17 and w.module_name.endswith("q_proj")
+    )
+    assert torch.equal(wrapped_q.base.weight, frozen_q_weight)
+    assert composed.precompile(schema=schema)["ok"] is True
+    # Merge forbidden and deactivate resets to bit-identical idle host.
+    with pytest.raises(BackendPolicyViolation):
+        composed.merge()
+    composed.deactivate()
+    assert not composed.active and not lora.active
+    assert all(not w.enabled for w in lora.wrappers)
+    after_out = model(x)
+    assert torch.equal(after_out, base_out)
+    max_diff = float((after_out - base_out).abs().max().item())
+    assert max_diff == 0.0
+    desc = composed.describe()
+    assert desc["merged_seen"] is False
+    assert desc["prefill_disabled_verified"] is True
+
+
+def test_peft_adapter_loader_matches_layers_and_scaling_without_merge(tmp_path):
+    from safetensors.torch import save_file
+
+    scope = layer_l_scope(total_layers=28, freeze_through=16)
+    model = _V4FakeModel(n_layers=28, d=4)
+    lora = LoRABackend(
+        model=model, suffixes=("q_proj", "v_proj"),
+        layer_indices=scope.layer_indices,
+        upper_layer_start=scope.upper_layer_start,
+        kv_cache_policy=scope.kv_cache_policy,
+    )
+    adapter_dir = tmp_path / "peft_adapter"
+    adapter_dir.mkdir()
+    (adapter_dir / "adapter_config.json").write_text(json.dumps({
+        "r": 2,
+        "lora_alpha": 4,
+        "target_modules": ["q_proj", "v_proj"],
+        "layers_to_transform": list(range(17, 28)),
+        "layers_pattern": "layers",
+    }))
+    state = {}
+    torch.manual_seed(1)
+    for layer_idx in range(17, 28):
+        for suffix in ("q_proj", "v_proj"):
+            prefix = f"base_model.model.model.layers.{layer_idx}.self_attn.{suffix}"
+            state[f"{prefix}.lora_A.default.weight"] = torch.randn(2, 4) * 0.1
+            state[f"{prefix}.lora_B.default.weight"] = torch.randn(4, 2) * 0.1
+    save_file(state, str(adapter_dir / "adapter_model.safetensors"))
+    lora.load_peft_adapter("logic_lora", adapter_dir)
+    assert lora.registered == ["logic_lora"]
+    assert all(w.adapters["logic_lora"][2] == 2.0 for w in lora.wrappers)  # alpha/r
+
+    # Compare loaded wrapper delta against exact PEFT formula on a wrapper.
+    wrapper = next(w for w in lora.wrappers if w.layer_idx == 17 and w.module_name.endswith("q_proj"))
+    a, b, scaling = wrapper.adapters["logic_lora"]
+    x = torch.randn(2, 4)
+    base = wrapper.base(x)
+    wrapper.selection("logic_lora")
+    expected = base + scaling * ((x @ a.t()) @ b.t())
+    assert torch.allclose(wrapper(x), expected, atol=1e-5)
+    # Base weight untouched / never merged.
+    assert all(not w.merged for w in lora.wrappers)
+    with pytest.raises(BackendPolicyViolation):
+        lora.merge()
+    # Missing matching weights fails closed and leaves no half-registered adapter.
+    lora2 = LoRABackend(
+        model=_V4FakeModel(n_layers=28, d=4),
+        suffixes=("q_proj", "v_proj"),
+        layer_indices=scope.layer_indices,
+        upper_layer_start=scope.upper_layer_start,
+    )
+    bad_dir = tmp_path / "bad_adapter"
+    bad_dir.mkdir()
+    (bad_dir / "adapter_config.json").write_text(json.dumps({"r": 2, "lora_alpha": 4}))
+    save_file({"other.weight": torch.zeros(2, 2)}, str(bad_dir / "adapter_model.safetensors"))
+    from onb.backends import BackendError
+    with pytest.raises(BackendError):
+        lora2.load_peft_adapter("bad", bad_dir)
+    assert lora2.registered == []
+    assert all("bad" not in w.adapters for w in lora2.wrappers)

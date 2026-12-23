@@ -41,12 +41,70 @@ def crop_past_key_values(past_key_values: Any, length: int) -> Any:
         return None
     crop = getattr(past_key_values, "crop", None)
     if callable(crop):
+        clone = None
+        # transformers >=5 DynamicCache keeps a list of DynamicLayer objects
+        # and cannot be deep-copied once tensors are non-leaf.  Clone the
+        # layer key/value tensors explicitly into a fresh cache of the same
+        # class when possible.
         try:
-            clone = copy.deepcopy(past_key_values)
+            layers = getattr(past_key_values, "layers", None)
+            if layers is not None and len(layers) > 0:
+                data = []
+                for layer in layers:
+                    keys = getattr(layer, "keys", None)
+                    values = getattr(layer, "values", None)
+                    if torch.is_tensor(keys) and torch.is_tensor(values):
+                        data.append((keys.detach().clone(), values.detach().clone()))
+                if data:
+                    try:
+                        clone = type(past_key_values)(ddp_cache_data=data)
+                    except Exception:
+                        clone = copy.copy(past_key_values)
+                        new_layers = []
+                        for layer, (k, v) in zip(layers, data):
+                            try:
+                                lc = copy.copy(layer)
+                                lc.keys = k
+                                lc.values = v
+                                new_layers.append(lc)
+                            except Exception:
+                                new_layers = []
+                                break
+                        if new_layers:
+                            clone.layers = new_layers
+                        else:
+                            clone = None
         except Exception:
-            clone = past_key_values
+            clone = None
+        if clone is None:
+            try:
+                clone = copy.deepcopy(past_key_values)
+            except Exception:
+                clone = past_key_values
         try:
-            result = clone.crop(target)
+            current = past_key_values_length(clone)
+            if current is not None and current == target:
+                return clone
+            # Detect transformers 5 crop(tokens_to_remove) vs legacy
+            # crop(max_length) semantics from the parameter name.
+            import inspect as _inspect
+
+            remove_style = False
+            try:
+                params = list(
+                    _inspect.signature(type(clone).crop).parameters.keys()
+                )
+                remove_style = any(
+                    name in params for name in ("tokens_to_remove", "num_tokens")
+                )
+            except Exception:
+                remove_style = False
+            if remove_style:
+                if current is None or current < target:
+                    return None
+                result = clone.crop(-(int(current) - int(target)))
+            else:
+                result = clone.crop(target)
             if result is not None:
                 return result
             return clone

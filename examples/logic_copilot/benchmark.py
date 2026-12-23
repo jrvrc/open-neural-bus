@@ -38,8 +38,16 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from onb.backends import CONSTRAINED_JSON, ConstrainedJSONBackend  # noqa: E402
+from onb.arch import get_num_layers  # noqa: E402
+from onb.backends import (  # noqa: E402
+    CONSTRAINED_JSON,
+    ComposedBackend,
+    ConstrainedJSONBackend,
+    LoRABackend,
+    layer_l_scope,
+)
 from onb.chat import render_chat_prompt  # noqa: E402
+from onb.prefill_kv import crop_past_key_values  # noqa: E402
 from onb.trace import TraceRecorder  # noqa: E402
 
 from examples.logic_copilot.logic import (  # noqa: E402
@@ -260,10 +268,76 @@ def _generate_plain(
     }
 
 
+def _build_logic_backend(
+    model: Any,
+    tokenizer: Any,
+    *,
+    lora_adapter: Optional[str | Path] = None,
+    adapter_name: str = "logic_lora",
+    freeze_through: int = 16,
+) -> tuple[Any, Dict[str, Any]]:
+    """Build ConstrainedJSON or Composed(LoRA, ConstrainedJSON) backend."""
+    constrained = ConstrainedJSONBackend(
+        provider="xgrammar",
+        tokenizer=tokenizer,
+        base_schema=ast_schema.build_logic_ast_schema(),
+    )
+    if not lora_adapter:
+        return constrained, {
+            "enabled": False,
+            "loaded": False,
+            "composition": "constrained_json_only",
+        }
+    adapter_dir = Path(lora_adapter)
+    if not adapter_dir.is_dir():
+        raise FileNotFoundError(f"LoRA adapter directory not found: {adapter_dir}")
+    total_layers = int(get_num_layers(model))
+    scope = layer_l_scope(total_layers=total_layers, freeze_through=int(freeze_through))
+    lora = LoRABackend(
+        model=model,
+        suffixes=("q_proj", "v_proj"),
+        layer_indices=scope.layer_indices,
+        upper_layer_start=scope.upper_layer_start,
+        kv_cache_policy=scope.kv_cache_policy,
+    )
+    lora.load_peft_adapter(adapter_name, adapter_dir)
+    composed = ComposedBackend(
+        lora,
+        constrained,
+        adapter_name=adapter_name,
+        kv_cache_policy=scope.kv_cache_policy,
+        name="unmerged_lora_x_xgrammar",
+    )
+    config: Dict[str, Any] = {}
+    config_path = adapter_dir / "adapter_config.json"
+    if config_path.is_file():
+        try:
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+        except Exception:
+            config = {}
+    info = {
+        "enabled": True,
+        "loaded": True,
+        "composition": "unmerged_lora_x_xgrammar",
+        "adapter_name": adapter_name,
+        "adapter_dir": str(adapter_dir),
+        "rank": config.get("r"),
+        "alpha": config.get("lora_alpha"),
+        "target_modules": list(config.get("target_modules") or ["q_proj", "v_proj"]),
+        "scope": scope.to_dict(),
+        "layer_indices": list(scope.layer_indices),
+        "upper_layer_start": int(scope.upper_layer_start),
+        "freeze_through": int(freeze_through),
+        "kv_cache_policy": scope.kv_cache_policy,
+        "merged": False,
+    }
+    return composed, info
+
+
 def _decode_constrained_ast(
     model: Any,
     tokenizer: Any,
-    backend: ConstrainedJSONBackend,
+    backend: Any,
     prompt: str,
     *,
     schema: Optional[Mapping[str, Any]] = None,
@@ -289,19 +363,53 @@ def _decode_constrained_ast(
         if schema is not None
         else ast_schema.build_logic_ast_schema()
     )
+    is_composed = hasattr(backend, "begin_decode") and hasattr(backend, "prefill")
     backend.activate(route_tag="PHASE_SCHEDULE", schema=active_schema)
     t0 = time.perf_counter()
     prefill_ms = 0.0
+    decode_refresh_ms = 0.0
+    decode_refresh_reused = False
     backend_ms = 0.0
     finished = False
     try:
         with torch.inference_mode():
-            out = model(input_ids=input_ids, use_cache=True)
-            prefill_ms = (time.perf_counter() - t0) * 1000.0
-            past = out.past_key_values
-            logits = out.logits[:, -1, :]
-            eos_ids = {int(tokenizer.eos_token_id)} if tokenizer.eos_token_id is not None else set()
             t_b0 = time.perf_counter()
+            if is_composed:
+                # Frozen 0..L host prefill with modulation OFF, then activate
+                # unmerged LoRA for decode; refresh only the final prompt token
+                # reusing the shared host prefix KV cache.
+                out = backend.prefill(model, input_ids=input_ids, use_cache=True)
+                prefill_ms = (time.perf_counter() - t0) * 1000.0
+                t_refresh0 = time.perf_counter()
+                backend.begin_decode(has_prefill_cache=True)
+                past = out.past_key_values
+                cropped = (
+                    crop_past_key_values(past, int(input_ids.shape[1]) - 1)
+                    if int(input_ids.shape[1]) > 1
+                    else None
+                )
+                if cropped is not None:
+                    out = model(
+                        input_ids=input_ids[:, -1:],
+                        past_key_values=cropped,
+                        use_cache=True,
+                    )
+                    past = out.past_key_values
+                    logits = out.logits[:, -1, :]
+                    decode_refresh_reused = True
+                else:
+                    # Cache layout cannot be cropped: fall back to a fresh
+                    # adapted prefill (still correct; reuse flag stays False).
+                    out = model(input_ids=input_ids, use_cache=True)
+                    past = out.past_key_values
+                    logits = out.logits[:, -1, :]
+                decode_refresh_ms = (time.perf_counter() - t_refresh0) * 1000.0
+            else:
+                out = model(input_ids=input_ids, use_cache=True)
+                prefill_ms = (time.perf_counter() - t0) * 1000.0
+                past = out.past_key_values
+                logits = out.logits[:, -1, :]
+            eos_ids = {int(tokenizer.eos_token_id)} if tokenizer.eos_token_id is not None else set()
             temp = float(temperature or 0.0)
             sampler = None
             if temp > 0.0:
@@ -347,9 +455,138 @@ def _decode_constrained_ast(
         "generated_tokens": len(generated),
         "prefill_ms": prefill_ms,
         "decode_ms": backend_ms,
+        "decode_refresh_ms": decode_refresh_ms,
+        "decode_refresh_reused_shared_prefill": bool(decode_refresh_reused),
         "finished": bool(finished),
         "prompt_tokens": int(input_ids.shape[1]),
         "temperature": float(temperature or 0.0),
+    }
+
+
+def _gold_compact_nodes(puzzle: Any, header: Any) -> List[Dict[str, Any]]:
+    nodes: List[Dict[str, Any]] = []
+    for constraint in puzzle.gold_ast["constraints"]:
+        cid = header.cid_for_clue(constraint["source_clue"])
+        assert cid is not None
+        op = translation.CANONICAL_TO_TRANSLATION[constraint["op"]]
+        node: Dict[str, Any] = {
+            "cid": int(cid),
+            "op": op,
+            "a": header.format_entity(constraint["category_a"], constraint["value_a"]),
+        }
+        if "category_b" in constraint:
+            node["b"] = header.format_entity(
+                constraint["category_b"], constraint["value_b"]
+            )
+        if "position" in constraint:
+            node["k"] = int(constraint["position"])
+        if "distance" in constraint:
+            node["k"] = int(constraint["distance"])
+        nodes.append(node)
+    return nodes
+
+
+def _per_clue_exact_match(
+    compact_nodes: Sequence[Mapping[str, Any]],
+    gold_nodes: Sequence[Mapping[str, Any]],
+) -> tuple[int, int, Dict[str, Dict[str, int]]]:
+    def by_cid(nodes: Sequence[Mapping[str, Any]]) -> Dict[int, set[str]]:
+        out: Dict[int, set[str]] = {}
+        for node in nodes:
+            try:
+                cid = int(node.get("cid", -1))
+            except (TypeError, ValueError):
+                continue
+            clean = {k: v for k, v in dict(node).items() if k != "cid"}
+            out.setdefault(cid, set()).add(
+                json.dumps(clean, sort_keys=True, separators=(",", ":"))
+            )
+        return out
+
+    pred = by_cid(compact_nodes)
+    gold = by_cid(gold_nodes)
+    correct = 0
+    per_op: Dict[str, Dict[str, int]] = {}
+    for cid, gold_sigs in gold.items():
+        # Derive operator from the gold node signature for by-op reporting.
+        gold_node = next(
+            (n for n in gold_nodes if int(n.get("cid", -1)) == cid), {}
+        )
+        op = str(gold_node.get("op", "?"))
+        bucket = per_op.setdefault(op, {"correct": 0, "total": 0})
+        bucket["total"] += 1
+        if pred.get(cid) == gold_sigs:
+            correct += 1
+            bucket["correct"] += 1
+    return correct, len(gold), per_op
+
+
+def _evaluate_idle_drift(
+    model: Any,
+    tokenizer: Any,
+    backend: Any,
+    controller: LogicCopilotController,
+    *,
+    device: str,
+    no_think: bool = False,
+    n_prompts: int = 3,
+) -> Dict[str, Any]:
+    """Verify idle bypass: LoRA OFF + no mask + bit-identical logits/loss."""
+    dataset = dataset_gen.generate_dataset(validate=False)
+    prompts = [ex.text for ex in dataset.heldout_neutrals[: max(1, int(n_prompts))]]
+    max_logits_diff = 0.0
+    max_loss_diff = 0.0
+    max_drift_pct = 0.0
+    identity_ok = True
+    wrappers_disabled = True
+    backend_inactive = True
+    for prompt in prompts:
+        rendered = render_chat_prompt(
+            tokenizer,
+            prompt,
+            use_chat_template=True,
+            enable_thinking=False if no_think else None,
+        )
+        enc = tokenizer(rendered, add_special_tokens=False)
+        ids = enc.input_ids if hasattr(enc, "input_ids") else enc["input_ids"]
+        if ids and isinstance(ids[0], list):
+            ids = ids[0]
+        input_ids = torch.tensor([list(ids)], dtype=torch.long, device=device)
+        with torch.inference_mode():
+            logits_bare = model(input_ids=input_ids, use_cache=False).logits
+            logits_mounted = controller.filter_logits(logits_bare)
+        if logits_mounted is not logits_bare:
+            identity_ok = False
+        diff = float((logits_bare - logits_mounted).abs().max().item())
+        max_logits_diff = max(max_logits_diff, diff)
+        if input_ids.shape[1] >= 2:
+            loss_bare = torch.nn.functional.cross_entropy(
+                logits_bare[:, :-1, :].float().reshape(-1, logits_bare.shape[-1]),
+                input_ids[:, 1:].reshape(-1),
+            )
+            loss_mounted = torch.nn.functional.cross_entropy(
+                logits_mounted[:, :-1, :].float().reshape(-1, logits_mounted.shape[-1]),
+                input_ids[:, 1:].reshape(-1),
+            )
+            ld = abs(float(loss_bare.item()) - float(loss_mounted.item()))
+            max_loss_diff = max(max_loss_diff, ld)
+            denom = max(abs(float(loss_bare.item())), 1e-12)
+            max_drift_pct = max(max_drift_pct, ld / denom * 100.0)
+        backend_inactive = backend_inactive and not bool(getattr(backend, "active", False))
+        if isinstance(backend, ComposedBackend):
+            wrappers = getattr(backend.modulator, "wrappers", []) or []
+            wrappers_disabled = wrappers_disabled and all(
+                not bool(getattr(w, "enabled", False)) for w in wrappers
+            )
+    return {
+        "evaluated": True,
+        "n_prompts": len(prompts),
+        "max_logits_abs_diff": float(max_logits_diff),
+        "max_loss_diff": float(max_loss_diff),
+        "drift_pct": float(max_drift_pct),
+        "filter_logits_identity": bool(identity_ok),
+        "backend_inactive": bool(backend_inactive),
+        "lora_wrappers_disabled": bool(wrappers_disabled),
     }
 
 
@@ -420,6 +657,10 @@ def run_benchmark(
     policy_db: Optional[str | Path] = None,
     idle_fpr: bool = True,
     no_think: bool = False,
+    translation_mode: str = "per_clue",
+    lora_adapter: Optional[str | Path] = None,
+    lora_adapter_name: str = "logic_lora",
+    freeze_through: int = 16,
 ) -> Dict[str, Any]:
     bundle_root = Path(bundle_root)
     eval_set = zebra_dataset.generate_eval_dataset(sizes=sizes, per_size=per_size, validate=True)
@@ -434,6 +675,11 @@ def run_benchmark(
     model = None
     backend = None
     model_load_ms = 0.0
+    lora_info: Dict[str, Any] = {
+        "enabled": False,
+        "loaded": False,
+        "composition": "constrained_json_only",
+    }
     grammar_precompile: Dict[str, Any] = {
         "precompiled": False,
         "mode": "canonical_static_schema",
@@ -444,10 +690,12 @@ def run_benchmark(
         tokenizer, model = load_model(model_name, device, dtype=dtype)
         model_load_ms = (time.perf_counter() - t0) * 1000.0
         if translator == "model":
-            backend = ConstrainedJSONBackend(
-                provider="xgrammar",
-                tokenizer=tokenizer,
-                base_schema=ast_schema.build_logic_ast_schema(),
+            backend, lora_info = _build_logic_backend(
+                model,
+                tokenizer,
+                lora_adapter=lora_adapter,
+                adapter_name=lora_adapter_name,
+                freeze_through=freeze_through,
             )
             # Warm the tokenizer-info / matcher machinery once with the
             # canonical fallback schema so per-puzzle timing measures only the
@@ -458,8 +706,16 @@ def run_benchmark(
             )
             grammar_precompile = {
                 "precompiled": bool(base_precompile.get("ok", False)),
-                "mode": "per_puzzle_dynamic_enum_compact_cid",
-                "schema_version": translation.TRANSLATION_SCHEMA_VERSION,
+                "mode": (
+                    "per_clue_dynamic_enum"
+                    if translation_mode == "per_clue"
+                    else "per_puzzle_dynamic_enum_compact_cid"
+                ),
+                "schema_version": (
+                    translation.PER_CLUE_SCHEMA_VERSION
+                    if translation_mode == "per_clue"
+                    else translation.TRANSLATION_SCHEMA_VERSION
+                ),
                 "base_schema": {
                     k: base_precompile.get(k)
                     for k in (
@@ -475,6 +731,8 @@ def run_benchmark(
         policy_path=policy_path,
         trace=TraceRecorder(),
     )
+    if backend is not None:
+        controller.attach_backend(backend)
 
     per_case: List[Dict[str, Any]] = []
     baseline_cases: Dict[str, List[Dict[str, Any]]] = {m: [] for m in baseline_modes}
@@ -514,7 +772,14 @@ def run_benchmark(
         elif translator == "model":
             if model is None or tokenizer is None or backend is None:
                 raise ValueError("--translator model requires --model")
-            compact_schema = translation.build_translation_schema(header)
+            if translation_mode == "per_clue":
+                compact_schema = translation.build_single_clue_schema(header)
+                schema_version = translation.PER_CLUE_SCHEMA_VERSION
+                grammar_mode = "per_clue_single_clue_shared_prefix"
+            else:
+                compact_schema = translation.build_translation_schema(header)
+                schema_version = translation.TRANSLATION_SCHEMA_VERSION
+                grammar_mode = "per_puzzle_compact_cid_enum"
             controller_schema = compact_schema
             controller_header = header
             t_g0 = time.perf_counter()
@@ -522,7 +787,8 @@ def run_benchmark(
             initial_grammar_wall_ms = (time.perf_counter() - t_g0) * 1000.0
             grammar_precompile["schemas"].append({
                 "puzzle_id": puzzle.puzzle_id,
-                "schema_version": translation.TRANSLATION_SCHEMA_VERSION,
+                "schema_version": schema_version,
+                "mode": grammar_mode,
                 "num_clues": len(header.clues),
                 "entity_enum_size": len(header.entity_pairs()),
                 **{
@@ -538,36 +804,48 @@ def run_benchmark(
                 initial_grammar_info.get("ok", False)
             )
 
-            def translator_fn(
-                prompt_text: str,
-                schema_arg: Mapping[str, Any],
-                *,
-                temperature: float = 0.0,
-            ) -> str:
-                schema_dict = copy.deepcopy(dict(schema_arg))
-                g0 = time.perf_counter()
-                g_info = backend.precompile(schema=schema_dict)
-                g_wall = (time.perf_counter() - g0) * 1000.0
-                res = _decode_constrained_ast(
-                    model, tokenizer, backend, prompt_text,
-                    schema=schema_dict,
-                    max_new_tokens=max_new_tokens, device=device,
-                    no_think=no_think,
-                    temperature=float(temperature),
-                )
-                res["grammar_compile_ms"] = float(g_info.get("compile_ms", 0.0) or 0.0)
-                res["grammar_precompile_ms"] = float(
-                    g_info.get("precompile_ms", g_info.get("total_ms", 0.0)) or 0.0
-                )
-                res["grammar_precompile_wall_ms"] = float(g_wall)
-                res["grammar_cached"] = bool(g_info.get("cached", False))
-                translator_calls.append(res)
-                return str(res["text"])
+            def _make_translator(tag: str):
+                def _translator(
+                    prompt_text: str,
+                    schema_arg: Mapping[str, Any],
+                    *,
+                    temperature: float = 0.0,
+                ) -> str:
+                    schema_dict = copy.deepcopy(dict(schema_arg))
+                    g0 = time.perf_counter()
+                    g_info = backend.precompile(schema=schema_dict)
+                    g_wall = (time.perf_counter() - g0) * 1000.0
+                    res = _decode_constrained_ast(
+                        model, tokenizer, backend, prompt_text,
+                        schema=schema_dict,
+                        max_new_tokens=max_new_tokens, device=device,
+                        no_think=no_think,
+                        temperature=float(temperature),
+                    )
+                    res["tag"] = tag
+                    res["grammar_compile_ms"] = float(g_info.get("compile_ms", 0.0) or 0.0)
+                    res["grammar_precompile_ms"] = float(
+                        g_info.get("precompile_ms", g_info.get("total_ms", 0.0)) or 0.0
+                    )
+                    res["grammar_precompile_wall_ms"] = float(g_wall)
+                    res["grammar_cached"] = bool(g_info.get("cached", False))
+                    translator_calls.append(res)
+                    return str(res["text"])
+                return _translator
 
-            repair_translator = translator_fn
-            translator_label = (
-                "qwen_constrained_json_xgrammar_compact_cid_enum_symmetric"
-            )
+            translator_fn = _make_translator("initial")
+            repair_translator = _make_translator("repair")
+            if translation_mode == "per_clue":
+                translator_label = (
+                    "qwen_constrained_json_xgrammar_per_clue_unmerged_lora"
+                    if lora_info.get("enabled")
+                    else "qwen_constrained_json_xgrammar_per_clue_micro"
+                )
+            else:
+                translator_label = (
+                    "qwen_constrained_json_xgrammar_compact_cid_enum_symmetric"
+                    + ("_unmerged_lora" if lora_info.get("enabled") else "")
+                )
             model_translation = True
         else:
             raise ValueError(f"unknown translator {translator!r}")
@@ -581,6 +859,7 @@ def run_benchmark(
             puzzle_header=controller_header,
             schema=controller_schema,
             turn_id=f"bench_{puzzle.puzzle_id}",
+            per_clue=bool(model_translation and translation_mode == "per_clue"),
         )
         case_wall_ms = (time.perf_counter() - t_case) * 1000.0
         status = decision.status
@@ -613,17 +892,40 @@ def run_benchmark(
         else:
             failure = FAILURE_SCHEMA_OR_SYMBOL
 
+        initial_calls: List[Dict[str, Any]] = []
+        repair_calls: List[Dict[str, Any]] = []
+        tokens_per_clue_mean = 0.0
+        total_tokens_per_clue_mean = 0.0
+        decode_refresh_ms = 0.0
+        decode_refresh_reused = False
+        per_clue_metrics: Optional[Dict[str, Any]] = None
         if model_translation:
-            translator_metrics = translator_calls[0] if translator_calls else {}
-            first_call = translator_calls[0] if translator_calls else {}
-            repair_calls = translator_calls[1:] if len(translator_calls) > 1 else []
+            initial_calls = [
+                c for c in translator_calls if c.get("tag") == "initial"
+            ]
+            repair_calls = [
+                c for c in translator_calls if c.get("tag") == "repair"
+            ]
+            if not initial_calls and not repair_calls and translator_calls:
+                initial_calls = translator_calls[:1]
+                repair_calls = translator_calls[1:]
+            translator_metrics = initial_calls[0] if initial_calls else {}
             total_prefill_ms = sum(
                 float(c.get("prefill_ms", 0.0)) for c in translator_calls
             )
             total_decode_ms = sum(
                 float(c.get("decode_ms", 0.0)) for c in translator_calls
             )
-            initial_tokens = int(first_call.get("generated_tokens", 0))
+            decode_refresh_ms = sum(
+                float(c.get("decode_refresh_ms", 0.0)) for c in translator_calls
+            )
+            decode_refresh_reused = any(
+                bool(c.get("decode_refresh_reused_shared_prefill", False))
+                for c in translator_calls
+            )
+            initial_tokens = sum(
+                int(c.get("generated_tokens", 0)) for c in initial_calls
+            )
             repair_tokens = sum(
                 int(c.get("generated_tokens", 0)) for c in repair_calls
             )
@@ -636,11 +938,39 @@ def run_benchmark(
             ) + sum(
                 float(c.get("grammar_compile_ms", 0.0)) for c in repair_calls
             )
+            n_clues = max(1, len(header.clues))
+            tokens_per_clue_mean = initial_tokens / n_clues
+            total_tokens_per_clue_mean = (initial_tokens + repair_tokens) / n_clues
             latency_overrides = {
                 "prefill": total_prefill_ms,
                 "backend": total_decode_ms,
                 "decode": 0.0,
             }
+            if translation_mode == "per_clue" and decision.translation_meta is not None:
+                meta = decision.translation_meta
+                gold_nodes = _gold_compact_nodes(puzzle, header)
+                init_nodes = meta.get("initial_compact_constraints") or []
+                final_nodes = (
+                    meta.get("final_compact_constraints")
+                    if meta.get("final_compact_constraints") is not None
+                    else init_nodes
+                )
+                ic, it, iops = _per_clue_exact_match(init_nodes, gold_nodes)
+                fc, ft, fops = _per_clue_exact_match(final_nodes, gold_nodes)
+                per_clue_metrics = {
+                    "initial_correct": int(ic),
+                    "initial_total": int(it),
+                    "final_correct": int(fc),
+                    "final_total": int(ft),
+                    "by_operator": {
+                        op: {
+                            "initial_correct": int(iops.get(op, {}).get("correct", 0)),
+                            "final_correct": int(fops.get(op, {}).get("correct", 0)),
+                            "total": int(iops.get(op, {}).get("total", 0)),
+                        }
+                        for op in sorted(set(iops) | set(fops))
+                    },
+                }
         else:
             total_prefill_ms = 0.0
             total_decode_ms = 0.0
@@ -674,9 +1004,17 @@ def run_benchmark(
             "unsat_core_clues": solver.get("unsat_core_clues", []),
             "diagnostic": solver.get("diagnostic"),
             "solve_ms": float(solver.get("solve_ms", 0.0) or 0.0),
+            "translation_mode": translation_mode if model_translation else None,
+            "initial_calls_count": len(initial_calls),
+            "repair_calls_count": len(repair_calls),
             "generated_tokens": initial_tokens,
             "repair_generated_tokens": repair_tokens,
             "generated_tokens_total": initial_tokens + repair_tokens,
+            "tokens_per_clue_mean": float(tokens_per_clue_mean),
+            "total_tokens_per_clue_mean": float(total_tokens_per_clue_mean),
+            "decode_refresh_ms": float(decode_refresh_ms),
+            "decode_refresh_reused_shared_prefill": bool(decode_refresh_reused),
+            "per_clue_accuracy": per_clue_metrics,
             "dynamic_grammar_ms": dynamic_grammar_ms,
             "dynamic_grammar_compile_ms": dynamic_grammar_compile_ms,
             "translator_raw": decision.translator_raw,
@@ -786,7 +1124,16 @@ def run_benchmark(
             coverage_incomplete_cases += 1
         last_sig: Optional[str] = None
         for entry in case.get("repair_history") or []:
-            if entry.get("status") == "repeated_patch_rejected":
+            details = entry.get("per_clue_details") or []
+            if details:
+                n_rej = sum(
+                    1 for d in details
+                    if d.get("status") == "repeated_patch_rejected"
+                )
+                repeated_patch_rejections += n_rej
+                if n_rej and not (entry.get("patch_constraints") or []):
+                    last_sig = None
+            elif entry.get("status") == "repeated_patch_rejected":
                 repeated_patch_rejections += 1
                 last_sig = None
                 continue
@@ -809,6 +1156,96 @@ def run_benchmark(
         "temperature_fallbacks": temperature_fallbacks,
         "coverage_incomplete_cases": coverage_incomplete_cases,
     }
+
+    per_clue_accuracy: Optional[Dict[str, Any]] = None
+    tokens_per_clue: Optional[Dict[str, Any]] = None
+    if model_translation and translation_mode == "per_clue":
+        init_correct = sum(
+            int((c.get("per_clue_accuracy") or {}).get("initial_correct", 0))
+            for c in per_case
+        )
+        final_correct = sum(
+            int((c.get("per_clue_accuracy") or {}).get("final_correct", 0))
+            for c in per_case
+        )
+        total_clues = sum(
+            int((c.get("per_clue_accuracy") or {}).get("initial_total", 0))
+            for c in per_case
+        )
+        by_op: Dict[str, Dict[str, int]] = {}
+        for case in per_case:
+            for op, row in (
+                (case.get("per_clue_accuracy") or {}).get("by_operator", {}) or {}
+            ).items():
+                bucket = by_op.setdefault(
+                    op, {"initial_correct": 0, "final_correct": 0, "total": 0}
+                )
+                bucket["initial_correct"] += int(row.get("initial_correct", 0))
+                bucket["final_correct"] += int(row.get("final_correct", 0))
+                bucket["total"] += int(row.get("total", 0))
+        per_clue_accuracy = {
+            "initial": {
+                "correct": init_correct,
+                "total": total_clues,
+                "accuracy": init_correct / max(1, total_clues),
+            },
+            "final": {
+                "correct": final_correct,
+                "total": total_clues,
+                "accuracy": final_correct / max(1, total_clues),
+            },
+            "by_operator": by_op,
+        }
+        initial_tokens_sum = sum(
+            int(c.get("generated_tokens", 0)) for c in per_case
+        )
+        total_tokens_sum = sum(
+            int(c.get("generated_tokens_total", 0)) for c in per_case
+        )
+        tokens_per_clue = {
+            "initial_mean_per_clue": initial_tokens_sum / max(1, total_clues),
+            "total_mean_per_clue": total_tokens_sum / max(1, total_clues),
+            "per_puzzle_initial_mean": _summary([
+                float(c.get("tokens_per_clue_mean", 0.0)) for c in per_case
+            ]),
+            "per_puzzle_total_mean": _summary([
+                float(c.get("total_tokens_per_clue_mean", 0.0)) for c in per_case
+            ]),
+        }
+
+    idle_drift: Dict[str, Any] = {"evaluated": False}
+    if (
+        model is not None
+        and tokenizer is not None
+        and backend is not None
+        and translator == "model"
+    ):
+        idle_drift = _evaluate_idle_drift(
+            model,
+            tokenizer,
+            backend,
+            controller,
+            device=device,
+            no_think=no_think,
+        )
+    lora_runtime: Dict[str, Any] = dict(lora_info)
+    if backend is not None and hasattr(backend, "describe"):
+        desc = dict(backend.describe())
+        if isinstance(backend, ComposedBackend):
+            lora_runtime.update({
+                "composition_active": bool(desc.get("active")),
+                "modulation_active": bool(desc.get("modulation_active")),
+                "merged_seen": bool(desc.get("merged_seen")),
+                "prefill_disabled_verified": bool(
+                    desc.get("prefill_disabled_verified")
+                ),
+                "max_concurrent_active": (
+                    (desc.get("modulator") or {}).get("max_concurrent_active")
+                ),
+                "last_modulation_decision": desc.get("last_modulation_decision"),
+            })
+        else:
+            lora_runtime.update({"merged_seen": False})
 
     baseline_summary = {}
     for mode, rows in baseline_cases.items():
@@ -835,7 +1272,12 @@ def run_benchmark(
         "device": device,
         "no_think": bool(no_think),
         "translator": translator_label,
+        "translation_mode": (
+            translation_mode if model_translation else None
+        ),
         "model_translation": bool(model_translation),
+        "unmerged_lora": lora_runtime,
+        "idle_drift": idle_drift,
         "offline_surrogate_sensor": True,
         "qwen_model_backed": bool(model_name is not None),
         "sizes": [f"{a}x{b}" for a, b in sizes],
@@ -873,8 +1315,16 @@ def run_benchmark(
                 ),
             },
             "repair_diversity": repair_diversity,
+            "per_clue_accuracy": per_clue_accuracy,
+            "tokens_per_clue": tokens_per_clue,
             "translation_schema": (
-                translation.TRANSLATION_SCHEMA_VERSION if model_translation else None
+                (
+                    translation.PER_CLUE_SCHEMA_VERSION
+                    if translation_mode == "per_clue"
+                    else translation.TRANSLATION_SCHEMA_VERSION
+                )
+                if model_translation
+                else None
             ),
             "by_size": by_size,
             "cases": per_case,
@@ -894,7 +1344,16 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- Device: `{report.get('device')}`",
         f"- No-think mode: `{report.get('no_think', False)}`",
         f"- Translator: `{report.get('translator')}`",
+        f"- Translation mode: `{report.get('translation_mode')}`",
         f"- Model-backed translation: `{report.get('model_translation')}`",
+        (
+            f"- Unmerged LoRA: `enabled={bool((report.get('unmerged_lora') or {}).get('enabled'))}` "
+            f"`composition={(report.get('unmerged_lora') or {}).get('composition')}` "
+            f"`layers={(report.get('unmerged_lora') or {}).get('layer_indices')}` "
+            f"`kv_policy={(report.get('unmerged_lora') or {}).get('kv_cache_policy')}` "
+            f"`merged_seen={(report.get('unmerged_lora') or {}).get('merged_seen')}` "
+            f"`prefill_disabled_verified={(report.get('unmerged_lora') or {}).get('prefill_disabled_verified')}`"
+        ),
         f"- Sensor: `logic_intent` offline-surrogate artifact (`offline_surrogate_sensor=true`)",
         f"- Held-out puzzles: `{report.get('puzzle_count')}` across `{', '.join(report.get('sizes', []))}`",
         "",
@@ -957,6 +1416,30 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                 f"`{diversity.get('consecutive_identical_applied_patches', 0)}`, "
                 f"temperature fallbacks `{diversity.get('temperature_fallbacks', 0)}`"
             )
+        tokens_pc = cop.get("tokens_per_clue")
+        if tokens_pc:
+            lines.append(
+                f"- Tokens/clue: initial mean `{tokens_pc.get('initial_mean_per_clue', 0.0):.1f}`, "
+                f"total mean `{tokens_pc.get('total_mean_per_clue', 0.0):.1f}`"
+            )
+        pc_acc = cop.get("per_clue_accuracy")
+        if pc_acc:
+            lines += [
+                "",
+                "## Per-clue exact-match accuracy",
+                "",
+                f"- Initial: `{pc_acc['initial']['correct']}/{pc_acc['initial']['total']}` "
+                f"(`{100.0 * pc_acc['initial']['accuracy']:.1f}%`)",
+                f"- Final (after repair): `{pc_acc['final']['correct']}/{pc_acc['final']['total']}` "
+                f"(`{100.0 * pc_acc['final']['accuracy']:.1f}%`)",
+                "",
+                "| Operator | Initial | Final | Total |",
+                "| :--- | ---: | ---: | ---: |",
+            ]
+            for op, row in sorted((pc_acc.get("by_operator") or {}).items()):
+                lines.append(
+                    f"| `{op}` | {row['initial_correct']} | {row['final_correct']} | {row['total']} |"
+                )
     lines += [
         "",
         "## Latency breakdown (ms, per puzzle)",
@@ -995,6 +1478,20 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         ]
         for cat, row in sorted(idle["per_category"].items()):
             lines.append(f"| `{cat}` | {row['n']} | {row['fire']} | {row['uncertain']} |")
+    idle_drift = report.get("idle_drift") or {}
+    if idle_drift.get("evaluated"):
+        lines += [
+            "",
+            "## Idle bypass / drift invariant (LoRA OFF + no mask)",
+            "",
+            f"- Prompts checked: `{idle_drift.get('n_prompts')}`",
+            f"- `max_logits_abs_diff`: `{idle_drift.get('max_logits_abs_diff')}`",
+            f"- `max_loss_diff`: `{idle_drift.get('max_loss_diff')}`",
+            f"- `drift_pct`: `{idle_drift.get('drift_pct')}`",
+            f"- `filter_logits_identity`: `{idle_drift.get('filter_logits_identity')}`",
+            f"- `backend_inactive`: `{idle_drift.get('backend_inactive')}`",
+            f"- `lora_wrappers_disabled`: `{idle_drift.get('lora_wrappers_disabled')}`",
+        ]
     lines += [
         "",
         "## Notes / honesty",
@@ -1029,6 +1526,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--no-idle-fpr", action="store_true")
     parser.add_argument("--no-think", action="store_true",
                         help="disable thinking mode for thinking-capable chat templates (Qwen3 /no_think)")
+    parser.add_argument(
+        "--translation-mode",
+        choices=["per_clue", "monolithic"],
+        default="per_clue",
+        help="per-clue shared-prefix micro-translation (v4 default) or monolithic v3 pass",
+    )
+    parser.add_argument(
+        "--lora-adapter",
+        default=None,
+        help="path to unmerged PEFT-format LoRA adapter directory (layers L+1..N)",
+    )
+    parser.add_argument("--lora-adapter-name", default="logic_lora")
+    parser.add_argument("--freeze-through", type=int, default=16,
+                        help="frozen host trunk boundary L (adapters only on L+1..N)")
     args = parser.parse_args(argv)
     baseline_modes = [
         m.strip().lower() for m in str(args.baseline).split(",")
@@ -1049,6 +1560,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         dtype=args.dtype,
         idle_fpr=not args.no_idle_fpr,
         no_think=bool(args.no_think),
+        translation_mode=args.translation_mode,
+        lora_adapter=args.lora_adapter,
+        lora_adapter_name=args.lora_adapter_name,
+        freeze_through=int(args.freeze_through),
     )
     out_json = Path(args.out_json)
     out_json.parent.mkdir(parents=True, exist_ok=True)
