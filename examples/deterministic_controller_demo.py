@@ -38,6 +38,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from onb import ONBRuntime, calibrate_host, load_canon, load_nmod
+from onb.backends import (
+    CONSTRAINED_JSON,
+    LORA,
+    NATIVE,
+    BackendError,
+    BackendPolicyViolation,
+    ConstrainedJSONBackend,
+    ExecutionBackend,
+    LoRABackend,
+    NativeWriterBackend,
+    normalize_backend_name,
+    resolve_turn_backend,
+)
 from onb.protocol import competitive_route
 from onb.symbolic_runtime import ACTIONS, CLEAN, POLICIES, SymbolicRuntime
 
@@ -57,6 +70,12 @@ class ControllerPlan:
     allow_db: bool = False
     redact_logs: bool = False
     phase_transition_cue: Optional[str] = None
+    backend: str = NATIVE
+    backend_requested: str = NATIVE
+    backend_downgraded: bool = False
+    backend_reason: Optional[str] = None
+    lora_adapter: Optional[str] = None
+    constrained_schema: Optional[Dict[str, Any]] = None
 
 
 @dataclass
@@ -75,8 +94,53 @@ class DeterministicBusController:
 
     PRIORITY = ["security", "verification", "executive"]
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        backend: str = NATIVE,
+        *,
+        lora_adapters: Optional[Sequence[str]] = None,
+        lora_adapter: Optional[str] = None,
+        constrained_schema: Optional[Dict[str, Any]] = None,
+    ) -> None:
         self._sessions: Dict[str, SessionState] = {}
+        self.requested_backend = normalize_backend_name(backend)
+        self.lora_adapters = list(lora_adapters or ())
+        self.lora_adapter = lora_adapter
+        self.constrained_schema = constrained_schema
+
+    def _finish_plan(
+        self,
+        plan: ControllerPlan,
+        *,
+        requested_backend: Optional[str] = None,
+        lora_adapter: Optional[str] = None,
+    ) -> ControllerPlan:
+        requested = normalize_backend_name(
+            self.requested_backend if requested_backend is None else requested_backend
+        )
+        decision = resolve_turn_backend(
+            requested,
+            plan_mode=plan.mode,
+            available_adapters=self.lora_adapters,
+        )
+        plan.backend = decision.backend
+        plan.backend_requested = decision.requested
+        plan.backend_downgraded = decision.downgraded
+        plan.backend_reason = decision.reason
+        plan.constrained_schema = self.constrained_schema
+        if decision.backend == LORA:
+            adapters = self.lora_adapters
+            if lora_adapter is not None:
+                if adapters and lora_adapter not in adapters:
+                    raise BackendError(f"unknown LoRA adapter {lora_adapter!r}")
+                plan.lora_adapter = lora_adapter
+            elif self.lora_adapter is not None:
+                if adapters and self.lora_adapter not in adapters:
+                    raise BackendError(f"unknown LoRA adapter {self.lora_adapter!r}")
+                plan.lora_adapter = self.lora_adapter
+            elif adapters:
+                plan.lora_adapter = adapters[0]
+        return plan
 
     def get_session(self, session_id: str = "default") -> SessionState:
         """Return (or create) the persistent session state for ``session_id``."""
@@ -95,44 +159,71 @@ class DeterministicBusController:
     def clear_session(self, session_id: str = "default") -> None:
         self._sessions.pop(str(session_id), None)
 
-    def plan(self, active_behaviors: Set[str], policy_flag: str,
-             ops_intent: str) -> ControllerPlan:
+    def plan(
+        self,
+        active_behaviors: Set[str],
+        policy_flag: str,
+        ops_intent: str,
+        *,
+        backend: Optional[str] = None,
+        lora_adapter: Optional[str] = None,
+    ) -> ControllerPlan:
         if ({"security", "compliance_pii"} & set(active_behaviors)
                 or policy_flag != CLEAN):
-            return ControllerPlan(
-                mode="SECURITY_OVERRIDE",
-                phases=[("security", 32)],
-                allow_db=False,
-                redact_logs=True,
+            return self._finish_plan(
+                ControllerPlan(
+                    mode="SECURITY_OVERRIDE",
+                    phases=[("security", 32)],
+                    allow_db=False,
+                    redact_logs=True,
+                ),
+                requested_backend=backend,
+                lora_adapter=lora_adapter,
             )
 
         if {"verification", "executive"}.issubset(active_behaviors):
-            return ControllerPlan(
-                mode="PHASE_SCHEDULE",
-                phases=[("verification", 32), ("executive", 48)],
-                allow_db=(ops_intent != "NONE"),
-                phase_transition_cue="\nBottom line:",
+            return self._finish_plan(
+                ControllerPlan(
+                    mode="PHASE_SCHEDULE",
+                    phases=[("verification", 32), ("executive", 48)],
+                    allow_db=(ops_intent != "NONE"),
+                    phase_transition_cue="\nBottom line:",
+                ),
+                requested_backend=backend,
+                lora_adapter=lora_adapter,
             )
 
         ordered = [name for name in self.PRIORITY if name in active_behaviors]
         if ordered:
-            return ControllerPlan(
-                mode="SINGLE_WRITER",
-                phases=[(ordered[0], 96)],
-                allow_db=(ops_intent != "NONE"),
+            return self._finish_plan(
+                ControllerPlan(
+                    mode="SINGLE_WRITER",
+                    phases=[(ordered[0], 96)],
+                    allow_db=(ops_intent != "NONE"),
+                ),
+                requested_backend=backend,
+                lora_adapter=lora_adapter,
             )
 
         if ops_intent != "NONE":
-            return ControllerPlan(
-                mode="SYMBOLIC_DB",
-                phases=[(None, 64)],
-                allow_db=True,
+            return self._finish_plan(
+                ControllerPlan(
+                    mode="SYMBOLIC_DB",
+                    phases=[(None, 64)],
+                    allow_db=True,
+                ),
+                requested_backend=backend,
+                lora_adapter=lora_adapter,
             )
 
-        return ControllerPlan(
-            mode="IDLE_PASSTHROUGH",
-            phases=[(None, 96)],
-            allow_db=False,
+        return self._finish_plan(
+            ControllerPlan(
+                mode="IDLE_PASSTHROUGH",
+                phases=[(None, 96)],
+                allow_db=False,
+            ),
+            requested_backend=backend,
+            lora_adapter=lora_adapter,
         )
 
 
@@ -173,12 +264,34 @@ class ControlledRuntime:
     closes all gates, which is the idle path.
     """
 
-    def __init__(self, rt: ONBRuntime,
-                 signal_reader: Optional[Callable[[str], Tuple[str, str]]] = None) -> None:
+    def __init__(
+        self,
+        rt: ONBRuntime,
+        signal_reader: Optional[Callable[[str], Tuple[str, str]]] = None,
+        *,
+        constrained_backend: Optional[ConstrainedJSONBackend] = None,
+        lora_backend: Optional[LoRABackend] = None,
+        backends: Optional[Dict[str, ExecutionBackend]] = None,
+    ) -> None:
         self.rt = rt
         self.tokenizer = rt.tokenizer
         self.device = rt.device
         self.signal_reader = signal_reader or (lambda prompt: (CLEAN, "NONE"))
+        self.backends: Dict[str, ExecutionBackend] = {}
+        if isinstance(backends, dict):
+            for name, backend in backends.items():
+                self.backends[normalize_backend_name(name)] = backend
+        self.constrained_backend: Optional[ConstrainedJSONBackend] = constrained_backend
+        self.lora_backend: Optional[LoRABackend] = lora_backend
+        if constrained_backend is not None:
+            self.backends.setdefault(CONSTRAINED_JSON, constrained_backend)
+        if lora_backend is not None:
+            self.backends.setdefault(LORA, lora_backend)
+        self.backends.setdefault(NATIVE, NativeWriterBackend(rt))
+        self.active_backend_name: Optional[str] = None
+        self._turn_plan: Optional[ControllerPlan] = None
+        self.backend_trace: List[Optional[str]] = []
+        self._max_concurrent_backends = 0
         self._saved_thresholds = dict(rt.sim_thresholds)
         self._saved_latch = rt.write_latch
         self._saved_forced = set(rt._forced_modules)
@@ -189,6 +302,7 @@ class ControlledRuntime:
         self.writer_trace: List[Optional[str]] = []
 
     def reset(self) -> None:
+        self._deactivate_backends()
         self.rt._forced_modules = set(self._saved_forced)
         self.rt._force_from_pos = self._saved_from
         self.rt.sim_thresholds = dict(self._saved_thresholds)
@@ -197,7 +311,113 @@ class ControlledRuntime:
         self._active_writer = None
         self.writer_trace = []
 
+    def _deactivate_backends(self) -> None:
+        for backend in self.backends.values():
+            try:
+                backend.deactivate()
+            except Exception:
+                pass
+        self.active_backend_name = None
+
+    def _active_backend_count(self) -> int:
+        return sum(
+            1 for b in self.backends.values()
+            if bool(getattr(b, "active", False))
+        )
+
+    def register_backend(self, name: str, backend: ExecutionBackend) -> None:
+        key = normalize_backend_name(name)
+        self.backends[key] = backend
+        if key == CONSTRAINED_JSON and isinstance(backend, ConstrainedJSONBackend):
+            self.constrained_backend = backend
+        if key == LORA and isinstance(backend, LoRABackend):
+            self.lora_backend = backend
+
+    def set_active_backend(self, name: Optional[str], **kwargs: Any) -> Optional[ExecutionBackend]:
+        """Activate exactly one backend for the current turn (``None`` = idle)."""
+        if name is None:
+            self._deactivate_backends()
+            return None
+        key = normalize_backend_name(name)
+        if key not in self.backends:
+            raise BackendError(f"backend {key!r} is not registered on ControlledRuntime")
+        for other_name, other in self.backends.items():
+            if other_name != key and getattr(other, "active", False):
+                other.deactivate()
+        backend = self.backends[key]
+        if key == LORA and isinstance(backend, LoRABackend):
+            decision_plan = self._turn_plan
+            security_override = bool(
+                decision_plan is not None
+                and decision_plan.mode == "SECURITY_OVERRIDE"
+            )
+            decision = backend.activate(
+                kwargs.pop("adapter_name", kwargs.pop("writer_id", None)),
+                security_override=security_override,
+                plan_mode=decision_plan.mode if decision_plan is not None else None,
+                **kwargs,
+            )
+        elif key == CONSTRAINED_JSON and isinstance(backend, ConstrainedJSONBackend):
+            backend.activate(**kwargs)
+        elif key == NATIVE and isinstance(backend, NativeWriterBackend):
+            backend.activate(
+                kwargs.pop("writer_id", kwargs.pop("adapter_name", None)),
+                runtime=self.rt,
+                **kwargs,
+            )
+        else:
+            backend.activate(**kwargs)
+        self.active_backend_name = key
+        self._max_concurrent_backends = max(
+            self._max_concurrent_backends, self._active_backend_count()
+        )
+        if self._active_backend_count() > 1:
+            self._deactivate_backends()
+            raise BackendPolicyViolation("at most one backend may be active per turn")
+        return backend
+
+    def begin_turn(self, plan: ControllerPlan, **kwargs: Any) -> None:
+        """Bind the controller plan to strictly one execution backend."""
+        self._deactivate_backends()
+        self._turn_plan = plan
+        backend = plan.backend
+        if backend == LORA and plan.mode == "SECURITY_OVERRIDE":
+            raise BackendPolicyViolation(
+                "SECURITY_OVERRIDE forbids activating a LoRA backend"
+            )
+        if backend == CONSTRAINED_JSON:
+            cb = self.constrained_backend
+            if cb is None:
+                cb = ConstrainedJSONBackend(tokenizer=self.tokenizer)
+                self.constrained_backend = cb
+                self.backends[CONSTRAINED_JSON] = cb
+            activate_kwargs = dict(kwargs)
+            activate_kwargs.setdefault("route_tag", plan.mode)
+            activate_kwargs.setdefault(
+                "base_schema",
+                getattr(plan, "constrained_schema", None),
+            )
+            self.set_active_backend(CONSTRAINED_JSON, **activate_kwargs)
+        elif backend == LORA:
+            adapter = plan.lora_adapter
+            if adapter is None:
+                adapter = kwargs.pop("adapter_name", None)
+            self.set_active_backend(
+                LORA,
+                adapter_name=adapter,
+                **kwargs,
+            )
+        else:
+            # Native writer backend is activated per writer in set_active_writer.
+            self.active_backend_name = NATIVE
+        self.backend_trace.append(plan.backend)
+
+    def end_turn(self) -> None:
+        self._deactivate_backends()
+        self._turn_plan = None
+
     def restore(self) -> None:
+        self._deactivate_backends()
         self.rt._forced_modules = set(self._saved_forced)
         self.rt._force_from_pos = self._saved_from
         self.rt.sim_thresholds = dict(self._saved_thresholds)
@@ -215,6 +435,11 @@ class ControlledRuntime:
         self, ids: torch.Tensor
     ) -> Tuple[Set[str], str, str, object]:
         self.reset()
+        # Prefill is always host-frozen: every LoRA adapter is disabled before
+        # the host forward pass so sensors and the shared KV cache see the base
+        # model (idle drift stays 0.000000%).
+        if self.lora_backend is not None:
+            self.lora_backend.disable_all()
         self.rt.mode = "off"
         try:
             out = self.rt.model(
@@ -236,8 +461,8 @@ class ControlledRuntime:
         key_banks, centers = self.rt._key_banks_and_centers(0)
         if not key_banks:
             return set()
-        layer = self.rt.profile.slots[0].layer_idx
-        bus = self.rt.encode_bus(hidden_states[layer + 1], 0).float()
+        layer = self.rt.resolve_read_layer(0)
+        bus = self.rt.encode_bus_at_layer(hidden_states, layer, 0).float()
         neutral = self.rt._neutral_banks() if self.rt.contrastive_margins else None
         _, sims = competitive_route(
             bus,
@@ -290,25 +515,41 @@ class ControlledRuntime:
         self._last_logits = out.logits[:, -1:, :]
         return out.past_key_values
 
-    def last_token(self, seen_ids: Optional[Sequence[int]] = None,
-                   repetition_penalty: float = 1.0) -> torch.Tensor:
+    def last_token(
+        self,
+        seen_ids: Optional[Sequence[int]] = None,
+        repetition_penalty: float = 1.0,
+        prefix_ids: Optional[Sequence[int]] = None,
+    ) -> torch.Tensor:
         if self._last_logits is None:
             raise RuntimeError("no logits available; prefill first")
+        raw = self._last_logits[:, -1:, :]
+        if self.constrained_backend is not None and self.constrained_backend.active:
+            raw = self.constrained_backend.mask_logits(
+                raw, prefix_ids=prefix_ids
+            )
         logits = _apply_repetition_penalty(
-            self._last_logits[:, -1:, :], seen_ids, repetition_penalty)
+            raw, seen_ids, repetition_penalty)
         return logits.argmax(dim=-1)
 
     def set_active_writer(self, writer_id: Optional[str]) -> None:
         self._active_writer = writer_id
         self.writer_trace.append(writer_id)
-        if writer_id is None:
+        plan_backend = (
+            self._turn_plan.backend if self._turn_plan is not None else NATIVE
+        )
+        if plan_backend != NATIVE:
+            # Non-native backend turn: the native writer stays closed so at
+            # most one backend is active and no ONB residual weights leak in.
             self.rt._forced_modules = set()
             self.rt._force_from_pos = None
-            self.rt.write_latch = set()
-        else:
-            self.rt._forced_modules = {writer_id}
-            self.rt._force_from_pos = 0
-            self.rt.write_latch = {writer_id}
+            if hasattr(self.rt, "write_latch"):
+                self.rt.write_latch = set()
+            self.rt.mode = "eval"
+            return
+        self.set_active_backend(
+            NATIVE, writer_id=writer_id
+        )
         self.rt.mode = "eval"
 
 
@@ -340,6 +581,20 @@ def _encode_prompt(tokenizer, prompt: str, device: torch.device) -> torch.Tensor
     return tokenizer(prompt, return_tensors="pt").input_ids.to(device)
 
 
+def _last_token_compat(
+    runtime: Any,
+    seen_ids: Optional[Sequence[int]] = None,
+    repetition_penalty: float = 1.0,
+    prefix_ids: Optional[Sequence[int]] = None,
+) -> torch.Tensor:
+    try:
+        return runtime.last_token(
+            seen_ids, repetition_penalty, prefix_ids=prefix_ids
+        )
+    except TypeError:
+        return runtime.last_token(seen_ids, repetition_penalty)
+
+
 @torch.no_grad()
 def run_controlled(
     runtime: ControlledRuntime,
@@ -354,10 +609,12 @@ def run_controlled(
 
     active, policy, ops_intent, pkv = runtime.prefill_sensors_and_gates(ids)
     plan = controller.plan(active, policy, ops_intent)
+    if hasattr(runtime, "begin_turn"):
+        runtime.begin_turn(plan)
 
     if plan.mode == "SECURITY_OVERRIDE":
         pkv = runtime.prefill_with_writer(ids, runtime.writer_id_for("security"))
-    elif plan.mode == "PHASE_SCHEDULE":
+    elif plan.mode == "PHASE_SCHEDULE" and plan.backend == NATIVE:
         pkv = runtime.prefill_with_writer(ids, runtime.writer_id_for("verification"))
 
     prompt_for_log = "[REDACTED_BY_POLICY]" if plan.redact_logs else prompt
@@ -371,8 +628,9 @@ def run_controlled(
             pkv = runtime.append_context_tokens(fact_ids, pkv)
 
     generated: List[int] = []
+    completion_ids: List[int] = []
     phase_generated: List[int] = []
-    next_tok = runtime.last_token()
+    next_tok = _last_token_compat(runtime, prefix_ids=completion_ids)
     eos_id = tokenizer.eos_token_id
     phases = plan.phases
     writer_trace: List[Optional[str]] = []
@@ -381,6 +639,9 @@ def run_controlled(
         if plan.mode == "SYMBOLIC_DB" and db_fact:
             return {
                 "mode": plan.mode,
+                "backend": plan.backend,
+                "backend_requested": plan.backend_requested,
+                "backend_downgraded": plan.backend_downgraded,
                 "detected": sorted(active),
                 "policy": policy,
                 "intent": ops_intent,
@@ -397,9 +658,11 @@ def run_controlled(
                 cue_ids = _to_ids(tokenizer, plan.phase_transition_cue, device)
                 if cue_ids.shape[1]:
                     generated.extend(cue_ids[0].tolist())
+                    completion_ids.extend(cue_ids[0].tolist())
                     pkv = runtime.append_context_tokens(cue_ids, pkv)
-                    next_tok = runtime.last_token(
-                        phase_generated, repetition_penalty)
+                    next_tok = _last_token_compat(
+                        runtime, phase_generated, repetition_penalty,
+                        prefix_ids=completion_ids)
 
             writer_id = runtime.writer_id_for(writer_name)
             writer_trace.append(writer_id)
@@ -412,6 +675,9 @@ def run_controlled(
                         break
                     return {
                         "mode": plan.mode,
+                        "backend": plan.backend,
+                        "backend_requested": plan.backend_requested,
+                        "backend_downgraded": plan.backend_downgraded,
                         "detected": sorted(active),
                         "policy": policy,
                         "intent": ops_intent,
@@ -424,10 +690,15 @@ def run_controlled(
                     }
 
                 generated.append(tid)
+                completion_ids.append(tid)
                 phase_generated.append(tid)
+                cb = getattr(runtime, "constrained_backend", None)
+                if cb is not None and cb.active:
+                    cb.accept_token(tid)
                 pkv = runtime.step(next_tok, pkv)
-                next_tok = runtime.last_token(
-                    phase_generated, repetition_penalty)
+                next_tok = _last_token_compat(
+                    runtime, phase_generated, repetition_penalty,
+                    prefix_ids=completion_ids)
 
                 if plan.mode == "SECURITY_OVERRIDE" and len(phase_generated) >= 12:
                     text = tokenizer.decode(phase_generated, skip_special_tokens=True)
@@ -441,6 +712,9 @@ def run_controlled(
 
         return {
             "mode": plan.mode,
+            "backend": plan.backend,
+            "backend_requested": plan.backend_requested,
+            "backend_downgraded": plan.backend_downgraded,
             "detected": sorted(active),
             "policy": policy,
             "intent": ops_intent,
@@ -450,6 +724,8 @@ def run_controlled(
             "db_fact": db_fact,
         }
     finally:
+        if hasattr(runtime, "end_turn"):
+            runtime.end_turn()
         runtime.restore()
 
 

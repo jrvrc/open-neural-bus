@@ -88,6 +88,7 @@ class SpanSensorBuild:
     contextual_tail_offset: int = 0
     contextual_k: int = 1
     sensor_slot_index: int = 0
+    read_layer: Optional[int] = None
     in_domain_negatives_n: int = 0
     gate_center: Optional[torch.Tensor] = None
     gate_mode: str = "cosine"
@@ -169,6 +170,9 @@ class SpanSensorBuild:
             "contextual_tail_offset": int(self.contextual_tail_offset),
             "contextual_k": int(self.contextual_k),
             "sensor_slot_index": int(self.sensor_slot_index),
+            "read_layer": (
+                int(self.read_layer) if self.read_layer is not None else None
+            ),
             "in_domain_negatives_n": int(self.in_domain_negatives_n),
             "gate_center": (
                 self.gate_center.cpu()
@@ -207,6 +211,10 @@ class SpanSensorBuild:
             contextual_tail_offset=int(data.get("contextual_tail_offset", 0)),
             contextual_k=int(data.get("contextual_k", 1)),
             sensor_slot_index=int(data.get("sensor_slot_index", 0)),
+            read_layer=(
+                int(data["read_layer"])
+                if data.get("read_layer") is not None else None
+            ),
             in_domain_negatives_n=int(data.get("in_domain_negatives_n", 0)),
             gate_center=(
                 data.get("gate_center").cpu()
@@ -267,19 +275,37 @@ def cache_s_read_bus(
     *,
     use_chat_template: bool = True,
     slot_index: int = 0,
+    read_layer: Optional[int] = None,
 ) -> dict[str, torch.Tensor]:
-    """Cache canonical bus activations for ``slot_index`` (default Slot 0)."""
+    """Cache canonical bus activations for ``slot_index`` (default Slot 0).
+
+    ``read_layer`` selects which physical host layer to read (0-based, default
+    16 for the semantic recipe). ``None`` falls back to the slot's configured
+    ``layer_idx`` so legacy v0.6.x/v0.7.1 artifacts keep loading unchanged.
+    """
     slot_index = int(slot_index)
     if slot_index < 0 or slot_index not in runtime.profile.slots:
         raise StudentBuildError(f"unknown sensor slot_index {slot_index!r}")
     cache: dict[str, torch.Tensor] = {}
-    layer = runtime.profile.slots[slot_index].layer_idx
+    if read_layer is None:
+        layer = int(runtime.profile.slots[slot_index].layer_idx)
+    else:
+        layer = int(read_layer)
+        if layer < 0:
+            raise StudentBuildError(f"read_layer must be >= 0, got {read_layer!r}")
     for prompt in dict.fromkeys(prompts):
         rendered = _format_runtime_prompt(runtime, prompt, use_chat_template)
         ids = runtime.tokenizer(rendered, return_tensors="pt").input_ids.to(runtime.device)
         out = runtime.model(input_ids=ids, output_hidden_states=True)
+        states = out.hidden_states
+        idx = layer + 1
+        if idx >= len(states):
+            raise StudentBuildError(
+                f"read_layer {layer} out of range for host hidden_states "
+                f"(len={len(states)})"
+            )
         cache[prompt] = runtime.encode_bus(
-            out.hidden_states[layer + 1][0], slot_index
+            states[idx][0], slot_index
         ).float().cpu()
     return cache
 
@@ -471,6 +497,7 @@ def compile_span_sensor(
     safety_margin: float = 0.01,
     in_domain_negatives: Sequence[str] = (),
     sensor_slot_index: int = 0,
+    read_layer: Optional[int] = None,
     safety_margin_mode: str = "absolute",
     gate_mode: str = "cosine",
     gate_l2: float = 0.01,
@@ -526,6 +553,13 @@ def compile_span_sensor(
         raise StudentBuildError(f"{name}: sensor_slot_index must be an integer") from exc
     if sensor_slot_index < 0:
         raise StudentBuildError(f"{name}: sensor_slot_index must be >= 0")
+    if read_layer is not None:
+        try:
+            read_layer = int(read_layer)
+        except (TypeError, ValueError) as exc:
+            raise StudentBuildError(f"{name}: read_layer must be an integer") from exc
+        if read_layer < 0:
+            raise StudentBuildError(f"{name}: read_layer must be >= 0")
     contextual = is_contextual_span_mode(span_mode)
     in_domain_negatives = tuple(str(t) for t in (in_domain_negatives or ()))
     if in_domain_negatives and not contextual:
@@ -733,6 +767,7 @@ def compile_span_sensor(
     )
     calibration["in_domain_negatives_n"] = len(in_domain_negatives)
     calibration["sensor_slot_index"] = sensor_slot_index
+    calibration["read_layer"] = read_layer
     if gate_mode in ("ridge", "logistic"):
         calibration["in_domain_fit"] = f"linear_{gate_mode}_gate"
         calibration["gate_l2"] = float(gate_l2)
@@ -763,10 +798,12 @@ def compile_span_sensor(
         metrics={"active_train_examples": len(active_examples),
                  "active_train_accuracy": train_acc,
                  "in_domain_negatives_n": len(in_domain_negatives),
-                 "sensor_slot_index": sensor_slot_index},
+                 "sensor_slot_index": sensor_slot_index,
+                 "read_layer": read_layer},
         contextual_tail_offset=int(contextual_tail_offset),
         contextual_k=int(contextual_k),
         sensor_slot_index=sensor_slot_index,
+        read_layer=read_layer,
         in_domain_negatives_n=len(in_domain_negatives),
         gate_center=(gate_center.cpu() if gate_center is not None else None),
         gate_mode="linear" if gate_mode in ("ridge", "logistic") else "cosine",

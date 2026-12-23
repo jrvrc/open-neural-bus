@@ -287,13 +287,42 @@ def test_forge_warns_on_zero_cal_max_and_hard_negative_injection(tmp_path: Path)
     assert all("L bracket" in ex.text or "mounting bracket" in ex.text for ex in hard)
     assert len(expanded.eval) == 10
 
+    # v0.8.0 semantic defaults: contextual + quantile_fpr + L2 logistic +
+    # balanced auto-generated in-domain negatives + default L16 read layer.
+    assert spec.sensors[0].span_mode == "last_user_token"
+    assert spec.sensors[0].calibration_strategy == "quantile_fpr"
+    assert spec.sensors[0].gate_mode == "logistic"
+    assert spec.sensors[0].read_layer == 16
+    assert len(spec.sensors[0].in_domain_negatives) >= 8
+
     out = tmp_path / "bundle"
+    report = fg.forge(raw, out_dir=out, dry_run=True)
+    assert report["sensors"]["cad_intent"]["span_mode"] == "last_user_token"
+    assert report["sensors"]["cad_intent"]["cal_max_zero_warning"] is False
+    assert report["neutral_counts"] == {"calibration": 20, "heldout": 10}
+
+    # Legacy literal-gate mode now hard-fails on degenerate cal_max == 0.0
+    # unless an explicit debug override is passed.
+    legacy = _raw_spec()
+    legacy["neutrals"].update({
+        "calibration_count": 20,
+        "eval_count": 10,
+        "inject_hard_negatives": True,
+        "hard_negative_count": 4,
+    })
+    legacy["sensors"][0]["span_mode"] = "top5"
+    legacy["sensors"][0]["gate_mode"] = "cosine"
+    legacy["sensors"][0]["calibration_strategy"] = "max_midpoint"
+    with pytest.raises(fg.ForgeBuildError, match="cal_max == 0.0"):
+        fg.forge(legacy, out_dir=tmp_path / "legacy_fail", dry_run=True)
     with pytest.warns(UserWarning, match="cal_max == 0.0"):
-        report = fg.forge(raw, out_dir=out, dry_run=True)
+        report = fg.forge(
+            legacy, out_dir=tmp_path / "legacy_override", dry_run=True,
+            allow_degenerate_calibration=True,
+        )
     assert any("cal_max == 0.0" in w for w in report["warnings"])
     assert report["sensors"]["cad_intent"]["cal_max_zero_warning"] is True
     assert report["sensors"]["cad_intent"]["span_mode"] == "top5"
-    assert report["neutral_counts"] == {"calibration": 20, "heldout": 10}
 
 
 def test_calibration_strategies_legacy_and_robust_outlier():

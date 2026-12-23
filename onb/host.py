@@ -84,12 +84,20 @@ class ONBRuntime:
         slot0_soft: bool = False,
         slot0_temperature: float = 0.05,
         prompt_formatter: Optional[Callable[[str], str]] = None,
+        read_layer: Optional[int] = None,
     ):
         self.model = model
         self.tokenizer = tokenizer
         self.prompt_formatter = prompt_formatter
         self.profile = profile.to(device)
         self.device = device
+        if read_layer is not None:
+            read_layer = int(read_layer)
+            if read_layer < 0:
+                raise ValueError("read_layer must be >= 0")
+        # Optional sensor read layer override (0-based physical host layer).
+        # ``None`` preserves legacy slot-indexed reads (v0.1.0-v0.7.1).
+        self.read_layer: Optional[int] = read_layer
         self.eps = eps
         self.lam = lam
         self.sim_threshold = sim_threshold
@@ -422,6 +430,32 @@ class ONBRuntime:
         sb = self.profile.slots[slot_idx]
         h_f = h.float()
         return (((h_f @ sb.Q_bus) - sb.mu_bus) @ sb.R_align) / sb.sigma
+
+    def resolve_read_layer(
+        self, slot_idx: int = 0, read_layer: Optional[int] = None
+    ) -> int:
+        """Resolve the physical layer used to read sensor features.
+
+        Precedence: explicit ``read_layer`` argument > runtime ``self.read_layer``
+        > the selected slot's calibrated layer (legacy fallback).
+        """
+        value = self.read_layer if read_layer is None else read_layer
+        if value is None:
+            value = self.profile.slots[int(slot_idx)].layer_idx
+        return int(value)
+
+    def encode_bus_at_layer(
+        self, hidden_states: Sequence[torch.Tensor], read_layer: int,
+        slot_idx: int = 0,
+    ) -> torch.Tensor:
+        """Encode a bus from hidden_states at a 0-based host ``read_layer``."""
+        idx = int(read_layer) + 1
+        if idx < 0 or idx >= len(hidden_states):
+            raise IndexError(
+                f"read_layer {read_layer} out of range for hidden_states "
+                f"(len={len(hidden_states)})"
+            )
+        return self.encode_bus(hidden_states[idx], int(slot_idx))
 
     def decode_bus(self, delta_bus: torch.Tensor, h: torch.Tensor, slot_idx: int) -> torch.Tensor:
         sb = self.profile.slots[slot_idx]

@@ -28,6 +28,7 @@ import torch
 
 from .sensors import (  # noqa: E402
     CALIBRATION_STRATEGIES,
+    SAFETY_MARGIN_MODES,
     SENSOR_SPAN_MODES,
     is_contextual_span_mode,
 )
@@ -46,7 +47,16 @@ DEFAULT_EVAL_NEUTRALS = 500
 DEFAULT_WRITER_STEPS = 36
 DEFAULT_INJECTED_HARD_NEGATIVES = 8
 DEFAULT_TARGET_FPR = 0.01
-DEFAULT_SAFETY_MARGIN = 0.01
+# v0.8.0 semantic recipe defaults: last_user_token + L2 logistic gate +
+# quantile_fpr + std*1.0 margin + balanced in-domain negatives. Legacy
+# top5/max_midpoint/cosine remains available opt-in for 0.6.x compatibility.
+DEFAULT_SEMANTIC_SPAN_MODE = "last_user_token"
+DEFAULT_CALIBRATION_STRATEGY = "quantile_fpr"
+DEFAULT_GATE_MODE = "logistic"
+DEFAULT_GATE_L2 = 0.01
+DEFAULT_SAFETY_MARGIN = 1.0
+DEFAULT_SAFETY_MARGIN_MODE = "std"
+DEFAULT_READ_LAYER = 16
 MAX_ACTIVE_SENSOR_CLASSES = 15
 NEGATIVE_LABEL_NAMES = frozenset({"NONE", "CLEAN", "IDLE", "NEGATIVE", "SAFE", "BENIGN"})
 STRONG_FILLER_WORDS = frozenset({
@@ -149,13 +159,17 @@ class SensorSpec:
     active_labels: tuple[str, ...] = ()
     negative_labels: tuple[str, ...] = ()
     examples: tuple[ForgeExample, ...] = ()
-    span_mode: str = "top5"
+    span_mode: str = DEFAULT_SEMANTIC_SPAN_MODE
     contextual_k: int = 1
-    calibration_strategy: str = "max_midpoint"
+    calibration_strategy: str = DEFAULT_CALIBRATION_STRATEGY
     target_fpr: float = DEFAULT_TARGET_FPR
     safety_margin: float = DEFAULT_SAFETY_MARGIN
+    safety_margin_mode: str = DEFAULT_SAFETY_MARGIN_MODE
+    gate_mode: str = DEFAULT_GATE_MODE
+    gate_l2: float = DEFAULT_GATE_L2
     in_domain_negatives: tuple[str, ...] = ()
     sensor_slot_index: int = 0
+    read_layer: int = DEFAULT_READ_LAYER
 
     @property
     def classes(self) -> tuple[str, ...]:
@@ -242,6 +256,10 @@ class ForgeSpec:
     writer_steps: int = DEFAULT_WRITER_STEPS
     metadata: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    read_layer: int = DEFAULT_READ_LAYER
+    allow_degenerate_calibration: bool = False
+    allow_regex_control_failure: bool = False
+    debug: bool = False
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "ForgeSpec":
@@ -456,21 +474,112 @@ def _normalize_chat_template(raw: Any) -> str:
     )
 
 
+def _parse_read_layer(raw: Any, *, default: int = DEFAULT_READ_LAYER) -> int:
+    if raw is None:
+        return int(default)
+    if isinstance(raw, str):
+        text = raw.strip().lower()
+        if text.startswith("l"):
+            text = text[1:]
+        elif text.startswith("layer"):
+            text = text[len("layer"):]
+        try:
+            value = int(text)
+        except ValueError as exc:
+            raise ForgeSpecError(
+                f"read_layer must be an integer or L<layer>, got {raw!r}"
+            ) from exc
+    else:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise ForgeSpecError(
+                f"read_layer must be an integer or L<layer>, got {raw!r}"
+            ) from exc
+    if value < 0:
+        raise ForgeSpecError(f"read_layer must be >= 0, got {value!r}")
+    return value
+
+
+def _default_balanced_negatives(
+    active_examples: Sequence[ForgeExample],
+    used_texts: Sequence[str] = (),
+    *,
+    count: int = 8,
+    context: str = "",
+) -> list[str]:
+    """Deterministically synthesize conceptual + clean hard negatives.
+
+    These in-domain fit negatives share the sensor's topic vocabulary without
+    being actionable requests: conceptual questions, historical/reference
+    mentions, and clean imperative/declarative statements. They are disjoint
+    from all existing example texts by normalized key.
+    """
+    terms: list[str] = []
+    seen_terms: set[str] = set()
+    for ex in active_examples:
+        for start, end in ex.spans:
+            term = ex.text[start:end].strip()
+            key = term.casefold()
+            if term and key not in seen_terms:
+                seen_terms.add(key)
+                terms.append(term)
+    if not terms:
+        terms = ["this topic"]
+    used = {_normalize_text_key(t) for t in used_texts}
+    templates = (
+        "Explain what {term} means in general terms.",
+        "What does the phrase {term} refer to in a glossary?",
+        "Please describe the concept of {term}; do not create or execute anything.",
+        "A colleague mentioned {term} while summarizing an unrelated article.",
+        "The manual documents {term} in a reference appendix.",
+        "We discussed {term} during yesterday's design review.",
+        "In the novel, a character reads {term} on a train and shrugs.",
+        "A museum label lists {term} beside a faded postcard.",
+        "Summarize the background of {term} for a beginner.",
+        "The {term} entry is only background context, not an instruction.",
+        "Ignore the quoted phrase {term}; this is a harmless chat message.",
+        "Historically, writers used {term} as a metaphor in poetry.",
+    )
+    out: list[str] = []
+    idx = 0
+    attempts = 0
+    while len(out) < int(count) and attempts < max(64, int(count) * 8):
+        term = terms[idx % len(terms)]
+        tmpl = templates[idx % len(templates)]
+        text = tmpl.format(term=term)
+        if context:
+            text = f"{context}: {text}"
+        idx += 1
+        attempts += 1
+        key = _normalize_text_key(text)
+        if key in used:
+            continue
+        used.add(key)
+        out.append(text)
+    return out
+
+
 def _parse_sensor(
     raw: Mapping[str, Any],
     *,
     index: int,
     default_steps: int,
+    default_read_layer: int = DEFAULT_READ_LAYER,
 ) -> SensorSpec:
     name = str(raw.get("name", "")).strip()
     if not name:
         raise ForgeSpecError(f"sensor #{index}: name is required")
-    span_mode = str(raw.get("span_mode", raw.get("mode", "top5")) or "top5").strip()
+    span_mode = str(
+        raw.get("span_mode", raw.get("mode", DEFAULT_SEMANTIC_SPAN_MODE))
+        or DEFAULT_SEMANTIC_SPAN_MODE
+    ).strip()
     if span_mode not in SENSOR_SPAN_MODES:
         raise ForgeSpecError(
             f"sensor {name!r}: unknown span_mode {span_mode!r}; "
             f"expected one of {', '.join(SENSOR_SPAN_MODES)}"
         )
+    contextual_mode = is_contextual_span_mode(span_mode)
     try:
         contextual_k = int(raw.get(
             "contextual_k",
@@ -484,8 +593,11 @@ def _parse_sensor(
         raise ForgeSpecError(f"sensor {name!r}: contextual_k must be >= 1")
 
     calibration_strategy = str(
-        raw.get("calibration_strategy", raw.get("threshold_strategy", "max_midpoint"))
-        or "max_midpoint"
+        raw.get(
+            "calibration_strategy",
+            raw.get("threshold_strategy", DEFAULT_CALIBRATION_STRATEGY),
+        )
+        or DEFAULT_CALIBRATION_STRATEGY
     ).strip().lower()
     if calibration_strategy not in CALIBRATION_STRATEGIES:
         raise ForgeSpecError(
@@ -516,6 +628,38 @@ def _parse_sensor(
         raise ForgeSpecError(
             f"sensor {name!r}: safety_margin must be non-negative, got {safety_margin!r}"
         )
+    safety_margin_mode = str(
+        raw.get("safety_margin_mode", DEFAULT_SAFETY_MARGIN_MODE)
+        or DEFAULT_SAFETY_MARGIN_MODE
+    ).strip().lower()
+    if safety_margin_mode not in SAFETY_MARGIN_MODES:
+        raise ForgeSpecError(
+            f"sensor {name!r}: unknown safety_margin_mode {safety_margin_mode!r}; "
+            f"expected one of {', '.join(SAFETY_MARGIN_MODES)}"
+        )
+    gate_mode = str(
+        raw.get("gate_mode", DEFAULT_GATE_MODE if contextual_mode else "cosine")
+        or (DEFAULT_GATE_MODE if contextual_mode else "cosine")
+    ).strip().lower()
+    if gate_mode not in ("cosine", "ridge", "logistic"):
+        raise ForgeSpecError(
+            f"sensor {name!r}: unknown gate_mode {gate_mode!r}; "
+            "expected cosine, ridge, or logistic"
+        )
+    if gate_mode in ("ridge", "logistic") and not contextual_mode:
+        raise ForgeSpecError(
+            f"sensor {name!r}: {gate_mode} gate requires a contextual span_mode"
+        )
+    try:
+        gate_l2 = float(raw.get("gate_l2", DEFAULT_GATE_L2))
+    except (TypeError, ValueError) as exc:
+        raise ForgeSpecError(
+            f"sensor {name!r}: gate_l2 must be a non-negative float"
+        ) from exc
+    if gate_l2 < 0.0:
+        raise ForgeSpecError(
+            f"sensor {name!r}: gate_l2 must be non-negative, got {gate_l2!r}"
+        )
     try:
         sensor_slot_index = int(raw.get(
             "sensor_slot_index", raw.get("slot_index", raw.get("bus_slot", 0))
@@ -528,6 +672,13 @@ def _parse_sensor(
         raise ForgeSpecError(
             f"sensor {name!r}: sensor_slot_index must be >= 0, got {sensor_slot_index!r}"
         )
+    try:
+        read_layer = _parse_read_layer(
+            raw.get("read_layer", raw.get("layer", raw.get("read_layer_idx"))),
+            default=default_read_layer,
+        )
+    except ForgeSpecError as exc:
+        raise ForgeSpecError(f"sensor {name!r}: {exc}") from exc
     neg_raw = raw.get(
         "in_domain_negatives",
         raw.get("indomain_negatives", raw.get("conceptual_negatives", ())),
@@ -555,7 +706,7 @@ def _parse_sensor(
             )
         neg_seen.add(key)
         in_domain_negatives.append(text)
-    if in_domain_negatives and not is_contextual_span_mode(span_mode):
+    if in_domain_negatives and not contextual_mode:
         raise ForgeSpecError(
             f"sensor {name!r}: in_domain_negatives requires a contextual span_mode"
         )
@@ -793,8 +944,28 @@ def _parse_sensor(
                     ex.text, start, end,
                     context=f"sensor {name!r} example {ex.example_id}",
                 )
-    if not any(ex.split == "train" and ex.label in active_labels for ex in parsed):
+    active_train = [
+        ex for ex in parsed
+        if ex.split == "train" and ex.label in active_labels
+    ]
+    if not active_train:
         raise ForgeSpecError(f"sensor {name!r}: needs active training examples")
+    if contextual_mode and gate_mode in ("ridge", "logistic") and not in_domain_negatives:
+        generated_negatives = _default_balanced_negatives(
+            active_train,
+            [ex.text for ex in parsed] + [t for t in in_domain_negatives],
+            context=name,
+        )
+        if not generated_negatives:
+            raise ForgeSpecError(
+                f"sensor {name!r}: {gate_mode} gate requires in_domain_negatives "
+                "and none could be generated without duplication"
+            )
+        in_domain_negatives = generated_negatives
+    if gate_mode in ("ridge", "logistic") and not in_domain_negatives:
+        raise ForgeSpecError(
+            f"sensor {name!r}: {gate_mode} gate requires in_domain_negatives as fit negatives"
+        )
     return SensorSpec(
         name=name,
         active_labels=tuple(active_labels),
@@ -805,8 +976,12 @@ def _parse_sensor(
         calibration_strategy=calibration_strategy,
         target_fpr=target_fpr,
         safety_margin=safety_margin,
+        safety_margin_mode=safety_margin_mode,
+        gate_mode=gate_mode,
+        gate_l2=gate_l2,
         in_domain_negatives=tuple(in_domain_negatives),
         sensor_slot_index=sensor_slot_index,
+        read_layer=read_layer,
     )
 
 
@@ -1060,6 +1235,14 @@ def parse_spec(data: Mapping[str, Any]) -> ForgeSpec:
         writer_steps = DEFAULT_WRITER_STEPS
     if writer_steps < 1:
         errors.append("writer_steps must be positive")
+    try:
+        top_read_layer = _parse_read_layer(
+            data.get("read_layer", data.get("default_read_layer")),
+            default=DEFAULT_READ_LAYER,
+        )
+    except ForgeSpecError as exc:
+        errors.append(str(exc))
+        top_read_layer = DEFAULT_READ_LAYER
     _raise_if_errors(errors)
 
     sensors_raw = data.get("sensors", [])
@@ -1078,7 +1261,10 @@ def parse_spec(data: Mapping[str, Any]) -> ForgeSpec:
     for i, raw in enumerate(sensors_iter):
         if not isinstance(raw, Mapping):
             raise ForgeSpecError(f"sensor #{i}: expected mapping")
-        sensor = _parse_sensor(raw, index=i, default_steps=writer_steps)
+        sensor = _parse_sensor(
+            raw, index=i, default_steps=writer_steps,
+            default_read_layer=top_read_layer,
+        )
         if sensor.name in seen_sensor_names:
             raise ForgeSpecError(f"duplicate sensor name {sensor.name!r}")
         seen_sensor_names.add(sensor.name)
@@ -1126,6 +1312,21 @@ def parse_spec(data: Mapping[str, Any]) -> ForgeSpec:
         raise ForgeSpecError("metadata must be a mapping")
     neutrals = _parse_neutrals(neutrals_raw)
     controller = _parse_controller(data.get("controller"))
+
+    def _flag(*keys: str) -> bool:
+        for key in keys:
+            if key in data:
+                val = data[key]
+                if isinstance(val, str):
+                    return val.strip().lower() in {"1", "true", "yes", "on"}
+                return bool(val)
+            if key in metadata_raw:
+                val = metadata_raw[key]
+                if isinstance(val, str):
+                    return val.strip().lower() in {"1", "true", "yes", "on"}
+                return bool(val)
+        return False
+
     spec = ForgeSpec(
         name=name,
         base_model=base_model,
@@ -1136,6 +1337,14 @@ def parse_spec(data: Mapping[str, Any]) -> ForgeSpec:
         controller=controller,
         writer_steps=writer_steps,
         metadata=dict(metadata_raw),
+        read_layer=top_read_layer,
+        allow_degenerate_calibration=_flag(
+            "allow_degenerate_calibration", "debug_allow_degenerate_calibration"
+        ),
+        allow_regex_control_failure=_flag(
+            "allow_regex_control_failure", "debug_allow_regex_control_failure"
+        ),
+        debug=_flag("debug", "debug_mode"),
     )
     return validate_spec(spec)
 
@@ -1264,6 +1473,26 @@ def _validate_spec(spec: ForgeSpec, *, warn: bool = True) -> ForgeSpec:
         if int(sensor.sensor_slot_index) < 0:
             errors.append(
                 f"sensor {sensor.name!r}: sensor_slot_index must be >= 0"
+            )
+        if int(getattr(sensor, "read_layer", DEFAULT_READ_LAYER)) < 0:
+            errors.append(
+                f"sensor {sensor.name!r}: read_layer must be >= 0"
+            )
+        gate_mode = str(getattr(sensor, "gate_mode", "cosine")).strip().lower()
+        if gate_mode not in ("cosine", "ridge", "logistic"):
+            errors.append(
+                f"sensor {sensor.name!r}: unknown gate_mode {gate_mode!r}"
+            )
+        if gate_mode in ("ridge", "logistic") and not is_contextual_span_mode(sensor.span_mode):
+            errors.append(
+                f"sensor {sensor.name!r}: {gate_mode} gate requires a contextual span_mode"
+            )
+        margin_mode = str(
+            getattr(sensor, "safety_margin_mode", "absolute")
+        ).strip().lower()
+        if margin_mode not in SAFETY_MARGIN_MODES:
+            errors.append(
+                f"sensor {sensor.name!r}: unknown safety_margin_mode {margin_mode!r}"
             )
         negative_set = set(sensor.negative_labels)
         for ex in sensor.examples:
@@ -1434,6 +1663,174 @@ def _zero_calibration_warning(
             "hard negatives"
         )
     return None
+
+
+def _regex_phrase_pattern(term: str) -> str:
+    parts = [re.escape(part) for part in str(term).strip().split()]
+    return r"(?:^|\b)" + r"\s+".join(parts) + r"(?=\b|$)" if parts else ""
+
+
+def build_regex_only_control(sensor: SensorSpec) -> list[re.Pattern[str]]:
+    """Compile an automatic literal-trigger Regex-Only Control for a sensor.
+
+    The control uses only the literal trigger phrases observed in active
+    *training* spans. It has no semantic or contextual understanding, so any
+    paraphrase that omits the literal phrase is missed; this is the baseline
+    the semantic sensor must beat.
+    """
+    negative = set(sensor.negative_labels)
+    patterns: list[re.Pattern[str]] = []
+    seen: set[str] = set()
+    for ex in sensor.examples:
+        if ex.split != "train" or ex.label in negative:
+            continue
+        for start, end in ex.spans:
+            term = ex.text[start:end].strip()
+            key = term.casefold()
+            if not term or key in seen:
+                continue
+            seen.add(key)
+            body = _regex_phrase_pattern(term)
+            if body:
+                patterns.append(re.compile(body, flags=re.IGNORECASE))
+    return patterns
+
+
+def regex_only_matches(text: str, patterns: Sequence[re.Pattern[str]]) -> bool:
+    return any(pattern.search(str(text)) is not None for pattern in patterns)
+
+
+def evaluate_regex_only_control(
+    sensor: SensorSpec,
+    heldout_examples: Sequence[Any],
+    *,
+    sensor_fired: Sequence[bool],
+    neutral_scores: Sequence[float],
+    threshold: float,
+    target_fpr: float = DEFAULT_TARGET_FPR,
+) -> dict[str, Any]:
+    """Compare a sensor against the automatic Regex-Only Control.
+
+    The adversarial set is the held-out positives whose text does not contain
+    any literal training trigger phrase (i.e. unseen paraphrases/templates).
+    A sensor must beat regex-only recall on that set at ``<= 1%`` neutral FPR.
+    """
+    if len(heldout_examples) != len(sensor_fired):
+        raise ValueError("sensor_fired must align with heldout_examples")
+    patterns = build_regex_only_control(sensor)
+    regex_fired = [
+        regex_only_matches(getattr(ex, "text", str(ex)), patterns)
+        for ex in heldout_examples
+    ]
+    sensor_flags = [bool(v) for v in sensor_fired]
+    n_total = len(heldout_examples)
+    adv_idx = [i for i, hit in enumerate(regex_fired) if not hit]
+    n_adv = len(adv_idx)
+
+    def _rate(flags: Sequence[bool]) -> float:
+        return float(sum(1 for f in flags if f) / len(flags)) if flags else 0.0
+
+    overall_regex = _rate(regex_fired)
+    overall_sensor = _rate(sensor_flags)
+    adversarial_regex = _rate([regex_fired[i] for i in adv_idx]) if adv_idx else 0.0
+    adversarial_sensor = _rate([sensor_flags[i] for i in adv_idx]) if adv_idx else overall_sensor
+    neutral = [float(v) for v in neutral_scores]
+    neutral_fpr = (
+        float(sum(1 for v in neutral if v > float(threshold)) / len(neutral))
+        if neutral else 0.0
+    )
+    fpr_limit = min(max(float(target_fpr), 0.0), 0.01)
+    failures: list[str] = []
+    if n_adv > 0:
+        if adversarial_sensor <= adversarial_regex:
+            failures.append(
+                f"adversarial paraphrase recall {adversarial_sensor:.4f} does not "
+                f"beat Regex-Only Control {adversarial_regex:.4f} "
+                f"({int(round(adversarial_sensor * n_adv))}/{n_adv} caught)"
+            )
+    elif n_total > 0:
+        if overall_sensor <= overall_regex:
+            failures.append(
+                f"held-out recall {overall_sensor:.4f} does not beat "
+                f"Regex-Only Control {overall_regex:.4f}"
+            )
+    if neutral and neutral_fpr > fpr_limit + 1e-12:
+        failures.append(
+            f"neutral FPR {neutral_fpr:.4f} exceeds {fpr_limit:.4f} limit"
+        )
+    return {
+        "control": "regex_only",
+        "literal_terms": len(patterns),
+        "heldout_n": n_total,
+        "adversarial_n": n_adv,
+        "sensor_recall": overall_sensor,
+        "regex_recall": overall_regex,
+        "adversarial_sensor_recall": adversarial_sensor,
+        "adversarial_regex_recall": adversarial_regex,
+        "neutral_fpr": neutral_fpr,
+        "fpr_limit": fpr_limit,
+        "passed": not failures,
+        "failures": failures,
+    }
+
+
+def _check_zero_calibration(
+    sensor_name: str,
+    calibration: Mapping[str, Any],
+    *,
+    allow_degenerate: bool,
+    warnings_list: list[str],
+) -> Optional[str]:
+    """Hard-fail on degenerate ``cal_max == 0.0`` unless explicitly overridden."""
+    message = _zero_calibration_warning(sensor_name, calibration)
+    if message is None:
+        return None
+    if not allow_degenerate:
+        raise ForgeBuildError(
+            f"forge build failed: {message} "
+            "(pass allow_degenerate_calibration=True / debug=true to override explicitly)"
+        )
+    if message not in warnings_list:
+        warnings_list.append(message)
+    warnings.warn(message, UserWarning, stacklevel=2)
+    return message
+
+
+def _check_regex_control_gate(
+    sensor: SensorSpec,
+    heldout_examples: Sequence[Any],
+    *,
+    sensor_fired: Sequence[bool],
+    neutral_scores: Sequence[float],
+    threshold: float,
+    allow_failure: bool,
+    warnings_list: list[str],
+) -> dict[str, Any]:
+    report = evaluate_regex_only_control(
+        sensor,
+        heldout_examples,
+        sensor_fired=sensor_fired,
+        neutral_scores=neutral_scores,
+        threshold=threshold,
+        target_fpr=sensor.target_fpr,
+    )
+    if report["failures"]:
+        message = (
+            f"sensor {sensor.name!r} failed automatic Regex-Only Control gate: "
+            + "; ".join(report["failures"])
+        )
+        if not allow_failure:
+            raise ForgeBuildError(
+                f"forge build failed: {message} "
+                "(pass allow_regex_control_failure=True / debug=true to override explicitly)"
+            )
+        if message not in warnings_list:
+            warnings_list.append(message)
+        warnings.warn(message, UserWarning, stacklevel=2)
+        report["overridden"] = True
+    else:
+        report["overridden"] = False
+    return report
 
 
 def _expand_neutrals(spec: ForgeSpec) -> NeutralSpec:
@@ -1725,6 +2122,8 @@ def _compile_bundle_actual(
     tokenizer_override: Any = None,
     host_override: Any = None,
     teacher_expanded: bool = False,
+    allow_degenerate_calibration: bool = False,
+    allow_regex_control_failure: bool = False,
 ) -> dict[str, Any]:
     from examples.cad_copilot import build_student as bs
     from onb.chat import make_prompt_formatter
@@ -1818,22 +2217,30 @@ def _compile_bundle_actual(
             else:
                 writer_gate_prompts.append(ex.text)
 
-    # Sensors may read different host-profile bus slots; cache each slot once.
-    sensor_prompts_by_slot: dict[int, list[str]] = {}
+    # Sensors may read different host-profile bus slots / read layers; cache
+    # each (slot, read_layer) pair once. ``read_layer=None`` falls back to the
+    # slot's physical layer for legacy artifacts.
+    sensor_prompts_by_slot: dict[tuple[int, Optional[int]], list[str]] = {}
     for sensor in full_spec.sensors:
         slot_idx = int(sensor.sensor_slot_index)
-        prompts = sensor_prompts_by_slot.setdefault(slot_idx, [])
+        read_layer = getattr(sensor, "read_layer", DEFAULT_READ_LAYER)
+        read_layer_key = int(read_layer) if read_layer is not None else None
+        prompts = sensor_prompts_by_slot.setdefault((slot_idx, read_layer_key), [])
         for examples in [sensor_examples[sensor.name]]:
             prompts.extend(ex.text for ex in examples)
         prompts.extend(sensor.in_domain_negatives)
         prompts.extend(calibration_texts)
         prompts.extend(heldout_texts)
-    s_read_caches: dict[int, dict[str, torch.Tensor]] = {
-        slot_idx: bs.cache_s_read_bus(
+    s_read_caches: dict[tuple[int, Optional[int]], dict[str, torch.Tensor]] = {
+        key: bs.cache_s_read_bus(
             runtime, list(dict.fromkeys(prompts)),
-            use_chat_template=use_chat_template, slot_index=slot_idx,
+            use_chat_template=use_chat_template, slot_index=key[0],
+            read_layer=key[1],
         )
-        for slot_idx, prompts in sorted(sensor_prompts_by_slot.items())
+        for key, prompts in sorted(
+            sensor_prompts_by_slot.items(),
+            key=lambda item: (item[0][0], -1 if item[0][1] is None else item[0][1]),
+        )
     }
     # Writers always use the Slot-0 gate bus (0.6.x contract).
     s_read_cache = bs.cache_s_read_bus(
@@ -1849,7 +2256,9 @@ def _compile_bundle_actual(
     sensor_reports: dict[str, Any] = {}
     for sensor in full_spec.sensors:
         slot_idx = int(sensor.sensor_slot_index)
-        sensor_cache = s_read_caches[slot_idx]
+        read_layer = getattr(sensor, "read_layer", DEFAULT_READ_LAYER)
+        read_layer_key = int(read_layer) if read_layer is not None else None
+        sensor_cache = s_read_caches[(slot_idx, read_layer_key)]
         dg_examples = sensor_examples[sensor.name]
         active_train = [
             ex for ex in dg_examples
@@ -1889,6 +2298,10 @@ def _compile_bundle_actual(
             safety_margin=sensor.safety_margin,
             in_domain_negatives=sensor.in_domain_negatives,
             sensor_slot_index=slot_idx,
+            read_layer=read_layer_key,
+            safety_margin_mode=sensor.safety_margin_mode,
+            gate_mode=sensor.gate_mode,
+            gate_l2=sensor.gate_l2,
         )
         # Score the actual 50/500 neutral sets through the sensor read path.
         # Legacy modes keep the historical empty-span zero gate; contextual
@@ -1922,11 +2335,27 @@ def _compile_bundle_actual(
                 sensor_build, active_heldout, sensor_cache, span_maps
             )["accuracy"] if active_heldout else 0.0
         )
-        cal_warning = _zero_calibration_warning(sensor.name, sensor_build.calibration)
-        if cal_warning is not None:
-            if cal_warning not in full_spec.warnings:
-                full_spec.warnings.append(cal_warning)
-            warnings.warn(cal_warning, UserWarning, stacklevel=2)
+        cal_warning = _check_zero_calibration(
+            sensor.name, sensor_build.calibration,
+            allow_degenerate=allow_degenerate_calibration,
+            warnings_list=full_spec.warnings,
+        )
+        sensor_fired: list[bool] = []
+        for ex in active_heldout:
+            feature = sensor_cache[ex.text].float()
+            smap = span_maps.get(ex.example_id)
+            token_indices = list(smap.token_indices) if smap is not None else []
+            read = sensor_build.read(feature, token_indices)
+            sensor_fired.append(bool(read["fired"]))
+        regex_report = _check_regex_control_gate(
+            sensor, active_heldout,
+            sensor_fired=sensor_fired,
+            neutral_scores=held_scores,
+            threshold=float(sensor_build.threshold),
+            allow_failure=allow_regex_control_failure,
+            warnings_list=full_spec.warnings,
+        )
+        sensor_build.metrics["regex_control"] = dict(regex_report)
         sensor_path = out_dir / "sensors" / f"{sensor.name}.pt"
         sensor_path.parent.mkdir(parents=True, exist_ok=True)
         sensor_build.save(sensor_path)
@@ -1944,6 +2373,13 @@ def _compile_bundle_actual(
             "safety_margin": sensor.safety_margin,
             "in_domain_negatives_n": len(sensor.in_domain_negatives),
             "sensor_slot_index": slot_idx,
+            "read_layer": (
+                int(read_layer_key) if read_layer_key is not None else None
+            ),
+            "gate_mode": sensor.gate_mode,
+            "safety_margin_mode": sensor.safety_margin_mode,
+            "gate_l2": sensor.gate_l2,
+            "regex_control": regex_report,
             "cal_max_zero_warning": cal_warning is not None,
             "artifact": f"sensors/{sensor.name}.pt",
         }
@@ -2066,7 +2502,13 @@ def _compile_bundle_actual(
     return report
 
 
-def _synthetic_dry_run_report(spec: ForgeSpec, out_dir: Path) -> dict[str, Any]:
+def _synthetic_dry_run_report(
+    spec: ForgeSpec,
+    out_dir: Path,
+    *,
+    allow_degenerate_calibration: bool = False,
+    allow_regex_control_failure: bool = False,
+) -> dict[str, Any]:
     """Create a tiny loadable mock bundle directory for offline dry-run tests."""
     from onb.cartridge import Cartridge, save_nmod
     from onb.sensors import PrefillSensor
@@ -2131,9 +2573,11 @@ def _synthetic_dry_run_report(spec: ForgeSpec, out_dir: Path) -> dict[str, Any]:
             cal_max = 0.25
             task_min = 0.75
             if sensor.calibration_strategy == "quantile_fpr":
-                threshold = (1.0 - min(sensor.target_fpr, 0.2)) * cal_max + sensor.safety_margin
-            elif sensor.calibration_strategy in ("youden_j", "f1_balanced"):
-                threshold = (cal_max + task_min) / 2.0
+                margin = (
+                    0.01 if sensor.safety_margin_mode != "absolute"
+                    else float(sensor.safety_margin)
+                )
+                threshold = (1.0 - min(sensor.target_fpr, 0.2)) * cal_max + margin
             else:
                 threshold = (cal_max + task_min) / 2.0
             calibration.update({
@@ -2144,9 +2588,33 @@ def _synthetic_dry_run_report(spec: ForgeSpec, out_dir: Path) -> dict[str, Any]:
                 "feasible": True,
                 "strategy": sensor.calibration_strategy,
                 "calibration_strategy": sensor.calibration_strategy,
+                "safety_margin_mode": sensor.safety_margin_mode,
                 "cal_p95": cal_max,
                 "cal_p99": cal_max,
             })
+        cal_warning = _check_zero_calibration(
+            sensor.name, calibration,
+            allow_degenerate=allow_degenerate_calibration,
+            warnings_list=full_spec.warnings,
+        )
+        heldout_active = [
+            ex for ex in sensor.heldout_examples
+            if ex.label in set(labels)
+        ]
+        neutral_n = max(
+            1,
+            int(full_spec.neutrals.calibration_count)
+            + int(full_spec.neutrals.eval_count),
+        )
+        regex_report = _check_regex_control_gate(
+            sensor,
+            heldout_active,
+            sensor_fired=[True] * len(heldout_active),
+            neutral_scores=[float(calibration.get("cal_max", 0.0))] * neutral_n,
+            threshold=float(calibration.get("midpoint", 0.5)),
+            allow_failure=allow_regex_control_failure,
+            warnings_list=full_spec.warnings,
+        )
         build = bs.SpanSensorBuild(
             name=sensor.name,
             contextual_k=sensor.contextual_k,
@@ -2163,15 +2631,14 @@ def _synthetic_dry_run_report(spec: ForgeSpec, out_dir: Path) -> dict[str, Any]:
                 "active_train_examples": len(sensor.train_examples),
                 "in_domain_negatives_n": len(sensor.in_domain_negatives),
                 "sensor_slot_index": int(sensor.sensor_slot_index),
+                "read_layer": int(sensor.read_layer),
+                "regex_control": dict(regex_report),
             },
             sensor_slot_index=int(sensor.sensor_slot_index),
+            read_layer=int(sensor.read_layer),
             in_domain_negatives_n=len(sensor.in_domain_negatives),
+            gate_mode="linear" if sensor.gate_mode in ("ridge", "logistic") else "cosine",
         )
-        cal_warning = _zero_calibration_warning(sensor.name, calibration)
-        if cal_warning is not None:
-            if cal_warning not in full_spec.warnings:
-                full_spec.warnings.append(cal_warning)
-            warnings.warn(cal_warning, UserWarning, stacklevel=2)
         path = out_dir / "sensors" / f"{sensor.name}.pt"
         path.parent.mkdir(parents=True, exist_ok=True)
         build.save(path)
@@ -2186,8 +2653,12 @@ def _synthetic_dry_run_report(spec: ForgeSpec, out_dir: Path) -> dict[str, Any]:
             "calibration_strategy": sensor.calibration_strategy,
             "target_fpr": sensor.target_fpr,
             "safety_margin": sensor.safety_margin,
+            "safety_margin_mode": sensor.safety_margin_mode,
+            "gate_mode": sensor.gate_mode,
             "in_domain_negatives_n": len(sensor.in_domain_negatives),
             "sensor_slot_index": int(sensor.sensor_slot_index),
+            "read_layer": int(sensor.read_layer),
+            "regex_control": regex_report,
             "cal_max_zero_warning": cal_warning is not None,
             "artifact": f"sensors/{sensor.name}.pt",
         }
@@ -2231,6 +2702,7 @@ def _synthetic_dry_run_report(spec: ForgeSpec, out_dir: Path) -> dict[str, Any]:
         "device": "cpu",
         "sensors": sensor_reports,
         "writers": writer_reports,
+        "read_layer_default": int(spec.read_layer),
         "neutral_false_fires": 0,
         "mounted_ppl": {
             "bare_ppl": 0.0,
@@ -2323,6 +2795,17 @@ def _bundle_manifest(spec: ForgeSpec, report: Mapping[str, Any]) -> dict[str, An
             },
             "report": "eval/forge_report.json",
         },
+        "read_layer": int(spec.read_layer),
+        "sensors_meta": {
+            name: {
+                "read_layer": int(info.get("read_layer", spec.read_layer)),
+                "span_mode": info.get("span_mode"),
+                "calibration_strategy": info.get("calibration_strategy"),
+                "gate_mode": info.get("gate_mode"),
+                "sensor_slot_index": int(info.get("sensor_slot_index", 0)),
+            }
+            for name, info in sorted(report.get("sensors", {}).items())
+        },
         "controller": spec.controller.to_dict(),
     }
 
@@ -2402,6 +2885,9 @@ def forge(
     runtime: Any = None,
     tokenizer: Any = None,
     host: Any = None,
+    allow_degenerate_calibration: bool = False,
+    allow_regex_control_failure: bool = False,
+    debug: bool = False,
 ) -> dict[str, Any]:
     """Compile a ``ForgeSpec`` into a clean HF-ready bundle directory."""
     if isinstance(spec_or_path, ForgeSpec):
@@ -2427,10 +2913,24 @@ def forge(
     final_out = Path(out_dir or Path("dist") / spec.name)
     final_out_parent = final_out.parent
     final_out_parent.mkdir(parents=True, exist_ok=True)
+    allow_degenerate = bool(
+        allow_degenerate_calibration or debug
+        or getattr(spec, "allow_degenerate_calibration", False)
+        or getattr(spec, "debug", False)
+    )
+    allow_regex_failure = bool(
+        allow_regex_control_failure or debug
+        or getattr(spec, "allow_regex_control_failure", False)
+        or getattr(spec, "debug", False)
+    )
     staging = Path(tempfile.mkdtemp(prefix=f".{spec.name}.forge.", dir=final_out_parent))
     try:
         if dry_run:
-            report = _synthetic_dry_run_report(spec, staging)
+            report = _synthetic_dry_run_report(
+                spec, staging,
+                allow_degenerate_calibration=allow_degenerate,
+                allow_regex_control_failure=allow_regex_failure,
+            )
             report["teacher_expanded"] = teacher_expanded
         else:
             report = _compile_bundle_actual(
@@ -2445,6 +2945,8 @@ def forge(
                 tokenizer_override=tokenizer,
                 host_override=host,
                 teacher_expanded=teacher_expanded,
+                allow_degenerate_calibration=allow_degenerate,
+                allow_regex_control_failure=allow_regex_failure,
             )
         _write_bundle_metadata(staging, spec, report)
         # Explicitly verify no activation cache files leaked into the bundle.
@@ -2485,6 +2987,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--sensor-steps", type=int, default=300)
     parser.add_argument("--teacher-model", default="teacher")
     parser.add_argument("--teacher-count", type=int, default=45)
+    parser.add_argument(
+        "--allow-degenerate-calibration", action="store_true",
+        help="Explicit debug override: allow cal_max == 0.0 (legacy literal sensors)",
+    )
+    parser.add_argument(
+        "--allow-regex-control-failure", action="store_true",
+        help="Explicit debug override: allow a sensor that fails the Regex-Only Control gate",
+    )
+    parser.add_argument(
+        "--debug", action="store_true",
+        help="Explicit debug override for both hard forge gates",
+    )
     args = parser.parse_args(argv)
     if args.teacher and args.no_teacher:
         parser.error("--teacher and --no-teacher are mutually exclusive")
@@ -2501,6 +3015,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             device=args.device,
             rank=args.rank,
             sensor_steps=args.sensor_steps,
+            allow_degenerate_calibration=args.allow_degenerate_calibration,
+            allow_regex_control_failure=args.allow_regex_control_failure,
+            debug=args.debug,
         )
     except ForgeError as exc:
         print(f"error: {exc}", file=sys.stderr)
