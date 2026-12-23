@@ -51,6 +51,7 @@ from examples.logic_copilot.logic.compiler import (
     validate_ast,
 )
 from examples.logic_copilot.logic.controller import (
+    FAILURE_INCOMPLETE_COVERAGE,
     FAILURE_SCHEMA_OR_SYMBOL,
     FAILURE_SENSOR_MISS,
     FAILURE_TIMEOUT,
@@ -1147,10 +1148,22 @@ def test_translation_header_parse_compact_prompt_and_dynamic_enum_schema():
     assert "[1] " in prompt and "[2] " in prompt
     assert "source_clue" not in prompt
     assert "VALUE_A" in prompt and "immediately_right_of" in prompt
+    # v3 prompt documents every operator/phrasing including symmetric right_of
+    # and distance_eq, and instructs exact cid-order coverage.
+    for token in (
+        "same_entity", "not_same_entity", "adjacent", "anywhere_left_of",
+        "anywhere_right_of", "immediately_left_of", "immediately_right_of",
+        "distance_eq", "at_house_1_based", "not_at_house_1_based",
+        "exactly 2 positions away from", "in cid order 1..N",
+    ):
+        assert token in prompt, token
     # Compact schema emits only constraints with cid/op/a/b/k and strict enums.
     schema = translation.build_translation_schema(header)
     assert schema["required"] == ["constraints"]
     assert set(schema["properties"].keys()) == {"constraints"}
+    # Exact clue count forces full coverage (no early stop on 5x6/6x6).
+    assert schema["properties"]["constraints"]["minItems"] == 4
+    assert schema["properties"]["constraints"]["maxItems"] == 4
     variants = schema["$defs"]["constraint"]["anyOf"]
     assert variants
     for variant in variants:
@@ -1163,26 +1176,31 @@ def test_translation_header_parse_compact_prompt_and_dynamic_enum_schema():
             assert set(variant["properties"]["b"]["enum"]) == set(header.entity_strings())
     # Invalid entity spelling is absent from the enum and rejected by schema validation.
     import jsonschema
-    valid = {"constraints": [{
-        "cid": 1,
-        "op": "same_entity",
-        "a": header.format_entity("color", "ivory"),
-        "b": header.format_entity("nationality", "Englishman"),
-    }]}
+    nodes = _compact_nodes_from_gold(puzzle, header)
+    valid = {"constraints": nodes}
     # Validate the compact schema directly with jsonschema.
     jsonschema.validate(valid, schema)
-    invalid = {"constraints": [{
-        "cid": 1,
-        "op": "same_entity",
-        "a": "not_in_puzzle",
-        "b": header.format_entity("nationality", "Englishman"),
-    }]}
+    invalid = copy.deepcopy(valid)
+    invalid["constraints"][0]["a"] = "not_in_puzzle"
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(invalid, schema)
+    # Incomplete clue coverage (too few array items) is schema-invalid.
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"constraints": nodes[:-1]}, schema)
+    # Repair schema can exclude a repeated operator per cid.
+    repair_schema = translation.build_repair_schema(
+        header, [1, 2], excluded_ops_by_cid={1: ["immediately_left_of"]}
+    )
+    assert repair_schema["properties"]["constraints"]["minItems"] == 2
+    assert repair_schema["properties"]["constraints"]["maxItems"] == 2
+    for variant in repair_schema["$defs"]["constraint"]["anyOf"]:
+        if variant["properties"]["op"]["const"] == "immediately_left_of":
+            assert variant["properties"]["cid"]["enum"] == [2]
     summary = translation.translation_schema_summary(header)
     assert summary["source_clue_in_schema"] is False
     assert summary["categories_in_schema"] is False
     assert summary["cid_enum"] == [1, 2, 3, 4]
+    assert summary["exact_clue_count"] is True
 
 
 def test_dynamic_per_puzzle_xgrammar_grammar_rejects_invalid_entities():
@@ -1210,30 +1228,32 @@ def test_dynamic_per_puzzle_xgrammar_grammar_rejects_invalid_entities():
     assert info["ok"] is True
     assert float(info["compile_ms"]) < 2000.0  # tens of ms in practice
     entity_strings = header.entity_strings()
+    n_clues = len(header.clues)
     valid_obj = {
-        "constraints": [{
-            "cid": 1,
-            "op": "same_entity",
-            "a": entity_strings[0],
-            "b": entity_strings[1],
-        }]
+        "constraints": [
+            {
+                "cid": i,
+                "op": "same_entity",
+                "a": entity_strings[0],
+                "b": entity_strings[1],
+            }
+            for i in range(1, n_clues + 1)
+        ]
     }
-    invalid_entity_obj = {
-        "constraints": [{
-            "cid": 1,
-            "op": "same_entity",
-            "a": "not_in_puzzle",
-            "b": entity_strings[1],
-        }]
-    }
+    invalid_entity_obj = copy.deepcopy(valid_obj)
+    invalid_entity_obj["constraints"][0]["a"] = "not_in_puzzle"
     bad_cid_obj = copy.deepcopy(valid_obj)
     bad_cid_obj["constraints"][0]["cid"] = 99
+    truncated_obj = {"constraints": valid_obj["constraints"][:-1]}
     valid_text = json.dumps(valid_obj, separators=(",", ":"))
     invalid_text = json.dumps(invalid_entity_obj, separators=(",", ":"))
     bad_cid_text = json.dumps(bad_cid_obj, separators=(",", ":"))
+    truncated_text = json.dumps(truncated_obj, separators=(",", ":"))
     assert backend.is_valid_output(valid_text, schema=schema) is True
     assert backend.is_valid_output(invalid_text, schema=schema) is False
     assert backend.is_valid_output(bad_cid_text, schema=schema) is False
+    # Exact clue count rejects an early-terminated incomplete array.
+    assert backend.is_valid_output(truncated_text, schema=schema) is False
     # Native XGrammar matcher rejects the invalid entity/clue-id strings.
     import xgrammar as xgr
     tok_info = xgr.TokenizerInfo.from_huggingface(tok)
@@ -1468,3 +1488,269 @@ def test_controller_repair_loop_unsat_and_multi_sat_bounded_by_sqlite_policy(tmp
     )
     assert off.repair_hops == 0
     assert off_calls == []
+
+
+def test_compact_right_of_ops_symmetric_with_swapped_left_of_z3_semantics():
+    prompt = (
+        "ZebraLogic puzzle with 4 positions numbered 1 to 4.\n"
+        "There are 2 categories. Every category uses each of its 4 values exactly once:\n"
+        "- Color: red, green, blue, yellow\n"
+        "- Pet: dog, cat, fish, bird\n"
+        "Clues:\n"
+        "[1] The yellow color is somewhere to the right of the cat pet.\n"
+        "[2] The green color is immediately to the right of the cat pet.\n"
+        "[3] The red color is somewhere to the right of the cat pet.\n"
+        "[4] The red color is immediately to the right of the cat pet.\n"
+    )
+    header = translation.parse_puzzle_header(prompt)
+    assert header.entity_mode() == "value"
+    cats = [
+        {"name": "color", "values": ["red", "green", "blue", "yellow"]},
+        {"name": "pet", "values": ["dog", "cat", "fish", "bird"]},
+    ]
+    anchors = []
+    for pos, val in enumerate(cats[0]["values"]):
+        anchors.append({
+            "source_clue": f"color {val} at {pos}", "op": "pos_eq",
+            "category_a": "color", "value_a": val, "position": pos,
+        })
+    for pos, val in enumerate(cats[1]["values"]):
+        anchors.append({
+            "source_clue": f"pet {val} at {pos}", "op": "pos_eq",
+            "category_a": "pet", "value_a": val, "position": pos,
+        })
+    cases = [
+        # (cid, compact op, expected canonical op, swapped canonical op, a, b, true?)
+        (1, "anywhere_right_of", "right_of", "left_of", "yellow", "cat", True),
+        (2, "immediately_right_of", "immediately_right_of", "immediately_left_of", "green", "dog", True),
+        (3, "anywhere_right_of", "right_of", "left_of", "red", "cat", False),
+        (4, "immediately_right_of", "immediately_right_of", "immediately_left_of", "red", "dog", False),
+    ]
+    for cid, compact_op, canon_op, swapped_op, a_val, b_val, expected_true in cases:
+        compact = {
+            "constraints": [{
+                "cid": cid,
+                "op": compact_op,
+                "a": header.format_entity("color", a_val),
+                "b": header.format_entity("pet", b_val),
+            }]
+        }
+        ast, meta = translation.normalize_compact_ast(compact, header)
+        assert meta["compact_constraints"][0]["op"] == compact_op
+        assert ast["constraints"][0]["op"] == canon_op
+        # Natural English order is preserved: a is subject, b is object.
+        assert ast["constraints"][0]["value_a"] == a_val
+        assert ast["constraints"][0]["value_b"] == b_val
+        right_ast = _ast(anchors + ast["constraints"], n=4, base=0, categories=cats)
+        right_res = solve_ast(right_ast)
+        swapped_node = {
+            "source_clue": "swapped clue",
+            "op": swapped_op,
+            "category_a": "pet",
+            "value_a": b_val,
+            "category_b": "color",
+            "value_b": a_val,
+        }
+        swapped_res = solve_ast(
+            _ast(anchors + [swapped_node], n=4, base=0, categories=cats)
+        )
+        assert right_res["status"] == swapped_res["status"], (cid, right_res, swapped_res)
+        assert right_res["status"] == ("unique_sat" if expected_true else "unsat")
+        if expected_true:
+            assert right_res["solution_table"] == swapped_res["solution_table"]
+
+
+def test_coverage_guard_missing_and_duplicate_cids_trigger_repair_or_fail_cleanly():
+    prompt = (
+        "ZebraLogic puzzle with 2 positions numbered 1 to 2.\n"
+        "There are 2 categories. Every category uses each of its 2 values exactly once:\n"
+        "- Color: red, blue\n"
+        "- Pet: dog, cat\n"
+        "Clues:\n"
+        "[1] The red color is in position 1.\n"
+        "[2] The blue color is in position 2.\n"
+        "[3] The red color is with the dog pet.\n"
+    )
+    header = translation.parse_puzzle_header(prompt)
+    schema = translation.build_translation_schema(header)
+    partial_nodes = [
+        {"cid": 1, "op": "at_house_1_based", "a": "red", "k": 1},
+        {"cid": 3, "op": "same_entity", "a": "red", "b": "dog"},
+    ]
+    partial_ast, partial_meta = translation.normalize_compact_ast(
+        {"constraints": partial_nodes}, header
+    )
+    assert partial_meta["missing_cids"] == [2]
+    assert partial_meta["duplicate_cids"] == []
+    assert partial_meta["coverage_complete"] is False
+    # Clues 1+3 alone already yield a valid unique_sat solution, but clue 2 is
+    # omitted: the controller must not blindly trust it.
+    solved_partial = solve_ast(partial_ast)
+    assert solved_partial["status"] == "unique_sat"
+    signals = LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True)
+    controller = _repair_test_controller()
+    no_repair = controller.run(
+        prompt,
+        signals,
+        translator=lambda p, s: {"constraints": partial_nodes},
+        repair_translator=None,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="coverage_missing_no_repair",
+    )
+    assert no_repair.status == "unique_sat"
+    assert no_repair.failure_type == FAILURE_INCOMPLETE_COVERAGE
+    assert no_repair.translation_meta["coverage_complete"] is False
+    assert no_repair.translation_meta["final_missing_cids"] == [2]
+
+    repair_calls: List[Dict[str, Any]] = []
+
+    def repair_missing(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        variants = schema_arg["$defs"]["constraint"]["anyOf"]
+        allowed = sorted(variants[0]["properties"]["cid"]["enum"])
+        repair_calls.append({"cids": allowed, "prompt": prompt_text})
+        return json.dumps({
+            "constraints": [{"cid": 2, "op": "at_house_1_based", "a": "blue", "k": 2}]
+        }, separators=(",", ":"))
+
+    repaired = _repair_test_controller().run(
+        prompt,
+        signals,
+        translator=lambda p, s: {"constraints": partial_nodes},
+        repair_translator=repair_missing,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="coverage_missing_repair",
+    )
+    assert repaired.status == "unique_sat"
+    assert repaired.failure_type is None
+    assert repaired.repair_hops == 1
+    assert repair_calls and repair_calls[0]["cids"] == [2]
+    assert "Fix ONLY these clue ids" in repair_calls[0]["prompt"]
+    assert repaired.translation_meta["coverage_complete"] is True
+    assert repaired.translation_meta["final_missing_cids"] == []
+
+    # Duplicate cids are detected and recorded (distinct duplicate constraints).
+    dup_nodes = partial_nodes + [
+        {"cid": 1, "op": "at_house_1_based", "a": "blue", "k": 2},
+    ]
+    _dup_ast, dup_meta = translation.normalize_compact_ast(
+        {"constraints": dup_nodes}, header
+    )
+    assert dup_meta["duplicate_cids"] == [1]
+    assert dup_meta["coverage_complete"] is False
+
+
+def test_repair_anti_amnesia_prompt_no_repeat_guard_and_temperature_fallback():
+    eval_set = zebra_dataset.generate_eval_dataset(sizes=[(3, 3)], per_size=1, validate=False)
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    prompt = translation.build_translation_prompt(header)
+    compact_schema = translation.build_translation_schema(header)
+    gold_nodes = _compact_nodes_from_gold(puzzle, header)
+    bad_nodes = [dict(n) for n in gold_nodes]
+    bad_nodes[0] = {
+        "cid": 1,
+        "op": "immediately_left_of",
+        "a": bad_nodes[0]["a"],
+        "b": bad_nodes[0]["b"],
+    }
+    parsed_by_cid = {int(n["cid"]): dict(n) for n in bad_nodes}
+    # Static prompt formatting includes previous failed patches and banned ops.
+    repair_prompt = translation.build_repair_prompt(
+        header,
+        [1, 2],
+        parsed_by_cid,
+        failed_attempts=[{
+            "hop": 1,
+            "target_cids": [1, 2],
+            "patch_constraints": [bad_nodes[0], bad_nodes[1]],
+            "status": "unsat",
+        }],
+        banned_ops_by_cid={1: ["immediately_left_of"]},
+    )
+    assert "Previously tried and failed (DO NOT repeat):" in repair_prompt
+    assert "Banned operators for this repair" in repair_prompt
+    assert '"op":"immediately_left_of"' in repair_prompt
+
+    signals = LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True)
+    calls: List[Dict[str, Any]] = []
+
+    def anti_amnesia_translator(
+        prompt_text: str, schema: Mapping[str, Any], *, temperature: float = 0.0
+    ) -> str:
+        variants = schema["$defs"]["constraint"]["anyOf"]
+        allowed = sorted(variants[0]["properties"]["cid"]["enum"])
+        calls.append({
+            "prompt": prompt_text,
+            "target_cids": allowed,
+            "temperature": float(temperature),
+        })
+        if temperature > 0.0:
+            patch = [dict(n) for n in gold_nodes if n["cid"] in set(allowed)]
+        else:
+            # Greedy attempt repeats the currently parsed failed constraints.
+            patch = [dict(n) for n in bad_nodes if n["cid"] in set(allowed)]
+        return json.dumps({"constraints": patch}, separators=(",", ":"))
+
+    decision = _repair_test_controller().run(
+        prompt,
+        signals,
+        translator=lambda p, s: {"constraints": bad_nodes},
+        repair_translator=anti_amnesia_translator,
+        puzzle_header=header,
+        schema=compact_schema,
+        turn_id="repair_anti_amnesia_temp",
+    )
+    assert decision.initial_status == "unsat"
+    assert decision.status == "unique_sat"
+    assert decision.failure_type is None
+    assert decision.repair_hops == 1
+    assert len(calls) == 2
+    assert calls[0]["temperature"] == 0.0
+    assert calls[1]["temperature"] == 0.3
+    assert "DO NOT repeat" in calls[1]["prompt"]
+    assert decision.repair_history[0]["status"] == "unique_sat"
+    assert decision.repair_history[0]["fallback_temperature"] == 0.3
+    assert decision.repair_history[0]["rejected_patch_constraints"]
+    assert decision.translation_meta["repeated_patch_rejections"] == 0
+
+    # Translator without temperature support: the repeated patch is rejected
+    # deterministically, the next hop gets banned ops and succeeds with a
+    # distinct operator.  No identical applied patches are ever recorded.
+    calls2: List[Dict[str, Any]] = []
+
+    def deterministic_retry_translator(
+        prompt_text: str, schema: Mapping[str, Any]
+    ) -> str:
+        variants = schema["$defs"]["constraint"]["anyOf"]
+        allowed = sorted(variants[0]["properties"]["cid"]["enum"])
+        calls2.append({"prompt": prompt_text, "target_cids": allowed})
+        if len(calls2) == 1:
+            patch = [dict(n) for n in bad_nodes if n["cid"] in set(allowed)]
+        else:
+            assert "Previously tried and failed (DO NOT repeat):" in prompt_text
+            assert "Banned operators for this repair" in prompt_text
+            patch = [dict(n) for n in gold_nodes if n["cid"] in set(allowed)]
+        return json.dumps({"constraints": patch}, separators=(",", ":"))
+
+    decision2 = _repair_test_controller().run(
+        prompt,
+        signals,
+        translator=lambda p, s: {"constraints": bad_nodes},
+        repair_translator=deterministic_retry_translator,
+        puzzle_header=header,
+        schema=compact_schema,
+        turn_id="repair_anti_amnesia_det",
+    )
+    assert decision2.status == "unique_sat"
+    assert decision2.repair_hops == 2
+    assert len(calls2) == 2
+    assert decision2.repair_history[0]["status"] == "repeated_patch_rejected"
+    assert decision2.repair_history[1]["status"] == "unique_sat"
+    applied = [
+        entry for entry in decision2.repair_history
+        if entry.get("status") != "repeated_patch_rejected"
+    ]
+    assert len(applied) == 1
+    assert decision2.translation_meta["repeated_patch_rejections"] == 1

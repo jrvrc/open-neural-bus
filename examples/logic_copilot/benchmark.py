@@ -49,6 +49,7 @@ from examples.logic_copilot.logic import (  # noqa: E402
     zebra_dataset,
 )
 from examples.logic_copilot.logic.controller import (  # noqa: E402
+    FAILURE_INCOMPLETE_COVERAGE,
     FAILURE_SCHEMA_OR_SYMBOL,
     FAILURE_SENSOR_MISS,
     FAILURE_TIMEOUT,
@@ -214,8 +215,14 @@ def _generate_plain(
     *,
     max_new_tokens: int,
     device: str,
+    no_think: bool = False,
 ) -> Dict[str, Any]:
-    rendered = render_chat_prompt(tokenizer, prompt, use_chat_template=True)
+    rendered = render_chat_prompt(
+        tokenizer,
+        prompt,
+        use_chat_template=True,
+        enable_thinking=False if no_think else None,
+    )
     enc = tokenizer(rendered, add_special_tokens=False)
     ids = enc.input_ids if hasattr(enc, "input_ids") else enc["input_ids"]
     if ids and isinstance(ids[0], list):
@@ -262,8 +269,15 @@ def _decode_constrained_ast(
     schema: Optional[Mapping[str, Any]] = None,
     max_new_tokens: int,
     device: str,
+    no_think: bool = False,
+    temperature: float = 0.0,
 ) -> Dict[str, Any]:
-    rendered = render_chat_prompt(tokenizer, prompt, use_chat_template=True)
+    rendered = render_chat_prompt(
+        tokenizer,
+        prompt,
+        use_chat_template=True,
+        enable_thinking=False if no_think else None,
+    )
     enc = tokenizer(rendered, add_special_tokens=False)
     ids = enc.input_ids if hasattr(enc, "input_ids") else enc["input_ids"]
     if ids and isinstance(ids[0], list):
@@ -288,9 +302,27 @@ def _decode_constrained_ast(
             logits = out.logits[:, -1, :]
             eos_ids = {int(tokenizer.eos_token_id)} if tokenizer.eos_token_id is not None else set()
             t_b0 = time.perf_counter()
+            temp = float(temperature or 0.0)
+            sampler = None
+            if temp > 0.0:
+                sampler = torch.Generator(device=logits.device)
+                sampler.manual_seed(0)
             for _ in range(int(max_new_tokens)):
                 masked = backend.mask_logits(logits, prefix_ids=generated)
-                token = int(masked.argmax(dim=-1).item())
+                if temp > 0.0:
+                    probs = torch.softmax(
+                        masked.float() / temp, dim=-1
+                    ).clamp_min(0.0)
+                    if not bool(torch.isfinite(probs).all()) or float(probs.sum().item()) <= 0.0:
+                        token = int(masked.argmax(dim=-1).item())
+                    else:
+                        token = int(
+                            torch.multinomial(
+                                probs.reshape(-1), 1, generator=sampler
+                            ).item()
+                        )
+                else:
+                    token = int(masked.argmax(dim=-1).item())
                 if token in eos_ids:
                     finished = True
                     break
@@ -317,6 +349,7 @@ def _decode_constrained_ast(
         "decode_ms": backend_ms,
         "finished": bool(finished),
         "prompt_tokens": int(input_ids.shape[1]),
+        "temperature": float(temperature or 0.0),
     }
 
 
@@ -386,6 +419,7 @@ def run_benchmark(
     sensor_pt: Optional[str | Path] = None,
     policy_db: Optional[str | Path] = None,
     idle_fpr: bool = True,
+    no_think: bool = False,
 ) -> Dict[str, Any]:
     bundle_root = Path(bundle_root)
     eval_set = zebra_dataset.generate_eval_dataset(sizes=sizes, per_size=per_size, validate=True)
@@ -504,7 +538,12 @@ def run_benchmark(
                 initial_grammar_info.get("ok", False)
             )
 
-            def translator_fn(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+            def translator_fn(
+                prompt_text: str,
+                schema_arg: Mapping[str, Any],
+                *,
+                temperature: float = 0.0,
+            ) -> str:
                 schema_dict = copy.deepcopy(dict(schema_arg))
                 g0 = time.perf_counter()
                 g_info = backend.precompile(schema=schema_dict)
@@ -513,6 +552,8 @@ def run_benchmark(
                     model, tokenizer, backend, prompt_text,
                     schema=schema_dict,
                     max_new_tokens=max_new_tokens, device=device,
+                    no_think=no_think,
+                    temperature=float(temperature),
                 )
                 res["grammar_compile_ms"] = float(g_info.get("compile_ms", 0.0) or 0.0)
                 res["grammar_precompile_ms"] = float(
@@ -524,7 +565,9 @@ def run_benchmark(
                 return str(res["text"])
 
             repair_translator = translator_fn
-            translator_label = "qwen_constrained_json_xgrammar_compact_cid_enum"
+            translator_label = (
+                "qwen_constrained_json_xgrammar_compact_cid_enum_symmetric"
+            )
             model_translation = True
         else:
             raise ValueError(f"unknown translator {translator!r}")
@@ -542,14 +585,23 @@ def run_benchmark(
         case_wall_ms = (time.perf_counter() - t_case) * 1000.0
         status = decision.status
         solver = decision.result or {}
+        coverage_complete = bool(
+            (decision.translation_meta or {}).get("coverage_complete", True)
+        )
         correct = bool(
             status == "unique_sat"
+            and coverage_complete
             and _solution_tables_equal(solver.get("solution_table"), puzzle.solution_table)
         )
         if not sensor_read.get("fired"):
             failure = FAILURE_SENSOR_MISS
         elif decision.security_override:
             failure = "security_override"
+        elif (
+            decision.failure_type == FAILURE_INCOMPLETE_COVERAGE
+            or (status == "unique_sat" and not coverage_complete)
+        ):
+            failure = FAILURE_INCOMPLETE_COVERAGE
         elif status == "unique_sat":
             failure = None if correct else "wrong_solution"
         elif status == "multi_sat":
@@ -660,6 +712,7 @@ def run_benchmark(
             gen = _generate_plain(
                 model, tokenizer, prompt,
                 max_new_tokens=baseline_max_new_tokens, device=device,
+                no_think=no_think,
             )
             parsed = _extract_last_json_object(gen["text"])
             table = parsed.get("solution_table") if isinstance(parsed, Mapping) else None
@@ -718,6 +771,45 @@ def run_benchmark(
     ])
     idle = evaluate_idle_fpr(sensor) if idle_fpr else None
 
+    # Repair-hop diversity / anti-amnesia summary: applied patch signatures,
+    # repeated-patch rejections, and whether any applied consecutive hop was
+    # an identical no-op patch.
+    applied_patch_sigs = 0
+    unique_patch_sigs = set()
+    repeated_patch_rejections = 0
+    consecutive_duplicate_loops = 0
+    temperature_fallbacks = 0
+    coverage_incomplete_cases = 0
+    for case in per_case:
+        meta = case.get("translation_meta") or {}
+        if meta.get("final_missing_cids") or meta.get("final_duplicate_cids"):
+            coverage_incomplete_cases += 1
+        last_sig: Optional[str] = None
+        for entry in case.get("repair_history") or []:
+            if entry.get("status") == "repeated_patch_rejected":
+                repeated_patch_rejections += 1
+                last_sig = None
+                continue
+            if entry.get("fallback_temperature"):
+                temperature_fallbacks += 1
+            patch = entry.get("patch_constraints") or []
+            if not patch:
+                continue
+            sig = json.dumps(patch, sort_keys=True, separators=(",", ":"))
+            applied_patch_sigs += 1
+            unique_patch_sigs.add(sig)
+            if last_sig == sig:
+                consecutive_duplicate_loops += 1
+            last_sig = sig
+    repair_diversity = {
+        "applied_patch_hops": applied_patch_sigs,
+        "unique_patch_signatures": len(unique_patch_sigs),
+        "repeated_patch_rejections": repeated_patch_rejections,
+        "consecutive_identical_applied_patches": consecutive_duplicate_loops,
+        "temperature_fallbacks": temperature_fallbacks,
+        "coverage_incomplete_cases": coverage_incomplete_cases,
+    }
+
     baseline_summary = {}
     for mode, rows in baseline_cases.items():
         baseline_summary[mode] = {
@@ -741,6 +833,7 @@ def run_benchmark(
         "utc": datetime.now(timezone.utc).isoformat(),
         "model": model_name,
         "device": device,
+        "no_think": bool(no_think),
         "translator": translator_label,
         "model_translation": bool(model_translation),
         "offline_surrogate_sensor": True,
@@ -779,6 +872,7 @@ def run_benchmark(
                     1 for c in per_case if int(c.get("repair_hops", 0)) > 0
                 ),
             },
+            "repair_diversity": repair_diversity,
             "translation_schema": (
                 translation.TRANSLATION_SCHEMA_VERSION if model_translation else None
             ),
@@ -798,6 +892,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- UTC: `{report['utc']}`",
         f"- Model: `{report.get('model')}`",
         f"- Device: `{report.get('device')}`",
+        f"- No-think mode: `{report.get('no_think', False)}`",
         f"- Translator: `{report.get('translator')}`",
         f"- Model-backed translation: `{report.get('model_translation')}`",
         f"- Sensor: `logic_intent` offline-surrogate artifact (`offline_surrogate_sensor=true`)",
@@ -852,6 +947,16 @@ def render_markdown(report: Mapping[str, Any]) -> str:
             )
         if cop.get("initial_statuses"):
             lines.append(f"- First-attempt statuses: `{cop['initial_statuses']}`")
+        diversity = cop.get("repair_diversity") or {}
+        if diversity:
+            lines.append(
+                f"- Repair diversity: applied patch hops `{diversity.get('applied_patch_hops', 0)}`, "
+                f"unique signatures `{diversity.get('unique_patch_signatures', 0)}`, "
+                f"repeated-patch rejections `{diversity.get('repeated_patch_rejections', 0)}`, "
+                f"identical consecutive applied patches "
+                f"`{diversity.get('consecutive_identical_applied_patches', 0)}`, "
+                f"temperature fallbacks `{diversity.get('temperature_fallbacks', 0)}`"
+            )
     lines += [
         "",
         "## Latency breakdown (ms, per puzzle)",
@@ -922,6 +1027,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--out-json", default=str(HERE / "eval" / "benchmark_report.json"))
     parser.add_argument("--out-md", default=str(HERE / "RESULTS.md"))
     parser.add_argument("--no-idle-fpr", action="store_true")
+    parser.add_argument("--no-think", action="store_true",
+                        help="disable thinking mode for thinking-capable chat templates (Qwen3 /no_think)")
     args = parser.parse_args(argv)
     baseline_modes = [
         m.strip().lower() for m in str(args.baseline).split(",")
@@ -941,6 +1048,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         baseline_max_new_tokens=args.baseline_max_new_tokens,
         dtype=args.dtype,
         idle_fpr=not args.no_idle_fpr,
+        no_think=bool(args.no_think),
     )
     out_json = Path(args.out_json)
     out_json.parent.mkdir(parents=True, exist_ok=True)

@@ -65,21 +65,32 @@ def _comparison_section(old: Mapping[str, Any], new: Mapping[str, Any]) -> List[
 
     old_tokens = _mean_tokens(old)
     new_tokens = _mean_tokens(new)
-    old_repair = "—"
+    old_repair = (old_cop.get("repair_hops") or {}).get("total", "—")
     new_repair = (new_cop.get("repair_hops") or {}).get("total", "—")
+    old_div = old_cop.get("repair_diversity") or {}
+    new_div = new_cop.get("repair_diversity") or {}
+
+    def _div(d: Mapping[str, Any], key: str) -> str:
+        if not d:
+            return "—"
+        return str(d.get(key, "—"))
+
     old_idle = ((old.get("idle_fpr") or {}).get("false_fire_rate"))
     new_idle = ((new.get("idle_fpr") or {}).get("false_fire_rate"))
     lines = [
-        "## Dev pass v2 — compact per-puzzle translation + bounded repair",
+        "## Dev pass v3 — symmetric operator prompt + exact clue coverage + anti-amnesia repair",
         "",
         "Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, seeds unchanged); no "
-        "held-out tuning. v2 adds deterministic header parsing, per-puzzle XGrammar "
-        "schemas with strict entity/clue-id enums, `cid`-only compact constraints "
-        "with self-explanatory operators, 1-based -> 0-based position normalization, "
-        "compiler symbol canonicalization, and a SQLite-capped repair loop "
-        "(`max_repair_hops <= 2`). Baselines are unchanged frozen-model direct/CoT runs.",
+        "held-out tuning. v3 adds explicit symmetric `left_of`/`right_of` operator and "
+        "phrasing examples for every compact operator (including `distance_eq`), exact "
+        "clue-count schema constraints with `missing_cids`/`duplicate_cids` coverage "
+        "guard (unique_sat on an incomplete clue set is never trusted), ",
+        "and repair anti-amnesia (previously failed patches shown verbatim with "
+        "`DO NOT repeat`, deterministic no-op/duplicate rejection, bounded temperature "
+        "0.3 retry and excluded repeated operators). Baselines are unchanged frozen-model "
+        "direct/CoT runs.",
         "",
-        "| Metric | v1 (`diagnosed_modal_v1_0of5.json`) | v2 (current) |",
+        "| Metric | v2 (`diagnosed_modal_v2_0of5.json`) | v3 (current) |",
         "| :--- | ---: | ---: |",
         f"| Copilot accuracy | {acc(old)} | {acc(new)} |",
         f"| Failure taxonomy | `{json.dumps(old_cop.get('failure_taxonomy', {}), sort_keys=True)}` | "
@@ -88,7 +99,19 @@ def _comparison_section(old: Mapping[str, Any], new: Mapping[str, Any]) -> List[
         f"{'—' if old_tokens is None else f'{old_tokens:.1f}'} | "
         f"{'—' if new_tokens is None else f'{new_tokens:.1f}'} |",
         f"| Repair hops (total) | {old_repair} | {new_repair} |",
-        f"| Dynamic grammar compile (ms mean) | — | {lat(new, 'dynamic_grammar')} |",
+        f"| Applied patch hops | {_div(old_div, 'applied_patch_hops')} | "
+        f"{_div(new_div, 'applied_patch_hops')} |",
+        f"| Unique patch signatures | {_div(old_div, 'unique_patch_signatures')} | "
+        f"{_div(new_div, 'unique_patch_signatures')} |",
+        f"| Repeated-patch rejections | {_div(old_div, 'repeated_patch_rejections')} | "
+        f"{_div(new_div, 'repeated_patch_rejections')} |",
+        f"| Consecutive identical applied patches | "
+        f"{_div(old_div, 'consecutive_identical_applied_patches')} | "
+        f"{_div(new_div, 'consecutive_identical_applied_patches')} |",
+        f"| Temperature fallbacks | {_div(old_div, 'temperature_fallbacks')} | "
+        f"{_div(new_div, 'temperature_fallbacks')} |",
+        f"| Dynamic grammar compile (ms mean) | {lat(old, 'dynamic_grammar')} | "
+        f"{lat(new, 'dynamic_grammar')} |",
         f"| Prefill (ms mean) | {lat(old, 'prefill')} | {lat(new, 'prefill')} |",
         f"| Decode/backend (ms mean) | {lat(old, 'backend')} | {lat(new, 'backend')} |",
         f"| Z3 solve final (ms mean) | {((old_cop.get('z3_solve_ms') or {}).get('mean', 0.0)):.2f} | "
@@ -196,7 +219,7 @@ def main() -> int:
         )
         sections.append("")
         sections.append(_demote(render_markdown(oracle)))
-    old_modal = _load(EVAL / "diagnosed_modal_v1_0of5.json")
+    old_modal = _load(EVAL / "diagnosed_modal_v2_0of5.json")
     new_modal = _load(EVAL / "benchmark_qwen2.5_1.5b_modal.json")
     if old_modal is not None and new_modal is not None:
         sections.append("")

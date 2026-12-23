@@ -24,12 +24,18 @@ SECURITY_OVERRIDE > PHASE_SCHEDULE (logic_copilot) > IDLE_PASSTHROUGH
    (`num_positions`, categories/values) and pre-numbers clues `[1] ... [N]`,
    then compiles a **per-puzzle** compact JSON Schema with strict `enum`
    constraints over every valid entity string (`value` when globally unique, else
-   `"Category:value"` pairs) and clue id `cid`. The model emits only `{"constraints":[{"cid","op","a","b","k"}]}`
-   using self-explanatory operators (`same_entity`, `not_same_entity`,
-   `anywhere_left_of`, `immediately_left_of`, `immediately_right_of`,
-   `adjacent`, `distance_eq`, `at_house_1_based`, ...). Python attaches the
-   categories table, maps `cid -> source_clue`, and normalizes 1-based house
-   positions to 0-indexed positions before canonical AST validation.
+   `"Category:value"` pairs) and clue id `cid`, with an exact `constraints`
+   array count (full clue coverage; no early stop). The prompt documents every
+   operator/phrasing including symmetric `anywhere_right_of` /
+   `immediately_right_of` and `distance_eq`, preserves natural English
+   subject=`a`/object=`b` order, and requires constraints in cid order `1..N`.
+   The model emits only `{"constraints":[{"cid","op","a","b","k"}]}` using
+   self-explanatory operators (`same_entity`, `not_same_entity`, `adjacent`,
+   `anywhere_left_of`, `anywhere_right_of`, `immediately_left_of`,
+   `immediately_right_of`, `distance_eq`, `at_house_1_based`, ...). Python
+   attaches the categories table, maps `cid -> source_clue`, normalizes
+   1-based house positions to 0-indexed positions, and detects missing or
+   duplicate `cid`s.
 4. **SQLite policy envelope**: live-capped before Z3 is invoked
    (`max_solver_timeout_ms=500`, `max_domain_size=12`, `max_categories=10`,
    `max_entities=120`, `max_clauses=128`, `max_nesting_depth=2`,
@@ -41,10 +47,16 @@ SECURITY_OVERRIDE > PHASE_SCHEDULE (logic_copilot) > IDLE_PASSTHROUGH
    and a second `solver.check()` with a blocking clause to flag `multi_sat` /
    `under_constrained`.
 6. **Bounded repair loop** (`logic/controller.py`): when Z3 returns `unsat`
-   (targeted by `unsat_core` clue ids) or `multi_sat` (targeted by missing /
-   under-constraining clue ids), the controller prompts the frozen model with
-   only those `cid` clues and their parsed JSON constraints for a corrected
-   patch, up to the live SQLite `max_repair_hops` cap (hard ceiling `2`).
+   (targeted by `unsat_core` clue ids), `multi_sat` (targeted by missing /
+   under-constraining clue ids), or `unique_sat` on an incomplete clue set,
+   the controller prompts the frozen model with only the target `cid` clues
+   and their parsed JSON constraints for a corrected patch, up to the live
+   SQLite `max_repair_hops` cap (hard ceiling `2`). Earlier failed patches are
+   shown verbatim with **"Previously tried and failed (DO NOT repeat)"**;
+   identical/no-op patches are rejected deterministically, with a bounded
+   `temperature=0.3` retry or dynamically excluded repeated operators on the
+   next hop. A unique solution derived from omitted/duplicate clues is never
+   counted as correct (`incomplete_clue_coverage`).
 7. **Structured result / trace**: deterministic JSON statuses
    (`unique_sat | multi_sat | unsat | timeout | policy_rejected | validation_error`)
    plus `onb.trace.v1` emission.
@@ -110,6 +122,14 @@ python examples/logic_copilot/benchmark.py --translator oracle --per-size 1
 python examples/logic_copilot/benchmark.py \
   --model Qwen/Qwen2.5-1.5B-Instruct --device cpu --dtype float16 \
   --translator model --baseline direct,cot --sizes 3x3,4x4 --per-size 1
+
+# Thinking-capable host (Qwen3) with template /no_think mode
+python examples/logic_copilot/benchmark.py \
+  --model Qwen/Qwen3-1.7B --device cpu --dtype float16 --no-think \
+  --translator model --baseline direct,cot --sizes 3x3,4x4 --per-size 1
+
+# Budgeted Modal T4 pair rerun (Qwen2.5-1.5B + Qwen3-1.7B /no_think)
+python scripts/modal_logic_copilot_v3.py
 ```
 
 ## Honest notes

@@ -18,6 +18,7 @@ Strict priority::
 
 from __future__ import annotations
 
+import inspect
 import json
 import sqlite3
 import sys
@@ -77,7 +78,10 @@ FAILURE_SCHEMA_OR_SYMBOL = "schema_or_symbol_error"
 FAILURE_UNDER_CONSTRAINED = "under_constrained"
 FAILURE_UNSAT = "unsat"
 FAILURE_TIMEOUT = "timeout"
+FAILURE_INCOMPLETE_COVERAGE = "incomplete_clue_coverage"
 FAILURE_NONE: Optional[str] = None
+
+REPAIR_FALLBACK_TEMPERATURE = 0.3
 
 
 @dataclass(frozen=True)
@@ -241,6 +245,54 @@ def _load_controller_policy(
     return effective_policy(None)
 
 
+def _coverage_issues(
+    header: Any,
+    compact_constraints: Sequence[Mapping[str, Any]],
+) -> Tuple[List[int], List[int]]:
+    counts: Dict[int, int] = {}
+    for node in compact_constraints:
+        try:
+            cid = int(node.get("cid", -1))
+        except (TypeError, ValueError):
+            continue
+        counts[cid] = counts.get(cid, 0) + 1
+    all_cids = set(range(1, len(header.clues) + 1))
+    missing = sorted(cid for cid in all_cids if cid not in counts)
+    duplicate = sorted(cid for cid, n in counts.items() if n > 1 and cid in all_cids)
+    return missing, duplicate
+
+
+def _coverage_complete(
+    header: Any,
+    compact_constraints: Sequence[Mapping[str, Any]],
+) -> bool:
+    missing, duplicate = _coverage_issues(header, compact_constraints)
+    return not missing and not duplicate
+
+
+def _compact_signature(constraints: Sequence[Mapping[str, Any]]) -> str:
+    normalized = sorted(
+        json.dumps(dict(c), sort_keys=True, separators=(",", ":"))
+        for c in constraints
+    )
+    return "|".join(normalized)
+
+
+def _translator_accepts_temperature(fn: Optional[Callable[..., Any]]) -> bool:
+    if fn is None:
+        return False
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.name == "temperature":
+            return True
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+    return False
+
+
 def _repair_target_cids(
     status: str,
     result: Mapping[str, Any],
@@ -248,6 +300,7 @@ def _repair_target_cids(
     compact_constraints: Sequence[Mapping[str, Any]],
 ) -> List[int]:
     present = {int(c["cid"]) for c in compact_constraints}
+    missing, duplicate = _coverage_issues(header, compact_constraints)
     if status == STATUS_UNSAT:
         targets: set[int] = set()
         indices = result.get("unsat_core_indices") or []
@@ -265,12 +318,20 @@ def _repair_target_cids(
                     targets.add(int(cid))
         if not targets:
             targets = set(present)
+        # Also ask for omitted/duplicated clues when budget allows so an
+        # unsatisfiable subset never hides incomplete clue coverage.
+        targets |= set(missing) | set(duplicate)
         return sorted(targets)
     if status == STATUS_MULTI_SAT:
-        missing = set(range(1, len(header.clues) + 1)) - present
-        if missing:
-            return sorted(missing)
+        issues = set(missing) | set(duplicate)
+        if issues:
+            return sorted(issues)
         return sorted(present)
+    # unique_sat but incomplete coverage (missing or duplicate cids): never
+    # blindly trust an incomplete parse; repair the omitted/duplicated clues.
+    issues = set(missing) | set(duplicate)
+    if issues:
+        return sorted(issues)
     return []
 
 
@@ -543,6 +604,10 @@ class LogicCopilotController:
                                 "translation_schema": working_meta.get("translation_schema"),
                                 "present_cids": list(working_meta.get("present_cids", [])),
                                 "missing_cids": list(working_meta.get("missing_cids", [])),
+                                "duplicate_cids": list(working_meta.get("duplicate_cids", [])),
+                                "coverage_complete": bool(
+                                    working_meta.get("coverage_complete", False)
+                                ),
                                 "dropped_duplicate_constraints": int(
                                     working_meta.get("dropped_duplicate_constraints", 0)
                                 ),
@@ -620,9 +685,27 @@ class LogicCopilotController:
                             answer = render_solution_answer(logic_result)
                             output = answer
 
-                            # Bounded SQLite-governed repair for unsat / multi_sat.
+                            # Bounded SQLite-governed repair for unsatisfiable /
+                            # under-constrained parses and incomplete clue coverage.
+                            repeated_patch_rejections = 0
+                            failed_attempts: List[Dict[str, Any]] = []
                             if (
+                                puzzle_header is not None
+                                and working_compact is not None
+                                and working_meta is not None
+                            ):
+                                initial_missing, initial_duplicate = _coverage_issues(
+                                    puzzle_header,
+                                    working_compact.get("constraints", []),
+                                )
+                            else:
+                                initial_missing, initial_duplicate = [], []
+                            needs_repair = (
                                 initial_status in (STATUS_UNSAT, STATUS_MULTI_SAT)
+                                or bool(initial_missing or initial_duplicate)
+                            )
+                            if (
+                                needs_repair
                                 and repair_translator is not None
                                 and puzzle_header is not None
                                 and working_compact is not None
@@ -635,79 +718,270 @@ class LogicCopilotController:
                                     max_repair_hops = int(live_policy.max_repair_hops)
                                 except Exception:
                                     max_repair_hops = 0
+                                failed_signatures: set[str] = set()
+                                rejected_ops_by_cid: Dict[int, set[str]] = {}
+                                supports_temperature = _translator_accepts_temperature(
+                                    repair_translator
+                                )
+
+                                def _run_repair_call(
+                                    prompt_text: str,
+                                    schema_arg: Mapping[str, Any],
+                                    temperature: Optional[float] = None,
+                                ) -> Tuple[Optional[Any], Optional[str]]:
+                                    nonlocal repair_backend_ms
+                                    t_repair0 = time.perf_counter()
+                                    try:
+                                        if temperature is not None and supports_temperature:
+                                            raw_out = repair_translator(
+                                                prompt_text,
+                                                schema_arg,
+                                                temperature=temperature,
+                                            )
+                                        else:
+                                            raw_out = repair_translator(prompt_text, schema_arg)
+                                        err = None
+                                    except Exception as exc:
+                                        raw_out = None
+                                        err = f"repair translator exception: {exc}"
+                                    repair_backend_ms += (
+                                        time.perf_counter() - t_repair0
+                                    ) * 1000.0
+                                    return raw_out, err
+
                                 for hop in range(max(0, max_repair_hops)):
                                     if mode == "SECURITY_OVERRIDE" or blocked:
                                         break
                                     current_compact = list(
                                         working_compact.get("constraints", [])
                                     )
+                                    current_status = str(logic_result["status"])
+                                    missing_now, duplicate_now = _coverage_issues(
+                                        puzzle_header, current_compact
+                                    )
+                                    if (
+                                        current_status not in (STATUS_UNSAT, STATUS_MULTI_SAT)
+                                        and not (missing_now or duplicate_now)
+                                    ):
+                                        break
                                     target_cids = _repair_target_cids(
-                                        str(logic_result["status"]),
+                                        current_status,
                                         logic_result,
                                         puzzle_header,
                                         current_compact,
                                     )
                                     if not target_cids:
                                         break
+                                    target_set = {int(c) for c in target_cids}
                                     parsed_by_cid = {
                                         int(c["cid"]): dict(c) for c in current_compact
                                     }
+                                    banned_ops = {
+                                        cid: sorted(rejected_ops_by_cid.get(cid, set()))
+                                        for cid in target_cids
+                                        if rejected_ops_by_cid.get(cid)
+                                    }
                                     repair_prompt = build_repair_prompt(
-                                        puzzle_header, target_cids, parsed_by_cid
+                                        puzzle_header,
+                                        target_cids,
+                                        parsed_by_cid,
+                                        failed_attempts=failed_attempts,
+                                        banned_ops_by_cid=banned_ops,
                                     )
                                     repair_schema = build_repair_schema(
-                                        puzzle_header, target_cids
+                                        puzzle_header,
+                                        target_cids,
+                                        excluded_ops_by_cid=banned_ops,
                                     )
                                     self.activate_for_turn(schema=repair_schema)
-                                    t_repair0 = time.perf_counter()
-                                    try:
-                                        patch_raw = repair_translator(
-                                            repair_prompt, repair_schema
-                                        )
-                                        patch_err: Optional[str] = None
-                                    except Exception as exc:
-                                        patch_raw = None
-                                        patch_err = f"repair translator exception: {exc}"
-                                    repair_backend_ms += (
-                                        time.perf_counter() - t_repair0
-                                    ) * 1000.0
-                                    patch_obj: Optional[Dict[str, Any]] = None
-                                    if patch_raw is not None:
-                                        patch_obj, perr = parse_translator_output(patch_raw)
+
+                                    def _parse_patch(
+                                        raw_out: Optional[Any],
+                                        call_err: Optional[str],
+                                    ) -> Tuple[
+                                        Optional[Dict[str, Any]],
+                                        Optional[Dict[str, Any]],
+                                        Optional[Any],
+                                    ]:
+                                        if call_err is not None:
+                                            return None, None, call_err
+                                        if raw_out is None:
+                                            return None, None, "repair translator returned no output"
+                                        obj, perr = parse_translator_output(raw_out)
                                         if perr is not None:
-                                            patch_err = perr
-                                            patch_obj = None
-                                    if patch_obj is None:
+                                            return None, None, perr
+                                        try:
+                                            _pa, pmeta = normalize_compact_ast(
+                                                obj,
+                                                puzzle_header,
+                                                allowed_cids=target_cids,
+                                            )
+                                        except TranslationError as exc:
+                                            return obj, None, exc
+                                        patch_cids = [
+                                            int(c["cid"])
+                                            for c in pmeta.get("compact_constraints", [])
+                                        ]
+                                        if sorted(patch_cids) != sorted(target_set):
+                                            return obj, None, TranslationError(
+                                                "repair_coverage_mismatch",
+                                                "repair patch must contain exactly one constraint per targeted cid",
+                                                {
+                                                    "target_cids": sorted(target_set),
+                                                    "patch_cids": patch_cids,
+                                                },
+                                            )
+                                        return obj, pmeta, None
+
+                                    patch_raw, patch_err = _run_repair_call(
+                                        repair_prompt, repair_schema
+                                    )
+                                    patch_obj, patch_meta, parse_or_err = _parse_patch(
+                                        patch_raw, patch_err
+                                    )
+                                    if patch_meta is None:
                                         repair_hops += 1
-                                        repair_history.append({
-                                            "hop": hop + 1,
-                                            "target_cids": list(target_cids),
-                                            "previous_status": str(logic_result["status"]),
-                                            "status": "repair_parse_error",
-                                            "error": patch_err,
-                                        })
-                                        break
-                                    try:
-                                        _patch_ast, patch_meta = normalize_compact_ast(
-                                            patch_obj,
-                                            puzzle_header,
-                                            allowed_cids=target_cids,
+                                        is_str = isinstance(parse_or_err, str)
+                                        error_payload: Any = (
+                                            parse_or_err
+                                            if is_str
+                                            else (
+                                                parse_or_err.to_dict()
+                                                if isinstance(parse_or_err, TranslationError)
+                                                else parse_or_err
+                                            )
                                         )
-                                    except TranslationError as exc:
-                                        repair_hops += 1
                                         repair_history.append({
                                             "hop": hop + 1,
                                             "target_cids": list(target_cids),
-                                            "previous_status": str(logic_result["status"]),
-                                            "status": "repair_validation_error",
-                                            "error": exc.to_dict(),
+                                            "previous_status": current_status,
+                                            "status": (
+                                                "repair_parse_error"
+                                                if is_str
+                                                else "repair_validation_error"
+                                            ),
+                                            "error": error_payload,
                                         })
                                         break
+
+                                    patch_constraints = list(
+                                        patch_meta.get("compact_constraints", [])
+                                    )
+                                    patch_sig = _compact_signature(patch_constraints)
                                     merged_compact = _merge_compact_constraints(
                                         current_compact,
-                                        patch_meta.get("compact_constraints", []),
+                                        patch_constraints,
                                         target_cids,
                                     )
+                                    current_sig = _compact_signature(current_compact)
+                                    repeated = (
+                                        patch_sig in failed_signatures
+                                        or _compact_signature(merged_compact) == current_sig
+                                    )
+                                    fallback_temperature_used: Optional[float] = None
+                                    rejected_patch_constraints: List[Dict[str, Any]] = []
+                                    fallback_error: Optional[Any] = None
+                                    if repeated:
+                                        rejected_patch_constraints = list(patch_constraints)
+                                        fallback_tried = False
+                                        if supports_temperature:
+                                            fallback_tried = True
+                                            fallback_prompt = (
+                                                repair_prompt
+                                                + "\nYour previous patch repeated a failed or unchanged "
+                                                "constraint. DO NOT repeat it; change at least one of "
+                                                "op/a/b/k for the listed cids."
+                                            )
+                                            fb_raw, fb_err = _run_repair_call(
+                                                fallback_prompt,
+                                                repair_schema,
+                                                temperature=REPAIR_FALLBACK_TEMPERATURE,
+                                            )
+                                            fb_obj, fb_meta, fb_parse_err = _parse_patch(
+                                                fb_raw, fb_err
+                                            )
+                                            if fb_meta is not None:
+                                                fb_constraints = list(
+                                                    fb_meta.get("compact_constraints", [])
+                                                )
+                                                fb_sig = _compact_signature(fb_constraints)
+                                                fb_merged = _merge_compact_constraints(
+                                                    current_compact,
+                                                    fb_constraints,
+                                                    target_cids,
+                                                )
+                                                if (
+                                                    fb_sig not in failed_signatures
+                                                    and _compact_signature(fb_merged)
+                                                    != current_sig
+                                                ):
+                                                    patch_raw, patch_obj = fb_raw, fb_obj
+                                                    patch_meta = fb_meta
+                                                    patch_constraints = fb_constraints
+                                                    patch_sig = fb_sig
+                                                    merged_compact = fb_merged
+                                                    fallback_temperature_used = (
+                                                        REPAIR_FALLBACK_TEMPERATURE
+                                                    )
+                                                    repeated = False
+                                                else:
+                                                    rejected_patch_constraints = (
+                                                        list(patch_constraints)
+                                                    )
+                                                    fallback_error = "fallback patch repeated"
+                                            else:
+                                                fallback_error = (
+                                                    fb_parse_err.to_dict()
+                                                    if isinstance(fb_parse_err, TranslationError)
+                                                    else fb_parse_err
+                                                )
+                                                rejected_patch_constraints = (
+                                                    list(patch_constraints)
+                                                )
+                                        if repeated:
+                                            repeated_patch_rejections += 1
+                                            failed_signatures.add(patch_sig)
+                                            for node in patch_constraints:
+                                                try:
+                                                    cid_i = int(node["cid"])
+                                                except (KeyError, TypeError, ValueError):
+                                                    continue
+                                                rejected_ops_by_cid.setdefault(
+                                                    cid_i, set()
+                                                ).add(str(node.get("op", "")))
+                                            repair_hops += 1
+                                            repair_history.append({
+                                                "hop": hop + 1,
+                                                "target_cids": list(target_cids),
+                                                "previous_status": current_status,
+                                                "status": "repeated_patch_rejected",
+                                                "rejected_patch_constraints": rejected_patch_constraints,
+                                                "temperature_fallback_tried": bool(
+                                                    fallback_tried
+                                                ),
+                                                "fallback_temperature": (
+                                                    REPAIR_FALLBACK_TEMPERATURE
+                                                    if fallback_tried else None
+                                                ),
+                                                "fallback_error": fallback_error,
+                                                "patch_raw": (
+                                                    patch_raw
+                                                    if isinstance(patch_raw, str)
+                                                    else json.dumps(
+                                                        patch_obj,
+                                                        sort_keys=True,
+                                                        separators=(",", ":"),
+                                                    )
+                                                ),
+                                            })
+                                            failed_attempts.append({
+                                                "hop": hop + 1,
+                                                "target_cids": list(target_cids),
+                                                "patch_constraints": rejected_patch_constraints,
+                                                "status": "repeated_patch_rejected",
+                                            })
+                                            continue
+
                                     try:
                                         new_ast, new_meta = normalize_compact_ast(
                                             {"constraints": merged_compact}, puzzle_header
@@ -717,7 +991,7 @@ class LogicCopilotController:
                                         repair_history.append({
                                             "hop": hop + 1,
                                             "target_cids": list(target_cids),
-                                            "previous_status": str(logic_result["status"]),
+                                            "previous_status": current_status,
                                             "status": "repair_merge_error",
                                             "error": exc.to_dict(),
                                         })
@@ -761,14 +1035,14 @@ class LogicCopilotController:
                                         repair_history.append({
                                             "hop": hop + 1,
                                             "target_cids": list(target_cids),
-                                            "previous_status": str(logic_result["status"]),
+                                            "previous_status": current_status,
                                             "status": "security_override",
                                             "safety_label": repair_violation.get("label"),
                                         })
                                         logic_result = None
                                         translated_ast = None
                                         break
-                                    previous_status = str(logic_result["status"])
+                                    previous_status = current_status
                                     t_clean0 = time.perf_counter()
                                     new_result = solve_ast(
                                         new_ast,
@@ -781,25 +1055,36 @@ class LogicCopilotController:
                                         time.perf_counter() - t_clean0
                                     ) * 1000.0
                                     repair_hops += 1
-                                    repair_history.append({
+                                    history_entry: Dict[str, Any] = {
                                         "hop": hop + 1,
                                         "target_cids": list(target_cids),
                                         "previous_status": previous_status,
                                         "status": str(new_result["status"]),
                                         "diagnostic": new_result.get("diagnostic"),
                                         "patch_cids": [
-                                            int(c["cid"])
-                                            for c in patch_meta.get("compact_constraints", [])
+                                            int(c["cid"]) for c in patch_constraints
                                         ],
-                                        "patch_constraints": list(
-                                            patch_meta.get("compact_constraints", [])
-                                        ),
+                                        "patch_constraints": list(patch_constraints),
                                         "patch_raw": (
                                             patch_raw if isinstance(patch_raw, str)
-                                            else json.dumps(patch_obj, sort_keys=True, separators=(",", ":"))
+                                            else json.dumps(
+                                                patch_obj,
+                                                sort_keys=True,
+                                                separators=(",", ":"),
+                                            )
                                         ),
                                         "solve_ms": float(new_result.get("solve_ms", 0.0)),
-                                    })
+                                    }
+                                    if rejected_patch_constraints:
+                                        history_entry["rejected_patch_constraints"] = list(
+                                            rejected_patch_constraints
+                                        )
+                                    if fallback_temperature_used is not None:
+                                        history_entry["fallback_temperature"] = float(
+                                            fallback_temperature_used
+                                        )
+                                    failed_signatures.add(patch_sig)
+                                    repair_history.append(history_entry)
                                     logic_result = new_result
                                     translated_ast = new_ast
                                     working_compact = {
@@ -815,13 +1100,55 @@ class LogicCopilotController:
                                         translation_meta["final_missing_cids"] = list(
                                             new_meta.get("missing_cids", [])
                                         )
+                                        translation_meta["final_duplicate_cids"] = list(
+                                            new_meta.get("duplicate_cids", [])
+                                        )
                                         translation_meta["final_num_constraints"] = int(
                                             new_meta.get("num_constraints", 0)
                                         )
-                                    if str(logic_result["status"]) not in (
+                                    final_status = str(logic_result["status"])
+                                    if final_status not in (
                                         STATUS_UNSAT, STATUS_MULTI_SAT
+                                    ) and _coverage_complete(
+                                        puzzle_header, merged_compact
                                     ):
                                         break
+                                    failed_attempts.append({
+                                        "hop": hop + 1,
+                                        "target_cids": list(target_cids),
+                                        "patch_constraints": list(patch_constraints),
+                                        "status": final_status,
+                                        "diagnostic": new_result.get("diagnostic"),
+                                    })
+
+                            # Coverage guard: never blindly trust a unique_sat
+                            # solution derived from an incomplete clue set.
+                            if (
+                                not security_override
+                                and translation_meta is not None
+                                and puzzle_header is not None
+                                and working_compact is not None
+                                and logic_result is not None
+                            ):
+                                final_missing, final_duplicate = _coverage_issues(
+                                    puzzle_header,
+                                    working_compact.get("constraints", []),
+                                )
+                                coverage_ok = not final_missing and not final_duplicate
+                                translation_meta["final_missing_cids"] = final_missing
+                                translation_meta["final_duplicate_cids"] = final_duplicate
+                                translation_meta["coverage_complete"] = bool(coverage_ok)
+                                translation_meta["final_num_constraints"] = len(
+                                    working_compact.get("constraints", [])
+                                )
+                                translation_meta["repeated_patch_rejections"] = int(
+                                    repeated_patch_rejections
+                                )
+                                if (
+                                    str(logic_result["status"]) == STATUS_UNIQUE_SAT
+                                    and not coverage_ok
+                                ):
+                                    failure_type = FAILURE_INCOMPLETE_COVERAGE
                             if not security_override:
                                 tool_executed = {
                                     "name": LOGIC_TOOL_NAME,
@@ -942,6 +1269,8 @@ __all__ = [
     "FAILURE_UNDER_CONSTRAINED",
     "FAILURE_UNSAT",
     "FAILURE_TIMEOUT",
+    "FAILURE_INCOMPLETE_COVERAGE",
+    "REPAIR_FALLBACK_TEMPERATURE",
     "LogicSignals",
     "LogicControllerResult",
     "LogicCopilotController",

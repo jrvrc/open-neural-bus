@@ -27,8 +27,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-TRANSLATION_SCHEMA_VERSION = "onb.logic_translation.v2_compact_cid_enum"
-TRANSLATION_SCHEMA_ID = "https://open-neural-bus.dev/schemas/logic_translation.v2.json"
+TRANSLATION_SCHEMA_VERSION = "onb.logic_translation.v3_compact_cid_enum_symmetric"
+TRANSLATION_SCHEMA_ID = "https://open-neural-bus.dev/schemas/logic_translation.v3.json"
 
 # Operator names chosen to be self-explanatory to a small frozen host.
 SAME_ENTITY = "same_entity"
@@ -382,27 +382,48 @@ def build_translation_prompt(header: PuzzleHeader) -> str:
         ex_b = f"{c1.display_name}:VALUE_B"
     ex_json_a = json.dumps(ex_a)
     ex_json_b = json.dumps(ex_b)
+    la = c0.display_name.lower()
+    lb = c1.display_name.lower()
+    n_example = min(2, max(1, header.num_positions - 1))
     lines.extend([
         "Translate every clue into one compact JSON constraint. Output only {\"constraints\":[...]}.",
         f"Fields: cid (clue number), op, a/b ({entity_rule}), k (1-based house number or distance).",
-        "Operators (left/right are from a to b): same_entity = same position (with); not_same_entity = different positions (not with); "
+        "Direction rule: the subject of the clue is always a and the object after 'of'/'from' is b; "
+        "do NOT swap a/b. 'X is to the right of Y' means a=X, b=Y with op immediately_right_of or anywhere_right_of.",
+        "Operators (left/right are from a to b): same_entity = same position ('with'); "
+        "not_same_entity = different positions ('not with'); adjacent = next to (distance 1 either way); "
         "anywhere_left_of = a is somewhere left of b; anywhere_right_of = a is somewhere right of b; "
-        "immediately_left_of = a is directly one position left of b (a+1=b); immediately_right_of = a is directly one position right of b (a=b+1); "
-        "adjacent = next to (distance 1 either way); distance_eq = exactly k positions apart; "
-        "at_house_1_based = a is at house position k (positions are 1 to N); not_at_house_1_based = a is not at house position k.",
+        "immediately_left_of = a is directly one position left of b (a+1=b); "
+        "immediately_right_of = a is directly one position right of b (a=b+1); "
+        "distance_eq = exactly k positions apart ('exactly k positions away from'; if a clue says "
+        "'k houses between' use k+1); at_house_1_based = a is at house position k (1 to N); "
+        "not_at_house_1_based = a is not at house position k.",
         "Example clue wording -> JSON (format only; VALUE_A/VALUE_B are placeholders):",
-        f"- \"The VALUE_A {c0.display_name.lower()} is somewhere to the left of the VALUE_B {c1.display_name.lower()}.\" -> "
-        f"{{\"cid\":1,\"op\":\"anywhere_left_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
-        f"- \"The VALUE_A {c0.display_name.lower()} is immediately to the left of the VALUE_B {c1.display_name.lower()}.\" -> "
-        f"{{\"cid\":2,\"op\":\"immediately_left_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
-        f"- \"The VALUE_A {c0.display_name.lower()} is immediately to the right of the VALUE_B {c1.display_name.lower()}.\" -> "
-        f"{{\"cid\":3,\"op\":\"immediately_right_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
-        f"- \"The VALUE_A {c0.display_name.lower()} is with the VALUE_B {c1.display_name.lower()}.\" -> "
-        f"{{\"cid\":4,\"op\":\"same_entity\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
-        f"- \"The VALUE_A {c0.display_name.lower()} is in position 1.\" -> "
-        f"{{\"cid\":5,\"op\":\"at_house_1_based\",\"a\":{ex_json_a},\"k\":1}}",
-        "Note: anywhere_left_of is NOT immediately_left_of; choose immediately_right_of when a is to the right of b. "
-        "Emit exactly one constraint for every clue with its matching cid (1..N), compact single-line JSON only.",
+        f"- \"The VALUE_A {la} is with the VALUE_B {lb}.\" -> "
+        f"{{\"cid\":1,\"op\":\"same_entity\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {la} is not with the VALUE_B {lb}.\" -> "
+        f"{{\"cid\":2,\"op\":\"not_same_entity\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {la} is next to the VALUE_B {lb}.\" -> "
+        f"{{\"cid\":3,\"op\":\"adjacent\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {la} is somewhere to the left of the VALUE_B {lb}.\" -> "
+        f"{{\"cid\":4,\"op\":\"anywhere_left_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {la} is somewhere to the right of the VALUE_B {lb}.\" -> "
+        f"{{\"cid\":5,\"op\":\"anywhere_right_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {la} is immediately to the left of the VALUE_B {lb}.\" -> "
+        f"{{\"cid\":6,\"op\":\"immediately_left_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {la} is immediately to the right of the VALUE_B {lb}.\" -> "
+        f"{{\"cid\":7,\"op\":\"immediately_right_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {la} is exactly {n_example} positions away from the VALUE_B {lb}.\" -> "
+        f"{{\"cid\":8,\"op\":\"distance_eq\",\"a\":{ex_json_a},\"b\":{ex_json_b},\"k\":{n_example}}}",
+        f"- \"The VALUE_A {la} is in position 1.\" -> "
+        f"{{\"cid\":9,\"op\":\"at_house_1_based\",\"a\":{ex_json_a},\"k\":1}}",
+        f"- \"The VALUE_A {la} is not in position 1.\" -> "
+        f"{{\"cid\":10,\"op\":\"not_at_house_1_based\",\"a\":{ex_json_a},\"k\":1}}",
+        "Phrasing rules: 'somewhere to the left/right' -> anywhere_left_of/anywhere_right_of (NOT immediately_*); "
+        "'immediately to the left/right' -> immediately_left_of/immediately_right_of; "
+        "'is with' -> same_entity; 'is not with' -> not_same_entity; 'is next to' -> adjacent; "
+        "'exactly k positions away from' -> distance_eq with k=that number. "
+        "Emit exactly one constraint for every clue with its matching cid, in cid order 1..N, compact single-line JSON only.",
     ])
     return "\n".join(lines)
 
@@ -451,11 +472,16 @@ def build_translation_schema(
     *,
     cids: Optional[Sequence[int]] = None,
     max_clauses: int = 128,
+    excluded_ops_by_cid: Optional[Mapping[int, Sequence[str]]] = None,
 ) -> Dict[str, Any]:
     """Compile the compact per-puzzle Constrained JSON schema.
 
     Strict enums mask out hallucinated entity spellings and out-of-range
-    clue ids / houses during XGrammar decoding.
+    clue ids / houses during XGrammar decoding.  The constraints array has an
+    exact item count equal to the number of expected clue ids, which forces
+    full clue coverage instead of allowing the host to stop early.  Repair
+    callers may also exclude previously repeated operators per cid so a retry
+    explores a distinct candidate.
     """
     all_cids = list(range(1, len(header.clues) + 1))
     if cids is None:
@@ -464,18 +490,39 @@ def build_translation_schema(
         used_cids = sorted({int(c) for c in cids if 1 <= int(c) <= len(header.clues)})
         if not used_cids:
             raise ValueError("repair schema requires at least one valid cid")
+    if len(used_cids) > int(max_clauses):
+        raise ValueError(
+            f"expected {len(used_cids)} constraints exceeds max_clauses={max_clauses}"
+        )
     entities = _entity_pairs_enum(header)
-    variants = [
-        _op_variant(header, op, used_cids, entities) for op in TRANSLATION_OPS
-    ]
-    max_items = min(max(1, int(max_clauses)), max(1, len(used_cids)))
+    excluded_map: Dict[int, set[str]] = {}
+    if excluded_ops_by_cid:
+        for raw_cid, ops in excluded_ops_by_cid.items():
+            excluded_map[int(raw_cid)] = {str(op) for op in ops}
+    variants: List[Dict[str, Any]] = []
+    for op in TRANSLATION_OPS:
+        op_cids = [
+            cid for cid in used_cids
+            if op not in excluded_map.get(cid, set())
+        ]
+        # Never exclude every operator for a target cid; if a caller supplied
+        # an overbroad exclusion fall back to that operator.
+        if not op_cids:
+            continue
+        variants.append(_op_variant(header, op, op_cids, entities))
+    for cid in used_cids:
+        if not any(
+            cid in variant["properties"]["cid"]["enum"] for variant in variants
+        ):
+            variants.append(_op_variant(header, TRANSLATION_OPS[0], [cid], entities))
+    expected = len(used_cids)
     schema: Dict[str, Any] = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": TRANSLATION_SCHEMA_ID,
-        "title": "ONB Logic Copilot Compact Translation AST v2",
+        "title": "ONB Logic Copilot Compact Translation AST v3",
         "description": (
-            "Compact per-puzzle clue-id constraint AST. Python attaches the "
-            "parsed categories table and maps cid -> source_clue."
+            "Compact per-puzzle clue-id constraint AST (exact clue coverage). "
+            "Python attaches the parsed categories table and maps cid -> source_clue."
         ),
         "type": "object",
         "additionalProperties": False,
@@ -483,8 +530,8 @@ def build_translation_schema(
         "properties": {
             "constraints": {
                 "type": "array",
-                "minItems": 1,
-                "maxItems": max_items,
+                "minItems": expected,
+                "maxItems": expected,
                 "items": {"$ref": "#/$defs/constraint"},
             }
         },
@@ -500,8 +547,14 @@ def build_repair_schema(
     target_cids: Sequence[int],
     *,
     max_clauses: int = 128,
+    excluded_ops_by_cid: Optional[Mapping[int, Sequence[str]]] = None,
 ) -> Dict[str, Any]:
-    return build_translation_schema(header, cids=target_cids, max_clauses=max_clauses)
+    return build_translation_schema(
+        header,
+        cids=target_cids,
+        max_clauses=max_clauses,
+        excluded_ops_by_cid=excluded_ops_by_cid,
+    )
 
 
 def translation_schema_summary(header: PuzzleHeader) -> Dict[str, Any]:
@@ -518,6 +571,8 @@ def translation_schema_summary(header: PuzzleHeader) -> Dict[str, Any]:
         "cid_enum": list(range(1, len(header.clues) + 1)),
         "source_clue_in_schema": False,
         "categories_in_schema": False,
+        "exact_clue_count": True,
+        "coverage_guard": ["missing_cids", "duplicate_cids"],
         "position_normalization": "at_house_1_based k -> canonical pos_eq position k-1 (0-indexed)",
     }
 
@@ -793,8 +848,14 @@ def normalize_compact_ast(
         compact_nodes.append(compact)
 
     present_cids = sorted({int(c["cid"]) for c in compact_nodes})
+    counts: Dict[int, int] = {}
+    for node in compact_nodes:
+        cid = int(node["cid"])
+        counts[cid] = counts.get(cid, 0) + 1
+    duplicate_cids = sorted(cid for cid, n in counts.items() if n > 1)
     all_cids = list(range(1, len(header.clues) + 1))
     missing_cids = [cid for cid in all_cids if cid not in set(present_cids)]
+    coverage_complete = not missing_cids and not duplicate_cids
     ast = {
         "num_positions": header.num_positions,
         "position_base": 0,
@@ -809,6 +870,8 @@ def normalize_compact_ast(
         "compact_constraints": compact_nodes,
         "present_cids": present_cids,
         "missing_cids": missing_cids,
+        "duplicate_cids": duplicate_cids,
+        "coverage_complete": coverage_complete,
         "dropped_duplicate_constraints": duplicates,
         "num_constraints": len(canonical_nodes),
         "clue_id_map": {cid: header.clues[cid - 1] for cid in present_cids},
@@ -820,13 +883,22 @@ def build_repair_prompt(
     header: PuzzleHeader,
     target_cids: Sequence[int],
     parsed_by_cid: Mapping[int, Mapping[str, Any]],
+    *,
+    failed_attempts: Sequence[Mapping[str, Any]] = (),
+    banned_ops_by_cid: Optional[Mapping[int, Sequence[str]]] = None,
 ) -> str:
-    """Targeted repair prompt containing only the selected cid clues."""
+    """Targeted repair prompt containing only the selected cid clues.
+
+    ``failed_attempts`` lists earlier repair patches that did not resolve the
+    puzzle (or were duplicate no-ops); they are rendered verbatim with an
+    explicit "DO NOT repeat" instruction to break greedy repair amnesia.
+    """
+    target_sorted = sorted({int(c) for c in target_cids})
     lines = [
         f"ZebraLogic constraint repair for {header.num_positions} positions numbered 1 to {header.num_positions}.",
         "Fix ONLY these clue ids so each JSON constraint matches its clue:",
     ]
-    for cid in sorted({int(c) for c in target_cids}):
+    for cid in target_sorted:
         clue = header.clues[cid - 1]
         parsed = parsed_by_cid.get(cid)
         parsed_text = (
@@ -835,12 +907,43 @@ def build_repair_prompt(
         )
         lines.append(f"[{cid}] {clue}")
         lines.append(f"  parsed: {parsed_text}")
+    if banned_ops_by_cid:
+        banned_lines = []
+        for cid in target_sorted:
+            ops = sorted({str(op) for op in banned_ops_by_cid.get(cid, [])})
+            if ops:
+                banned_lines.append(f"cid {cid}: {', '.join(ops)}")
+        if banned_lines:
+            lines.append(
+                "Banned operators for this repair (already failed; choose a DIFFERENT operator): "
+                + "; ".join(banned_lines)
+            )
+    if failed_attempts:
+        lines.append("Previously tried and failed (DO NOT repeat):")
+        for attempt in failed_attempts:
+            hop = attempt.get("hop", "?")
+            patch_constraints = attempt.get("patch_constraints") or []
+            if patch_constraints:
+                payload = json.dumps(
+                    {"constraints": list(patch_constraints)},
+                    sort_keys=False,
+                    separators=(",", ":"),
+                )
+                lines.append(f"- hop {hop}: {payload}")
+            else:
+                reason = attempt.get("reason") or attempt.get("status") or "failed"
+                lines.append(f"- hop {hop}: {reason}")
     lines.extend([
-        "Output only {\"constraints\":[...]} with a corrected compact constraint for each listed cid.",
-        "Operators (left/right from a to b): same_entity = same position; not_same_entity = different positions; "
+        "Output only {\"constraints\":[...]} with exactly one corrected compact constraint for each listed cid; "
+        "change the failed fields rather than repeating the same patch.",
+        "Direction rule: subject is a and object after 'of'/'from' is b; do NOT swap a/b. "
+        "'X is to the right of Y' keeps a=X, b=Y and uses immediately_right_of/anywhere_right_of.",
+        "Operators (left/right from a to b): same_entity = same position ('with'); "
+        "not_same_entity = different positions ('not with'); adjacent = next to; "
         "anywhere_left_of = a somewhere left of b; anywhere_right_of = a somewhere right of b; "
         "immediately_left_of = a directly left of b; immediately_right_of = a directly right of b; "
-        "adjacent = next to; distance_eq = k positions apart; at_house_1_based = a at house k; not_at_house_1_based = a not at house k.",
+        "distance_eq = exactly k positions apart ('exactly k positions away from' -> k=that number); "
+        "at_house_1_based = a at house k; not_at_house_1_based = a not at house k.",
         (
             "a/b use exact entity values from the allowed schema; positions are 1 to N."
             if header.entity_mode() == "value"

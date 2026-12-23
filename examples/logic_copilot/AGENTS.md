@@ -20,12 +20,17 @@ deterministic QF_LIA Z3 verifier under a live SQLite policy envelope.
   arithmetic, unbounded strings).
 - **AST schemas:** canonical verifier AST keeps `source_clue` first in every
   constraint object; the model-facing translation schema is compact per-puzzle
-  (`cid` bounded 1..num_clues, strict entity-value / entity-pair enums, no categories table)
+  (`cid` bounded 1..num_clues, strict entity-value / entity-pair enums, no categories table,
+  exact clue-count array, symmetric `left_of`/`right_of` operator examples)
   and normalized deterministically before validation. Keep XGrammar precompile
   and padded-vocab bitmask tests green (`onb serve`).
 - **Repair loop:** bounded by live SQLite `max_repair_hops` (hard ceiling 2),
-  targets only conflicting/missing `cid` clues from `unsat_core`/`multi_sat`,
-  and re-runs the same policy-capped deterministic Z3 verifier.
+  targets only conflicting/missing/duplicate `cid` clues from
+  `unsat_core`/`multi_sat`/coverage guard, shows prior failed patches with
+  "DO NOT repeat", rejects identical/no-op patches (temperature 0.3 retry or
+  excluded repeated ops), records patch diversity, and re-runs the same
+  policy-capped deterministic Z3 verifier. A `unique_sat` solution obtained
+  with omitted/duplicated clues is never trusted (`incomplete_clue_coverage`).
 - **Sensor split discipline:** train/validation/calibration/held-out prompts are
   hash-disjoint from the held-out ZebraLogic evaluation set; thresholds are
   calibrated only on validation positives + 50 calibration neutrals.

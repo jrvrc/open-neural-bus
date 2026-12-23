@@ -171,12 +171,15 @@ def test_modal_v100_scripts_budget_guards_and_ledger_headroom():
     budget = json.loads((REPO_ROOT / ".modal_budget.json").read_text(encoding="utf-8"))
     used = float(budget["used_usd"])
     limit = float(budget["limit_usd"])
-    remaining = limit - used
+    extra = float(budget.get("additional_budget_usd", 0.0))
+    effective_limit = limit + extra
+    remaining = effective_limit - used
     for name in ("modal_v100_cross_family", "modal_v100_eval_matrix"):
         mod = _load_script(name)
         assert float(mod.ESTIMATED_USD) > 0
-    assert used <= limit
-    assert remaining <= 1.0  # we are operating in the final <$1 historical tail
+    assert used <= effective_limit
+    # Operating inside the user-approved additional allowance, not past the cap.
+    assert 0.0 <= remaining <= max(1.0, extra)
     assert budget["v100_used_usd"] == round(sum(float(r["usd"]) for r in budget["v100_runs"]), 2)
     assert (REPO_ROOT / "scripts" / "verify_v100_cross_family.py").is_file()
     assert (REPO_ROOT / "scripts" / "verify_v100_eval_matrix.py").is_file()

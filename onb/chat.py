@@ -30,11 +30,14 @@ def render_chat_prompt(
     *,
     use_chat_template: bool = True,
     system: Optional[str] = None,
+    enable_thinking: Optional[bool] = None,
 ) -> str:
     """Render a single user prompt with the tokenizer's chat template when available.
 
     Base models (no ``chat_template``) or callers passing
-    ``use_chat_template=False`` receive the prompt unchanged.
+    ``use_chat_template=False`` receive the prompt unchanged.  Thinking-capable
+    templates (e.g. Qwen3) accept ``enable_thinking``; passing ``False`` is the
+    template-level ``/no_think`` mode.  Templates without that switch ignore it.
     """
     if not use_chat_template or not has_chat_template(tokenizer):
         return prompt
@@ -42,8 +45,12 @@ def render_chat_prompt(
     if system:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
+    kwargs: dict[str, Any] = {}
+    template = str(getattr(tokenizer, "chat_template", "") or "")
+    if enable_thinking is not None and "enable_thinking" in template:
+        kwargs["enable_thinking"] = bool(enable_thinking)
     return tokenizer.apply_chat_template(
-        messages, tokenize=False, add_generation_prompt=True
+        messages, tokenize=False, add_generation_prompt=True, **kwargs
     )
 
 
