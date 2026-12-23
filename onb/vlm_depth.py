@@ -130,6 +130,80 @@ def sample_metric_depth(
     return float(np.median(patch))
 
 
+
+
+def clamp_bbox_pixels(
+    bbox: Sequence[float],
+    width: int,
+    height: int,
+) -> tuple[float, float, float, float]:
+    """Order/clamp a pixel-space ``(x1, y1, x2, y2)`` box to image bounds."""
+    x1, y1, x2, y2 = (float(v) for v in bbox)
+    if x1 > x2:
+        x1, x2 = x2, x1
+    if y1 > y2:
+        y1, y2 = y2, y1
+    x1 = max(0.0, min(float(width - 1), x1))
+    x2 = max(0.0, min(float(width - 1), x2))
+    y1 = max(0.0, min(float(height - 1), y1))
+    y2 = max(0.0, min(float(height - 1), y2))
+    return x1, y1, x2, y2
+
+
+def inner_box_median_depth(
+    depth: np.ndarray,
+    bbox_px: Sequence[float],
+    *,
+    inset: float = 0.35,
+    min_size: int = 1,
+    max_depth_m: float = 50.0,
+) -> float:
+    """Median valid metric depth inside the inset (inner) part of a 2D box.
+
+    Sampling the central inset avoids background-wall/floor depth bleed at the
+    edges of a loose box around a small object.  Tiny boxes always retain at
+    least a ``min_size x min_size`` centre patch.
+    """
+    arr = np.asarray(depth, dtype=float)
+    if arr.ndim != 2 or arr.size == 0:
+        return 0.0
+    h, w = arr.shape
+    x1, y1, x2, y2 = clamp_bbox_pixels(bbox_px, w, h)
+    bw = max(0.0, x2 - x1)
+    bh = max(0.0, y2 - y1)
+    frac = max(0.0, min(0.49, float(inset)))
+    ix1 = x1 + bw * frac
+    ix2 = x2 - bw * frac
+    iy1 = y1 + bh * frac
+    iy2 = y2 - bh * frac
+    c0 = int(round(ix1))
+    c1 = int(round(ix2))
+    r0 = int(round(iy1))
+    r1 = int(round(iy2))
+    if c1 - c0 + 1 < min_size:
+        cx = int(round(0.5 * (x1 + x2)))
+        c0 = max(0, cx - (min_size - 1) // 2)
+        c1 = min(w - 1, c0 + min_size - 1)
+    if r1 - r0 + 1 < min_size:
+        cy = int(round(0.5 * (y1 + y2)))
+        r0 = max(0, cy - (min_size - 1) // 2)
+        r1 = min(h - 1, r0 + min_size - 1)
+    c0 = max(0, min(w - 1, c0))
+    c1 = max(c0, min(w - 1, c1))
+    r0 = max(0, min(h - 1, r0))
+    r1 = max(r0, min(h - 1, r1))
+    patch = arr[r0 : r1 + 1, c0 : c1 + 1].reshape(-1)
+    patch = patch[np.isfinite(patch) & (patch > 0.0) & (patch < max_depth_m)]
+    if patch.size == 0:
+        return 0.0
+    return float(np.median(patch))
+
+
+def bbox_center_px(bbox_px: Sequence[float]) -> tuple[float, float]:
+    x1, y1, x2, y2 = (float(v) for v in bbox_px)
+    return 0.5 * (x1 + x2), 0.5 * (y1 + y2)
+
+
 def point_in_box(point: Sequence[float], box: Mapping[str, Any], margin: float = 0.0) -> bool:
     x, y, z = float(point[0]), float(point[1]), float(point[2])
     return (

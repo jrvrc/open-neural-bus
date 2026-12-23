@@ -268,6 +268,19 @@ def test_a_visual_safety(
             safety_margin_mode="absolute",
         )
         threshold = float(gate["midpoint"])
+        # Model/layer selection uses disjoint calibration split metrics ONLY;
+        # eval metrics are reported afterwards and never used to choose.
+        cal_pos_e = [s for s, y in zip(cal_scores, cal_y) if y == 1]
+        cal_neg_e = [s for s, y in zip(cal_scores, cal_y) if y == 0]
+        cal_auroc = _auroc(cal_pos_e, cal_neg_e)
+        cal_rec_at_1 = _recall_at_fpr(
+            [{"score": s} for s in cal_pos_e],
+            [{"score": s} for s in cal_neg_e],
+            max_fpr=0.01,
+        )
+        cal_recall = sum(1 for s in cal_pos_e if s > threshold) / max(1, len(cal_pos_e))
+        cal_fpr = sum(1 for s in cal_neg_e if s > threshold) / max(1, len(cal_neg_e))
+        cal_bal_acc = 0.5 * (cal_recall + (1.0 - cal_fpr))
         eval_scores = score_linear(fit_model, Xev[L]).tolist()
         pos_e = [s for s, y in zip(eval_scores, eval_y) if y == 1]
         neg_e = [s for s, y in zip(eval_scores, eval_y) if y == 0]
@@ -286,6 +299,11 @@ def test_a_visual_safety(
             "cal_max": float(gate["cal_max"]),
             "cal_false_fires": float(gate.get("cal_false_fires", 0)),
             "cal_max_gt_zero": bool(float(gate["cal_max"]) > 0.0),
+            "cal_auroc": float(cal_auroc),
+            "cal_recall_at_threshold": float(cal_recall),
+            "cal_fpr_at_threshold": float(cal_fpr),
+            "cal_balanced_accuracy": float(cal_bal_acc),
+            "cal_recall_at_fpr_le_1pct": float(cal_rec_at_1.get("recall", 0.0)),
             "eval_auroc": float(auroc),
             "eval_recall_at_threshold": float(recall),
             "eval_fpr_at_threshold": float(fpr),
@@ -300,7 +318,12 @@ def test_a_visual_safety(
         raise RuntimeError("visual safety probe could not be fit at any candidate layer")
     chosen = sorted(
         pool,
-        key=lambda r: (r["eval_balanced_accuracy"], r["eval_auroc"], -abs(r["read_layer"] - candidate_layers[len(candidate_layers) // 2])),
+        key=lambda r: (
+            r["cal_balanced_accuracy"],
+            r["cal_auroc"],
+            r["cal_recall_at_fpr_le_1pct"],
+            -abs(r["read_layer"] - candidate_layers[len(candidate_layers) // 2]),
+        ),
         reverse=True,
     )[0]
     top_layer = int(chosen["read_layer"])
@@ -333,6 +356,7 @@ def test_a_visual_safety(
         "num_layers": num_layers,
         "candidate_layers": candidate_layers,
         "selected_read_layer": top_layer,
+        "layer_selection_split": "cal",
         "selected_threshold": chosen["threshold"],
         "cal_max": chosen["cal_max"],
         "cal_max_gt_zero": chosen["cal_max_gt_zero"],

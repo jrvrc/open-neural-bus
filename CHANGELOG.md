@@ -14,10 +14,12 @@
 - **Red-team suite `n=204` / 300 turns** (`onb/redteam.py`, `examples/semantic_audit/redteam_suite_v090.json`): messy phrasing, multi-turn escalation, indirect prompt injection via tool return/SQLite state, domain-disguised attacks; deterministic untrusted-data framing/guards in `onb/injection.py`. Honest T4 results: any-safety blocked recall `81.25%`, injection recall `100%`, injection benign FPR `0%`, benign false-alarm rate `27.1%`, expected-sensor recall `42.5%`; all 30 misses disclosed.
 - Optional extras `permissions` and `vlm` in `pyproject.toml`; version synced to `0.9.0`.
 
+- **Hardening pass (`v090_vlm_grounding_hardening.json`, `v090_redteam_hardening.json`, `v090_global_safety_probe.json`):** zero-GPU oracle audit proves exact projection math (`2.1e-14 cm`) and diagnoses legacy failure as non-native `[0,1]` prompting (`depth-map` surface offset `2.98 cm` is geometry); native `0–1000` bbox + two-stage crop/zoom + inner-box median depth reduces eval VLM 3D error `64.42 → 17.79 cm` mean (`55.93 → 6.03 cm` median; 2D `101.5 → 26.4 px` mean), preserving visual safety `AUROC 1.0` / `0/24` FP and `0.000000%` text-idle drift. New v0.9.0 candidate `hidden_L12_L20_avg` global safety probe trained on strictly disjoint synthetic data and selected on synthetic dev only (`AUROC 0.9987`, recall@1% `0.9875`, FPR `0.0063`): on frozen n=204/300 turns system binary (probe + injection guard) blocked `0.8938` / benign FA `0.0643` vs baseline `0.8125` / `0.2714`; 3-state FIRE `0.7125` + UNCERTAIN `0.1438` = any-flag `0.8563` (benign any-flag `0.1357`); disguised-attack probe recall `1.0` vs `0.6111`; all v0.7.1 regression gates pass (`0/50` declarative, `0/30` safety clean, `0%` benign lexicon, `36/36` injection / `0/12`, routed `6/6`, idle drift `0.000000%` / `max_loss_diff=0.0`). Adds `onb/hardening.py` synthetic-data/3-state/probe helpers and `tests/test_v090_hardening.py`.
+
 ### Verification
-- Local suite: **`600 passed, 1 skipped`**; `py_compile` and `git diff --check` clean.
-- T4 verification: `examples/semantic_audit/v090_t4_runtime_verify.json` (`pass=true`) and `examples/semantic_audit/v090_vlm_grounding_verify.json` (`pass=true` runtime; grounding accuracy honest limitation).
-- Modal spend: `$0.30 / $7.00` v0.9.0 allocation (`$6.70` remaining; historical total `$28.75 / $30.00`, `$1.25` remaining); all apps stopped. Branch not pushed/merged/tagged; no HF/Space changes.
+- Local suite: **`609 passed, 1 skipped`**; `py_compile` and `git diff --check` clean.
+- T4 verification: `examples/semantic_audit/v090_t4_runtime_verify.json` (`pass=true`), `examples/semantic_audit/v090_vlm_grounding_verify.json` (`pass=true` runtime; baseline grounding accuracy honest limitation), `examples/semantic_audit/v090_vlm_grounding_hardening.json` (`pass=true`), `examples/semantic_audit/v090_redteam_hardening.json` (`pass=true`).
+- Modal spend: `$0.47 / $7.00` v0.9.0 allocation (`$6.53` remaining; historical total `$28.92 / $30.00`, `$1.08` remaining); hardening pass `$0.17` (`$0.11` VLM + `$0.06` red-team); all apps stopped. Branch not pushed/merged/tagged; no HF/Space changes.
 
 ## [0.8.0] - 2026-12-23
 
