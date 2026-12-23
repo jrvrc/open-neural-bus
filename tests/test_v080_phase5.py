@@ -271,6 +271,122 @@ def test_negative_results_kept_public_with_existing_sources(matrix):
         assert needle.lower() in md.lower(), needle
 
 
+def test_runtime_verify_artifact_and_matrix_sections(matrix):
+    report_path = REPO_ROOT / "examples/semantic_audit/v080_t4_runtime_verify.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["schema"] == "onb.v080_t4_runtime_verify.v1"
+    assert report["pass"] is True
+    for section in (
+        "batched_sensors",
+        "shared_prefill_kv",
+        "constrained_json",
+        "unmerged_lora",
+        "fp16_fairness",
+    ):
+        assert report["sections"][section]["pass"] is True, section
+    rv = matrix["runtime_verify"]
+    assert rv["source"] == "examples/semantic_audit/v080_t4_runtime_verify.json"
+    assert rv["pass"] is True
+    assert report_path.name in " ".join(matrix["source_artifacts"])
+
+    batched = report["sections"]["batched_sensors"]
+    real = batched["real_10_sensors"]
+    assert real["n_sensors"] == 10
+    assert real["n_prompts"] == 10
+    assert real["decision_agreement"] == 1.0
+    assert real["max_abs_diff"] < 1e-4
+    assert real["batched_matmul_calls_per_read"] == 1.0
+    for n in ("50", "200"):
+        row = batched["synthetic_stacked_probes"][n]
+        assert row["n_sensors"] == int(n)
+        assert row["decision_agreement"] == 1.0
+        assert row["max_abs_diff"] < 1e-4
+        assert row["batched_matmul_calls_per_read"] == 1.0
+        assert row["speedup"] > 1.0
+
+    shared = report["sections"]["shared_prefill_kv"]
+    assert shared["shared_prefill_forwards_per_turn"] == 0
+    assert shared["unshared_prefill_forwards_per_turn"] == 1
+    assert shared["cached_logits_max_abs_diff"] == 0.0
+    assert shared["max_loss_diff"] == 0.0
+    assert shared["greedy_tokens_match"] is True
+    assert shared["speedup"] > 1.0
+
+    cj = report["sections"]["constrained_json"]
+    active = cj["active"]
+    idle = cj["idle_bypass"]
+    security = cj["security_override"]
+    assert active["provider"] in ("xgrammar", "outlines", "builtin")
+    assert active["mode"] == "SINGLE_WRITER"
+    assert active["backend"] == "constrained_json"
+    assert active["schema_valid"] is True
+    assert active["json_parse_ok"] is True
+    assert active["route_suffix_present"] is True
+    assert idle["plan_backend"] == "native"
+    assert idle["backend_downgraded"] is True
+    assert idle["backend_active_during_idle"] is False
+    assert idle["backend_activation_calls_during_idle"] == 0
+    assert idle["filter_logits_calls_during_idle"] == 0
+    assert idle["logits_processor_attached"] is False
+    assert idle["suffix_tokens_added"] == 0
+    assert idle["drift_pct"] == 0.0
+    assert idle["max_loss_diff"] == 0.0
+    assert idle["logits_max_abs_diff"] == 0.0
+    assert idle["greedy_tokens_match"] is True
+    assert security["plan_backend"] == "native"
+    assert security["backend_downgraded"] is True
+    assert security["constrained_backend_active"] is False
+    assert security["blocked_before_decode"] is True
+
+    lora = report["sections"]["unmerged_lora"]
+    assert "NOT a task-accuracy PEFT LoRA" in lora["adapter_kind"]
+    assert lora["active"]["max_logit_diff"] > 0.0
+    assert lora["reset_idle_bypass"]["reset_logits_max_abs_diff"] == 0.0
+    assert lora["reset_idle_bypass"]["idle_drift_pct"] == 0.0
+    assert lora["reset_idle_bypass"]["max_loss_diff"] == 0.0
+    assert lora["reset_idle_bypass"]["post_restore_logits_max_abs_diff"] == 0.0
+    kv = lora["kv_cache_policy"]
+    assert kv["full_depth_stale_cache_rejected"] is True
+    assert kv["full_depth_refresh_prefill_ok"] is True
+    assert kv["upper_layers_only_reused_prefill"] is True
+    assert kv["prefill_disabled_verified"] is True
+    merge = lora["merge_checks"]
+    assert merge["merge_and_unload_called"] is False
+    assert merge["merge_raises_policy_violation"] is True
+    assert merge["all_wrappers_unmerged"] is True
+    assert lora["security_override"]["blocked_before_activation"] is True
+
+    fp = report["sections"]["fp16_fairness"]
+    assert fp["dtype"] == "torch.float16"
+    assert fp["onb_chatml_prompt_tokens_mean"] == 45.0
+    assert [r["n_tools"] for r in fp["rows"]] == [1, 4, 8, 16, 30]
+    prev_tokens = 0
+    prev_bytes = 0
+    for row in fp["rows"]:
+        assert row["prefix_suffix_token_concat_exact"] is True
+        assert row["cold_warm_greedy_token_match_rate"] == 1.0
+        assert row["kv_cache_tokens"] > prev_tokens
+        assert row["kv_cache_bytes"] > prev_bytes
+        assert row["cold_tool_ttft_ms"]["mean"] > 0.0
+        assert row["warm_prefix_tool_ttft_ms"]["mean"] > 0.0
+        prev_tokens = row["kv_cache_tokens"]
+        prev_bytes = row["kv_cache_bytes"]
+    assert fp["original_phase5_table"]["dtype"] == "float32"
+    assert fp["original_phase5_table"]["prefix_cache"] is False
+
+    md = (REPO_ROOT / "docs/benchmarks-v0.8.0.md").read_text(encoding="utf-8")
+    for needle in (
+        "fp32, cold prefill (no prefix cache), constant `45.0`-token ChatML user turn",
+        "Benchmark fairness check — fp16 cold prefill vs. warm static-prefix cache",
+        "Real-Host Runtime Verification",
+        "Batched `[N]` sensor matmul parity & latency",
+        "Shared prefill KV cache on `IDLE_PASSTHROUGH`",
+        "runtime-bypass smoke adapter (NOT a task-accuracy PEFT LoRA)",
+        "KV cache MiB (fp16 K+V)",
+    ):
+        assert needle in md, needle
+
+
 def test_tool_prompt_scaling_pure_functions_and_monotonicity():
     tok = _FakeTokenizer()
     prompts = ["create a part", "check the graph for robot named scout"]

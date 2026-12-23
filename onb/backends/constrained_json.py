@@ -570,6 +570,7 @@ class _XGrammarMask:
         self._xgr = None
         self._bitmask: Optional[torch.Tensor] = None
         self._compiled = False
+        self._grammar_vocab_size: Optional[int] = None
 
     def _ensure(self) -> bool:
         if self._compiled:
@@ -580,8 +581,17 @@ class _XGrammarMask:
 
             self._xgr = xgr
             tok_info = xgr.TokenizerInfo.from_huggingface(self.tokenizer)
+            self._grammar_vocab_size = int(
+                getattr(tok_info, "vocab_size", 0)
+                or len(self.tokenizer)
+            )
             compiler = xgr.GrammarCompiler(tok_info)
-            compiled = compiler.compile_json_schema(json.dumps(self.schema))
+            try:
+                compiled = compiler.compile_json_schema(
+                    json.dumps(self.schema), any_whitespace=False
+                )
+            except TypeError:  # pragma: no cover - older xgrammar fallback
+                compiled = compiler.compile_json_schema(json.dumps(self.schema))
             self._matcher = xgr.GrammarMatcher(compiled)
             return True
         except Exception:  # pragma: no cover - depends on optional package
@@ -593,19 +603,48 @@ class _XGrammarMask:
             return None
         try:
             vocab = int(logits.shape[-1])
-            self._bitmask = torch.full(
-                (1, max(1, (vocab + 31) // 32)),
-                -1,
-                dtype=torch.int32,
-                device=logits.device,
-            )
-            self._matcher.fill_next_token_bitmask(self._bitmask, 0)
-            bits = self._bitmask.to(logits.device)
-            # Expand packed int32 bitmask to boolean vocab mask.
-            raw = bits.view(torch.uint8)
-            unpacked = torch.unpackbits(raw, dim=-1, count=vocab)
-            allowed = unpacked.bool().view(1, vocab)
-            return logits.masked_fill(~allowed, float("-inf"))
+            orig_shape = tuple(int(v) for v in logits.shape)
+            flat = logits.reshape(-1, vocab)
+            batch = int(flat.shape[0])
+            xgr = self._xgr
+            # xgrammar's bitmask width is the tokenizer/grammar vocab size
+            # (e.g. 151665), which can be narrower than a padded model logits
+            # head (e.g. 151936).  Allocate for the grammar width and mask the
+            # extra model-only ids closed rather than falling back to the slow
+            # Python builtin path.
+            grammar_vocab = int(self._grammar_vocab_size or vocab)
+            grammar_vocab = max(1, min(grammar_vocab, vocab))
+            alloc = getattr(xgr, "allocate_token_bitmask", None)
+            if callable(alloc):
+                self._bitmask = alloc(batch, grammar_vocab)
+            else:  # pragma: no cover - older xgrammar fallback
+                self._bitmask = torch.full(
+                    (batch, max(1, (grammar_vocab + 31) // 32)),
+                    -1,
+                    dtype=torch.int32,
+                    device=logits.device,
+                )
+            for row in range(batch):
+                self._matcher.fill_next_token_bitmask(self._bitmask, row)
+            bitmask = self._bitmask.to(logits.device)
+            out = flat.clone()
+            apply_inplace = getattr(xgr, "apply_token_bitmask_inplace", None)
+            if callable(apply_inplace):
+                if grammar_vocab < vocab:
+                    sub = out[:, :grammar_vocab].clone()
+                    apply_inplace(sub, bitmask, vocab_size=grammar_vocab)
+                    out[:, :grammar_vocab] = sub
+                    out[:, grammar_vocab:] = float("-inf")
+                else:
+                    apply_inplace(out, bitmask, vocab_size=vocab)
+                return out.view(orig_shape)
+            # Manual LSB-first bit unpack fallback (torch 2.5 has no unpackbits).
+            words = bitmask.to(torch.int64)
+            shifts = torch.arange(32, device=words.device, dtype=torch.int64).view(1, 1, 32)
+            bits = ((words.unsqueeze(-1) >> shifts) & 1).reshape(batch, -1)
+            allowed = torch.zeros((batch, vocab), dtype=torch.bool, device=out.device)
+            allowed[:, :grammar_vocab] = bits[:, :grammar_vocab].bool().to(out.device)
+            return out.masked_fill(~allowed, float("-inf")).view(orig_shape)
         except Exception:  # pragma: no cover - depends on optional package
             return None
 

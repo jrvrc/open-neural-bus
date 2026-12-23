@@ -10,6 +10,8 @@ python scripts/build_v080_benchmark_matrix.py
 # on Modal this is scripts/modal_v080_benchmark.py):
 python scripts/benchmark_tool_prompt_scaling.py --device cuda --measure-latency \
   --pinned-root /tmp/opencode/pinned_v071
+# consolidated pre-merge T4 runtime verification (xgrammar installed only in Modal image):
+python -m modal run scripts/modal_v080_runtime_verify.py
 python -m pytest -q tests/test_v080_phase5.py
 ```
 
@@ -99,9 +101,11 @@ Sources: [examples/semantic_audit/declarative_probe_audit_v070.json](../examples
 
 Total: v0.7.0 **184/500** false fires (9/50 to 29/50 per sensor) → v0.7.1 **0/500** (0/50 every sensor).
 
-## 4. Latency and context-token savings vs. N-tool prompts (bare base model + tool calling)
+## 4. Phase 5 latency and context-token savings vs. N-tool prompts (fp32, cold prefill — original baseline)
 
-Source: [examples/semantic_audit/tool_prompt_scaling_v080.json](../examples/semantic_audit/tool_prompt_scaling_v080.json) (Modal T4, `Qwen/Qwen2.5-1.5B-Instruct`, `cuda` `float32`, 10 held prompts from the committed 5-bundle federation prompt set, 2 repeats). ONB path = one host prefill + 10 pinned v0.7.1 sensor decisions; tool-calling path = ChatML system+tools+user prompt, `max_new_tokens=1` time-to-first-token on the same host. ONB context is the ChatML user turn only; both paths share the same chat template.
+**Baseline conditions (explicit):** **`fp32`, cold prefill (no prefix cache), constant `45.0`-token ChatML user turn.** This is the original Phase 5 table; it is not a warm-prefix-cache comparison. Section 4b reports the fairness check in `fp16` with cold prefill vs. warm static-prefix cache.
+
+Source: [examples/semantic_audit/tool_prompt_scaling_v080.json](../examples/semantic_audit/tool_prompt_scaling_v080.json) (Modal T4, `Qwen/Qwen2.5-1.5B-Instruct`, `cuda` `float32` = fp32, 10 held prompts from the committed 5-bundle federation prompt set, 2 repeats). ONB path = one host prefill + 10 pinned v0.7.1 sensor decisions; tool-calling path = ChatML system+tools+user prompt, `max_new_tokens=1` time-to-first-token on the same host. ONB context is the ChatML user turn only; both paths share the same chat template.
 
 | N tools | ONB context tokens | Tool prompt tokens | Tokens saved | % saved | ONB decision ms | Tool-calling TTFT ms | ms saved | Speedup |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -112,6 +116,74 @@ Source: [examples/semantic_audit/tool_prompt_scaling_v080.json](../examples/sema
 | 30 | 45.0 | 1293.0 | 1248.0 | 96.5% | 70.9 | 1046.0 | 975.1 | 14.74× |
 
 ONB latency mean/p50/p95: **70.9 / 70.7 / 72.0 ms**. Raw user prompt token mean: 16.0; ChatML-rendered ONB prompt mean: 45.0. Tool-prompt context grows linearly with N while ONB stays constant; all numbers above are from the committed T4 report.
+
+## 4b. Benchmark fairness check — fp16 cold prefill vs. warm static-prefix cache
+
+Source: [examples/semantic_audit/v080_t4_runtime_verify.json](../examples/semantic_audit/v080_t4_runtime_verify.json) (Modal T4 `Tesla T4`, `cuda` `torch.float16`, torch `2.5.1+cu124`, transformers `4.46.3`; same `10` held prompts and `N=[1, 4, 8, 16, 30]` tool schemas as the Phase 5 report). Original Phase 5 table above was **fp32, cold prefill (no prefix cache), constant `45.0`-token ChatML user turn**. Here, cold tool TTFT = direct forward + greedy first-token argmax on the full ChatML system+tools+user prompt; warm tool TTFT = marginal per-turn forward on the 24-token user suffix reusing a precomputed static system+tools KV prefix (prefix prefill and cache clone/crop excluded from marginal TTFT). Prefix/suffix token concatenation is exact on every prompt and cold/warm greedy token match is 100%.
+
+| N tools | ONB context tokens | ONB prefill+10 sensors ms mean (p50/p95) | Cold tool TTFT ms mean (p50/p95) | Cold speedup vs ONB | Warm prefix TTFT ms mean (p50/p95) | Warm speedup vs ONB | Warm ms saved vs cold | Prefix cache tokens | KV cache MiB (fp16 K+V) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 45.0 | 29.0 / 29.0 / 29.3 | 28.2 / 28.2 / 28.4 | 0.97× | 30.9 / 30.9 / 31.2 | 1.06× | -2.7 | 80 | 2.19 |
+| 4 | 45.0 | 29.0 / 29.0 / 29.3 | 37.5 / 37.6 / 38.2 | 1.29× | 30.9 / 31.0 / 31.2 | 1.07× | 6.6 | 199 | 5.44 |
+| 8 | 45.0 | 29.0 / 29.0 / 29.3 | 66.9 / 67.1 / 67.9 | 2.31× | 30.7 / 30.8 / 31.5 | 1.06× | 36.3 | 369 | 10.09 |
+| 16 | 45.0 | 29.0 / 29.0 / 29.3 | 115.5 / 115.5 / 117.9 | 3.98× | 33.0 / 31.7 / 38.7 | 1.14× | 82.5 | 711 | 19.44 |
+| 30 | 45.0 | 29.0 / 29.0 / 29.3 | 209.5 / 209.4 / 211.4 | 7.23× | 31.9 / 31.9 / 32.3 | 1.10× | 177.6 | 1269 | 34.70 |
+
+**Honest reading:** warm static-prefix caching cuts tool-calling TTFT from `28.2–209.5 ms` cold to `30.7–31.9 ms` warm, but ONB prefill + 10 pinned sensors remains `29.0 ms` (warm speedup only `1.06–1.14×`); cold `N=1` tool TTFT (`28.2 ms`) is actually slightly faster than ONB (`29.0 ms`), so no universal latency win is claimed. Prefix caching costs persistent KV memory that scales with N (`80–1269` tokens; `2.19–34.70 MiB` in fp16 K+V), while ONB's context-token savings remain `56.8–96.5%` (section 4). Cold/warm fp16 greedy tokens match 100%; max logit diff is `0.1289` due to fp16 cache/prefill numerics.
+
+## 4c. Real-Host Runtime Verification (Modal T4, pinned v0.7.1 snapshots)
+
+Source: [examples/semantic_audit/v080_t4_runtime_verify.json](../examples/semantic_audit/v080_t4_runtime_verify.json) (`schema=onb.v080_t4_runtime_verify.v1`, `pass=True`, model `Qwen/Qwen2.5-1.5B-Instruct`, T4 `32.46 s` inside function). Runtime-bypass smoke checks below are explicitly separated from task-accuracy benchmarks. The unmerged LoRA entry is a deterministic **runtime-bypass smoke adapter (NOT a task-accuracy PEFT LoRA)**. `xgrammar` was installed only in the Modal image as an optional extra; the base CPU package has no new required deps.
+
+### 4c-1. Batched `[N]` sensor matmul parity & latency (real Qwen2.5-1.5B hidden states, L16, d=256)
+
+| Sensors | Prompts | Sequential ms mean | Batched ms mean | Speedup | max_abs_diff | mean_abs_diff | Decision agreement | Batched matmuls/read | Resident bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 (real pinned v0.7.1) | 10 | 0.933 | 0.860 | 1.085× | 8.34e-07 | 1.98e-08 | 100.00% | 1.00 | 102760 |
+| 50 (synthetic stacked probes) | 5 | 4.210 | 3.736 | 1.127× | 8.34e-07 | 2.18e-08 | 100.00% | 1.00 | 513800 |
+| 200 (synthetic stacked probes) | 5 | 16.690 | 14.119 | 1.182× | 8.34e-07 | 2.18e-08 | 100.00% | 1.00 | 2055200 |
+
+### 4c-2. Shared prefill KV cache on `IDLE_PASSTHROUGH`
+
+| Metric | Value |
+| :--- | :--- |
+| Prompt tokens / prefill forwards per turn | 12 / shared `0`, unshared `1` |
+| Shared TTFT ms mean / p50 / p95 | 0.4 / 0.4 / 0.4 |
+| Unshared/re-prefill TTFT ms mean / p50 / p95 | 41.3 / 41.3 / 41.6 |
+| Speedup / ms saved | **104.89×** / 40.9 ms |
+| Cached logits max abs diff vs fresh | **0.0** |
+| `max_loss_diff` | **0.0** |
+| Greedy tokens match (shared vs unshared) | `True` |
+
+### 4c-3. `constrained_json` backend (real schema + active decode + bypass + security)
+
+| Check | Result |
+| :--- | :--- |
+| Provider detection | `xgrammar` (xgrammar `0.2.9`, outlines installed `False`) |
+| Active mode / backend / provider | `SINGLE_WRITER` / `constrained_json` / `xgrammar` |
+| Active JSON parse / strict schema valid / route suffix present | `True` / `True` / `True` |
+| Active tokens / latency | 47 tokens / 7425.9 ms |
+| Active sample output | `{"action": "build_robot", "robot_name": "scout", "archetype": "diff_drive", "nav_mode": "mapping", "_onb_route": "SINGLE_WRITER"}` |
+| Idle plan mode / backend / downgraded | `IDLE_PASSTHROUGH` / `native` / `True` |
+| Idle backend active / activation calls / filter_logits calls | `False` / 0 / 0 |
+| Idle LogitsProcessor attached / suffix tokens added | `False` / **0** |
+| Idle PPL drift / max_loss_diff / logits max abs diff / greedy match | **0.000000%** / **0.0** / **0.0** / `True` |
+| `SECURITY_OVERRIDE`: plan backend / downgraded / constrained active / blocked before decode | `native` / `True` / `False` / `True` |
+
+### 4c-4. Unmerged `lora` smoke adapter active/reset/idle + KV-cache policy
+
+| Check | Result |
+| :--- | :--- |
+| Adapter caveat | runtime-bypass smoke adapter (dependency-free LoRABackend/MultiLoRALinear; NOT a task-accuracy PEFT LoRA) |
+| Target modules / wrapped modules / rank-alpha | `['q_proj', 'v_proj']` / 56 / rank 4, alpha 4.0 |
+| Active max_logit_diff / mean_logit_diff / latency | **0.113265** / 0.019831 / 70.7 ms |
+| Reset logits max abs diff | **0.0** |
+| Idle drift / max_loss_diff / post-restore logits max abs diff | **0.000000%** / **0.0** / **0.0** |
+| `full_depth`: stale cache rejected / refresh prefill ok / logits changed | `True` / `True` / `True` |
+| `upper_layers_only`: reuse prefill / requires refresh / logits changed | `True` / `False` / `True` |
+| Prefill disabled verified / prefill calls | `True` / 1 |
+| `merge_and_unload` called / has method / `merge()` raises / all unmerged / merged_seen | `False` / `False` / `True` / `True` / `False` |
+| `SECURITY_OVERRIDE`: plan downgraded / backend active / direct activate blocked | `True` / `False` / `True` |
 
 ## 5. Raw and routed 5×5 federation routing matrices + safety invariants
 
@@ -248,6 +320,8 @@ What did **not** work is equally explicit: single-pass register-bus composition 
 ### 8c. Reproducibility and budget ledger
 
 - All matrix numbers come from committed JSON/Markdown artifacts whose SHA-256 digests are recorded in `benchmark_matrix_v080.json` `source_artifacts`.
-- Phase 5 T4 verification run `onb-v080-benchmark`: 1.3 min T4, logged `$0.05` against the v0.8.0 `$7.00` allocation (soft cap `$5.50`, hard cap `$6.00`, reserve `$1.00`) in `.modal_budget.json`; no surviving Modal app.
-- Local suite: `pytest -q` (CPU) covers cartridge ABIs, federation pins, benchmark-matrix reproducibility, tool-prompt scaling and zero-drift guards.
+- Phase 5 T4 verification run `onb-v080-benchmark` (`ap-EygOIp3K8OBrsBEZo0ErBJ`): 1.3 min T4, logged `$0.05`.
+- Pre-merge runtime verification step `onb-v080-runtime-verify` (final pass `ap-uWSGB7dvQYL6yXQCdpc4sR`: 32.46 s inside function / 38.61 s wrapper; 7 total attempts logged including 6 retries while fixing a real xgrammar padded-vocab bitmask bug — `torch.unpackbits` missing on torch 2.5 and grammar vocab 151665 vs model logits 151936 — plus harness fixes): `14.2 min` T4 total, logged **`$0.27`**. No surviving Modal app.
+- **v0.8.0 spend ledger:** `$0.32 / $7.00` (`$6.68` allocation remaining; `$5.18` before soft cap `$5.50`; `$5.68` before hard cap `$6.00`; `$1.00` reserve intact). Historical total: **`$28.45 / $30.00`** (`$1.55` remaining).
+- Local suite: `pytest -q` (CPU) covers cartridge ABIs, federation pins, benchmark-matrix reproducibility, runtime-verification artifact checks, tool-prompt scaling and zero-drift guards.
 

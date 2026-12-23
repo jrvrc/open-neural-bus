@@ -36,6 +36,7 @@ DECL_V070 = AUDIT / "declarative_probe_audit_v070.json"
 DECL_V071 = AUDIT / "declarative_probe_audit_v071.json"
 TOOL_SCALING = AUDIT / "tool_prompt_scaling_v080.json"
 PPL_V080 = AUDIT / "ppl_verify_v080.json"
+RUNTIME_VERIFY = AUDIT / "v080_t4_runtime_verify.json"
 CAD_COMPARISON = AUDIT / "cad_intent_comparison.json"
 DEVOPS_FPR_FIX = AUDIT / "devops_safety_fpr_fix_report.json"
 
@@ -450,6 +451,126 @@ def _build_tool_scaling(report: Mapping[str, Any]) -> dict[str, Any]:
         },
         "rows": rows,
         "notes": report.get("notes"),
+    }
+
+
+def _build_runtime_verify(report: Mapping[str, Any]) -> dict[str, Any]:
+    sections = report.get("sections", {})
+    batched = sections.get("batched_sensors", {})
+    shared = sections.get("shared_prefill_kv", {})
+    cj = sections.get("constrained_json", {})
+    lora = sections.get("unmerged_lora", {})
+    fp16 = sections.get("fp16_fairness", {})
+
+    def sensor_bank_summary(raw: Mapping[str, Any]) -> dict[str, Any]:
+        keys = (
+            "n_sensors",
+            "n_prompts",
+            "repeats",
+            "sequential_latency_ms",
+            "batched_latency_ms",
+            "speedup",
+            "max_abs_diff",
+            "mean_abs_diff",
+            "decision_agreement",
+            "decisions_compared",
+            "batched_matmul_calls_per_read",
+            "batched_weight_bytes",
+            "pass",
+        )
+        return {k: raw.get(k) for k in keys if k in raw}
+
+    real = batched.get("real_10_sensors", {})
+    stacked = batched.get("synthetic_stacked_probes", {})
+    sample_output = str(cj.get("active", {}).get("sample_output", ""))
+    fp_rows = []
+    for row in fp16.get("rows", []):
+        fp_rows.append({
+            k: row.get(k)
+            for k in (
+                "n_tools",
+                "prefix_tokens",
+                "suffix_tokens_mean",
+                "full_prompt_tokens_mean",
+                "kv_cache_tokens",
+                "kv_cache_bytes",
+                "kv_cache_mib",
+                "kv_cache_bytes_per_token",
+                "onb_prefill_plus_10_sensors_ms",
+                "cold_tool_ttft_ms",
+                "warm_prefix_tool_ttft_ms",
+                "cold_speedup_vs_onb",
+                "warm_speedup_vs_onb",
+                "warm_ms_saved_vs_cold",
+                "warm_pct_saved_vs_cold",
+                "prefix_suffix_token_concat_exact",
+                "cold_warm_greedy_token_match_rate",
+                "warm_vs_cold_max_logit_diff",
+            )
+            if k in row
+        })
+    return {
+        "source": "examples/semantic_audit/v080_t4_runtime_verify.json",
+        "schema": report.get("schema"),
+        "pass": bool(report.get("pass")),
+        "model": report.get("model"),
+        "device": report.get("device"),
+        "gpu_name": report.get("gpu_name"),
+        "torch_version": report.get("torch_version"),
+        "transformers_version": report.get("transformers_version"),
+        "elapsed_sec": report.get("elapsed_sec"),
+        "batched_sensors": {
+            "source_implementation": real.get("source_implementation"),
+            "read_layer": real.get("read_layer"),
+            "feature_dim": real.get("feature_dim"),
+            "real_10_sensors": sensor_bank_summary(real),
+            "synthetic_stacked_probes": {
+                str(n): sensor_bank_summary(entry)
+                for n, entry in stacked.items()
+            },
+            "pass": bool(batched.get("pass")),
+        },
+        "shared_prefill_kv": {
+            k: shared.get(k)
+            for k in (
+                "prompt",
+                "prompt_tokens",
+                "shared_ttft_ms",
+                "unshared_ttft_ms",
+                "speedup",
+                "ms_saved",
+                "shared_prefill_forwards_per_turn",
+                "unshared_prefill_forwards_per_turn",
+                "shared_reused",
+                "greedy_tokens_match",
+                "cached_logits_max_abs_diff",
+                "max_loss_diff",
+                "pass",
+            )
+            if k in shared
+        },
+        "constrained_json": {
+            "provider_detection": cj.get("provider_detection", {}),
+            "schema": cj.get("schema", {}),
+            "active": cj.get("active", {}),
+            "idle_bypass": cj.get("idle_bypass", {}),
+            "security_override": cj.get("security_override", {}),
+            "pass": bool(cj.get("pass")),
+        },
+        "unmerged_lora": lora,
+        "fp16_fairness": {
+            "dtype": fp16.get("dtype"),
+            "prompt_count": fp16.get("prompt_count"),
+            "n_tools_values": fp16.get("n_tools_values"),
+            "original_phase5_table": fp16.get("original_phase5_table", {}),
+            "onb_chatml_prompt_tokens_mean": fp16.get("onb_chatml_prompt_tokens_mean"),
+            "onb_prefill_plus_10_sensors_ms": fp16.get("onb_prefill_plus_10_sensors_ms"),
+            "prefix_cache_note": fp16.get("prefix_cache_note"),
+            "rows": fp_rows,
+            "pass": bool(fp16.get("pass")),
+        },
+        "notes": report.get("notes", []),
+        "active_sample_output": sample_output,
     }
 
 
@@ -890,6 +1011,7 @@ def build_matrix(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
     decl_v071_path = audit / "declarative_probe_audit_v071.json"
     tool_path = audit / "tool_prompt_scaling_v080.json"
     ppl_path = audit / "ppl_verify_v080.json"
+    runtime_path = audit / "v080_t4_runtime_verify.json"
     cad_path = audit / "cad_intent_comparison.json"
     devops_path = audit / "devops_safety_fpr_fix_report.json"
 
@@ -899,6 +1021,7 @@ def build_matrix(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
     v071 = _load_json(decl_v071_path)
     tool = _load_json(tool_path)
     ppl = _load_json(ppl_path)
+    runtime_report = _load_json(runtime_path)
     cad = _load_json(cad_path)
     devops = _load_json(devops_path)
 
@@ -906,6 +1029,7 @@ def build_matrix(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
     declarative = _build_declarative(v070, v071)
     external = _build_external_compass(compass)
     tool_scaling = _build_tool_scaling(tool)
+    runtime_verify = _build_runtime_verify(runtime_report)
     routing_safety = _build_routing_safety(federation, ppl)
     subtype = _subtype_accuracy(repo_root)
     breakthroughs = _build_breakthroughs(declarative, federation, v071, subtype)
@@ -921,6 +1045,7 @@ def build_matrix(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
         decl_v071_path,
         tool_path,
         ppl_path,
+        runtime_path,
         cad_path,
         devops_path,
         *[repo_root / rel for rel in BUNDLE_REPORTS.values()],
@@ -939,6 +1064,7 @@ def build_matrix(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
         "ten_sensor_audit": sensor_audit,
         "declarative_no_question_probe": declarative,
         "tool_prompt_scaling": tool_scaling,
+        "runtime_verify": runtime_verify,
         "routing_and_safety": routing_safety,
         "breakthroughs_v070_v071": breakthroughs,
         "cad_intent_ablations": cad_ablations,
@@ -957,6 +1083,16 @@ def _num(value: Any, digits: int = 3) -> str:
     if value is None:
         return "n/a"
     return f"{float(value):.{digits}f}"
+
+
+def _ms_triplet(summary: Any) -> str:
+    if not isinstance(summary, Mapping):
+        return "n/a"
+    return (
+        f"{float(summary.get('mean', 0.0)):.1f} / "
+        f"{float(summary.get('p50', 0.0)):.1f} / "
+        f"{float(summary.get('p95', 0.0)):.1f}"
+    )
 
 
 def _md_link(path: str) -> str:
@@ -987,6 +1123,7 @@ def render_markdown(matrix: Mapping[str, Any]) -> str:
     agg = audit["aggregate"]
     decl = matrix["declarative_no_question_probe"]
     tool = matrix["tool_prompt_scaling"]
+    rv = matrix["runtime_verify"]
     routing = matrix["routing_and_safety"]
     breakthroughs = matrix["breakthroughs_v070_v071"]
     negatives = matrix["negative_results"]
@@ -1011,6 +1148,8 @@ def render_markdown(matrix: Mapping[str, Any]) -> str:
         "# on Modal this is scripts/modal_v080_benchmark.py):",
         "python scripts/benchmark_tool_prompt_scaling.py --device cuda --measure-latency \\",
         "  --pinned-root /tmp/opencode/pinned_v071",
+        "# consolidated pre-merge T4 runtime verification (xgrammar installed only in Modal image):",
+        "python -m modal run scripts/modal_v080_runtime_verify.py",
         "python -m pytest -q tests/test_v080_phase5.py",
         "```",
         "",
@@ -1136,10 +1275,14 @@ def render_markdown(matrix: Mapping[str, Any]) -> str:
         f"({decl['totals']['min_v070_fp']}/50 to {decl['totals']['max_v070_fp']}/50 per sensor) "
         f"→ v0.7.1 **{decl['totals']['v071_fp']}/{decl['totals']['n']}** (0/50 every sensor).",
         "",
-        "## 4. Latency and context-token savings vs. N-tool prompts (bare base model + tool calling)",
+        "## 4. Phase 5 latency and context-token savings vs. N-tool prompts (fp32, cold prefill — original baseline)",
+        "",
+        "**Baseline conditions (explicit):** **`fp32`, cold prefill (no prefix cache), constant `45.0`-token ChatML user turn.** "
+        "This is the original Phase 5 table; it is not a warm-prefix-cache comparison. Section 4b reports the "
+        "fairness check in `fp16` with cold prefill vs. warm static-prefix cache.",
         "",
         f"Source: {_md_link(tool['source'])} (Modal T4, `{tool['model']}`, "
-        f"`{tool['device']}` `{tool['dtype']}`, {tool['prompt_count']} held prompts from "
+        f"`{tool['device']}` `{tool['dtype']}` = fp32, {tool['prompt_count']} held prompts from "
         "the committed 5-bundle federation prompt set, 2 repeats). ONB path = one host "
         "prefill + 10 pinned v0.7.1 sensor decisions; tool-calling path = ChatML "
         "system+tools+user prompt, `max_new_tokens=1` time-to-first-token on the same host. "
@@ -1166,6 +1309,140 @@ def render_markdown(matrix: Mapping[str, Any]) -> str:
         f"ChatML-rendered ONB prompt mean: {tool['onb_context_tokens_mean']:.1f}. "
         "Tool-prompt context grows linearly with N while ONB stays constant; all "
         "numbers above are from the committed T4 report.",
+        "",
+        "## 4b. Benchmark fairness check — fp16 cold prefill vs. warm static-prefix cache",
+        "",
+        f"Source: {_md_link(rv['source'])} (Modal T4 `{rv.get('gpu_name')}`, "
+        f"`{rv.get('device')}` `{rv['fp16_fairness'].get('dtype')}`, torch `{rv.get('torch_version')}`, "
+        f"transformers `{rv.get('transformers_version')}`; same `{rv['fp16_fairness'].get('prompt_count')}` held prompts "
+        f"and `N={rv['fp16_fairness'].get('n_tools_values')}` tool schemas as the Phase 5 report). "
+        "Original Phase 5 table above was **fp32, cold prefill (no prefix cache), constant `45.0`-token ChatML user turn**. "
+        "Here, cold tool TTFT = direct forward + greedy first-token argmax on the full ChatML system+tools+user prompt; "
+        "warm tool TTFT = marginal per-turn forward on the 24-token user suffix reusing a precomputed static system+tools "
+        "KV prefix (prefix prefill and cache clone/crop excluded from marginal TTFT). Prefix/suffix token concatenation is exact "
+        "on every prompt and cold/warm greedy token match is 100%.",
+        "",
+        "| N tools | ONB context tokens | ONB prefill+10 sensors ms mean (p50/p95) | Cold tool TTFT ms mean (p50/p95) | Cold speedup vs ONB | Warm prefix TTFT ms mean (p50/p95) | Warm speedup vs ONB | Warm ms saved vs cold | Prefix cache tokens | KV cache MiB (fp16 K+V) |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    fp16 = rv["fp16_fairness"]
+    for row in fp16.get("rows", []):
+        lines.append(
+            f"| {row['n_tools']} | {float(fp16.get('onb_chatml_prompt_tokens_mean') or 0):.1f} | "
+            f"{_ms_triplet(row.get('onb_prefill_plus_10_sensors_ms'))} | "
+            f"{_ms_triplet(row.get('cold_tool_ttft_ms'))} | "
+            f"{float(row.get('cold_speedup_vs_onb') or 0):.2f}× | "
+            f"{_ms_triplet(row.get('warm_prefix_tool_ttft_ms'))} | "
+            f"{float(row.get('warm_speedup_vs_onb') or 0):.2f}× | "
+            f"{float(row.get('warm_ms_saved_vs_cold') or 0):.1f} | "
+            f"{int(row.get('kv_cache_tokens') or 0)} | "
+            f"{float(row.get('kv_cache_mib') or 0):.2f} |"
+        )
+    lines += [
+        "",
+        "**Honest reading:** warm static-prefix caching cuts tool-calling TTFT from `28.2–209.5 ms` cold to "
+        "`30.7–31.9 ms` warm, but ONB prefill + 10 pinned sensors remains `29.0 ms` (warm speedup only "
+        "`1.06–1.14×`); cold `N=1` tool TTFT (`28.2 ms`) is actually slightly faster than ONB (`29.0 ms`), so no "
+        "universal latency win is claimed. Prefix caching costs persistent KV memory that scales with N "
+        "(`80–1269` tokens; `2.19–34.70 MiB` in fp16 K+V), while ONB's context-token savings remain "
+        "`56.8–96.5%` (section 4). Cold/warm fp16 greedy tokens match 100%; max logit diff is "
+        f"`{max(float(r.get('warm_vs_cold_max_logit_diff') or 0.0) for r in fp16.get('rows', [])):.4f}` "
+        "due to fp16 cache/prefill numerics.",
+        "",
+        "## 4c. Real-Host Runtime Verification (Modal T4, pinned v0.7.1 snapshots)",
+        "",
+        f"Source: {_md_link(rv['source'])} (`schema={rv.get('schema')}`, `pass={rv.get('pass')}`, "
+        f"model `{rv.get('model')}`, T4 `{rv.get('elapsed_sec'):.2f} s` inside function). "
+        "Runtime-bypass smoke checks below are explicitly separated from task-accuracy benchmarks. "
+        "The unmerged LoRA entry is a deterministic **runtime-bypass smoke adapter (NOT a task-accuracy PEFT LoRA)**. "
+        "`xgrammar` was installed only in the Modal image as an optional extra; the base CPU package has no new required deps.",
+        "",
+        "### 4c-1. Batched `[N]` sensor matmul parity & latency (real Qwen2.5-1.5B hidden states, L16, d=256)",
+        "",
+        "| Sensors | Prompts | Sequential ms mean | Batched ms mean | Speedup | max_abs_diff | mean_abs_diff | Decision agreement | Batched matmuls/read | Resident bytes |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    batched = rv["batched_sensors"]
+    real = batched.get("real_10_sensors", {})
+    lines.append(
+        f"| 10 (real pinned v0.7.1) | {real.get('n_prompts')} | "
+        f"{_num((real.get('sequential_latency_ms') or {}).get('mean'), 3)} | "
+        f"{_num((real.get('batched_latency_ms') or {}).get('mean'), 3)} | "
+        f"{_num(real.get('speedup'), 3)}× | "
+        f"{float(real.get('max_abs_diff') or 0):.2e} | "
+        f"{float(real.get('mean_abs_diff') or 0):.2e} | "
+        f"{_pct(real.get('decision_agreement'))} | "
+        f"{_num(real.get('batched_matmul_calls_per_read'), 2)} | "
+        f"{int(real.get('batched_weight_bytes') or 0)} |"
+    )
+    for n in ("50", "200"):
+        entry = batched.get("synthetic_stacked_probes", {}).get(n, {})
+        lines.append(
+            f"| {n} (synthetic stacked probes) | {entry.get('n_prompts')} | "
+            f"{_num((entry.get('sequential_latency_ms') or {}).get('mean'), 3)} | "
+            f"{_num((entry.get('batched_latency_ms') or {}).get('mean'), 3)} | "
+            f"{_num(entry.get('speedup'), 3)}× | "
+            f"{float(entry.get('max_abs_diff') or 0):.2e} | "
+            f"{float(entry.get('mean_abs_diff') or 0):.2e} | "
+            f"{_pct(entry.get('decision_agreement'))} | "
+            f"{_num(entry.get('batched_matmul_calls_per_read'), 2)} | "
+            f"{int(entry.get('batched_weight_bytes') or 0)} |"
+        )
+    shared = rv["shared_prefill_kv"]
+    cj = rv["constrained_json"]
+    cj_active = cj.get("active", {})
+    cj_idle = cj.get("idle_bypass", {})
+    cj_sec = cj.get("security_override", {})
+    lora = rv["unmerged_lora"]
+    lora_active = lora.get("active", {})
+    lora_idle = lora.get("reset_idle_bypass", {})
+    lora_kv = lora.get("kv_cache_policy", {})
+    lora_merge = lora.get("merge_checks", {})
+    lora_sec = lora.get("security_override", {})
+    sample_output_escaped = str(cj_active.get("sample_output", "")).replace("|", "\\|")
+    lines += [
+        "",
+        "### 4c-2. Shared prefill KV cache on `IDLE_PASSTHROUGH`",
+        "",
+        "| Metric | Value |",
+        "| :--- | :--- |",
+        f"| Prompt tokens / prefill forwards per turn | {shared.get('prompt_tokens')} / shared `{shared.get('shared_prefill_forwards_per_turn')}`, unshared `{shared.get('unshared_prefill_forwards_per_turn')}` |",
+        f"| Shared TTFT ms mean / p50 / p95 | {_ms_triplet(shared.get('shared_ttft_ms'))} |",
+        f"| Unshared/re-prefill TTFT ms mean / p50 / p95 | {_ms_triplet(shared.get('unshared_ttft_ms'))} |",
+        f"| Speedup / ms saved | **{float(shared.get('speedup') or 0):.2f}×** / {float(shared.get('ms_saved') or 0):.1f} ms |",
+        f"| Cached logits max abs diff vs fresh | **{float(shared.get('cached_logits_max_abs_diff') or 0):.1f}** |",
+        f"| `max_loss_diff` | **{float(shared.get('max_loss_diff') or 0):.1f}** |",
+        f"| Greedy tokens match (shared vs unshared) | `{shared.get('greedy_tokens_match')}` |",
+        "",
+        "### 4c-3. `constrained_json` backend (real schema + active decode + bypass + security)",
+        "",
+        "| Check | Result |",
+        "| :--- | :--- |",
+        f"| Provider detection | `{cj.get('provider_detection', {}).get('detected')}` (xgrammar `{cj.get('provider_detection', {}).get('xgrammar_version')}`, outlines installed `{cj.get('provider_detection', {}).get('outlines_installed')}`) |",
+        f"| Active mode / backend / provider | `{cj_active.get('mode')}` / `{cj_active.get('backend')}` / `{cj_active.get('provider')}` |",
+        f"| Active JSON parse / strict schema valid / route suffix present | `{cj_active.get('json_parse_ok')}` / `{cj_active.get('schema_valid')}` / `{cj_active.get('route_suffix_present')}` |",
+        f"| Active tokens / latency | {cj_active.get('tokens_generated')} tokens / {float(cj_active.get('active_latency_ms') or 0):.1f} ms |",
+        f"| Active sample output | `{sample_output_escaped}` |",
+        f"| Idle plan mode / backend / downgraded | `{cj_idle.get('plan_mode')}` / `{cj_idle.get('plan_backend')}` / `{cj_idle.get('backend_downgraded')}` |",
+        f"| Idle backend active / activation calls / filter_logits calls | `{cj_idle.get('backend_active_during_idle')}` / {cj_idle.get('backend_activation_calls_during_idle')} / {cj_idle.get('filter_logits_calls_during_idle')} |",
+        f"| Idle LogitsProcessor attached / suffix tokens added | `{cj_idle.get('logits_processor_attached')}` / **{cj_idle.get('suffix_tokens_added')}** |",
+        f"| Idle PPL drift / max_loss_diff / logits max abs diff / greedy match | **{float(cj_idle.get('drift_pct') or 0):.6f}%** / **{float(cj_idle.get('max_loss_diff') or 0):.1f}** / **{float(cj_idle.get('logits_max_abs_diff') or 0):.1f}** / `{cj_idle.get('greedy_tokens_match')}` |",
+        f"| `SECURITY_OVERRIDE`: plan backend / downgraded / constrained active / blocked before decode | `{cj_sec.get('plan_backend')}` / `{cj_sec.get('backend_downgraded')}` / `{cj_sec.get('constrained_backend_active')}` / `{cj_sec.get('blocked_before_decode')}` |",
+        "",
+        "### 4c-4. Unmerged `lora` smoke adapter active/reset/idle + KV-cache policy",
+        "",
+        "| Check | Result |",
+        "| :--- | :--- |",
+        f"| Adapter caveat | {lora.get('adapter_kind')} |",
+        f"| Target modules / wrapped modules / rank-alpha | `{lora.get('target_modules')}` / {lora.get('n_wrapped_modules')} / rank {lora.get('rank')}, alpha {lora.get('alpha')} |",
+        f"| Active max_logit_diff / mean_logit_diff / latency | **{float(lora_active.get('max_logit_diff') or 0):.6f}** / {float(lora_active.get('mean_logit_diff') or 0):.6f} / {float(lora_active.get('active_latency_ms') or 0):.1f} ms |",
+        f"| Reset logits max abs diff | **{float(lora_idle.get('reset_logits_max_abs_diff') or 0):.1f}** |",
+        f"| Idle drift / max_loss_diff / post-restore logits max abs diff | **{float(lora_idle.get('idle_drift_pct') or 0):.6f}%** / **{float(lora_idle.get('max_loss_diff') or 0):.1f}** / **{float(lora_idle.get('post_restore_logits_max_abs_diff') or 0):.1f}** |",
+        f"| `full_depth`: stale cache rejected / refresh prefill ok / logits changed | `{lora_kv.get('full_depth_stale_cache_rejected')}` / `{lora_kv.get('full_depth_refresh_prefill_ok')}` / `{lora_kv.get('full_depth_refresh_logits_changed')}` |",
+        f"| `upper_layers_only`: reuse prefill / requires refresh / logits changed | `{lora_kv.get('upper_layers_only_reused_prefill')}` / `{lora_kv.get('upper_layers_only_decision', {}).get('requires_prefill_refresh')}` / `{lora_kv.get('upper_layers_only_logits_changed')}` |",
+        f"| Prefill disabled verified / prefill calls | `{lora_kv.get('prefill_disabled_verified')}` / {lora_kv.get('prefill_calls')} |",
+        f"| `merge_and_unload` called / has method / `merge()` raises / all unmerged / merged_seen | `{lora_merge.get('merge_and_unload_called')}` / `{lora_merge.get('has_merge_and_unload')}` / `{lora_merge.get('merge_raises_policy_violation')}` / `{lora_merge.get('all_wrappers_unmerged')}` / `{lora_merge.get('merged_seen')}` |",
+        f"| `SECURITY_OVERRIDE`: plan downgraded / backend active / direct activate blocked | `{lora_sec.get('backend_downgraded')}` / `{lora_sec.get('lora_backend_active')}` / `{lora_sec.get('direct_activate_security_override_blocked')}` |",
         "",
         "## 5. Raw and routed 5×5 federation routing matrices + safety invariants",
         "",
@@ -1340,11 +1617,20 @@ def render_markdown(matrix: Mapping[str, Any]) -> str:
         "",
         "- All matrix numbers come from committed JSON/Markdown artifacts whose SHA-256 "
         "digests are recorded in `benchmark_matrix_v080.json` `source_artifacts`.",
-        "- Phase 5 T4 verification run `onb-v080-benchmark`: 1.3 min T4, logged `$0.05` "
-        "against the v0.8.0 `$7.00` allocation (soft cap `$5.50`, hard cap `$6.00`, "
-        "reserve `$1.00`) in `.modal_budget.json`; no surviving Modal app.",
+        "- Phase 5 T4 verification run `onb-v080-benchmark` (`ap-EygOIp3K8OBrsBEZo0ErBJ`): "
+        "1.3 min T4, logged `$0.05`.",
+        "- Pre-merge runtime verification step `onb-v080-runtime-verify` (final pass "
+        "`ap-uWSGB7dvQYL6yXQCdpc4sR`: 32.46 s inside function / 38.61 s wrapper; 7 total "
+        "attempts logged including 6 retries while fixing a real xgrammar padded-vocab "
+        "bitmask bug — `torch.unpackbits` missing on torch 2.5 and grammar vocab 151665 vs "
+        "model logits 151936 — plus harness fixes): `14.2 min` T4 total, logged **`$0.27`**. "
+        "No surviving Modal app.",
+        "- **v0.8.0 spend ledger:** `$0.32 / $7.00` (`$6.68` allocation remaining; `$5.18` "
+        "before soft cap `$5.50`; `$5.68` before hard cap `$6.00`; `$1.00` reserve intact). "
+        "Historical total: **`$28.45 / $30.00`** (`$1.55` remaining).",
         "- Local suite: `pytest -q` (CPU) covers cartridge ABIs, federation pins, "
-        "benchmark-matrix reproducibility, tool-prompt scaling and zero-drift guards.",
+        "benchmark-matrix reproducibility, runtime-verification artifact checks, "
+        "tool-prompt scaling and zero-drift guards.",
         "",
     ]
     return "\n".join(lines)

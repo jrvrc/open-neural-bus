@@ -9,6 +9,7 @@
     "examples/semantic_audit/declarative_probe_audit_v071.json": "5a9e95ceaa48d5192a32d73c7a7bd369d729cc5413cf4c22d481914252333339",
     "examples/semantic_audit/tool_prompt_scaling_v080.json": "168d0958a75cbc2a17620030856bdc8b7c4a7d783358e5339b35fa441b56f7ab",
     "examples/semantic_audit/ppl_verify_v080.json": "c1e58f2a77c9266e4f365d2390c6a8770cac7119c0e4d45c031d9f6ef067d2d9",
+    "examples/semantic_audit/v080_t4_runtime_verify.json": "d4193c6cd3ac624ac70a85a6c267dfb6bbcf67e09c86c8bc7d9aae75b85b613e",
     "examples/semantic_audit/cad_intent_comparison.json": "c0c400bcf197ebc65e48218434e1ac132101d0a5cf33aa125fffa5f151fd91ca",
     "examples/semantic_audit/devops_safety_fpr_fix_report.json": "61ed5e8d799b2175343509b2001ffc0780f2161464b913b4261c89999e089855",
     "examples/semantic_audit/cad_copilot_v2_report.json": "b0d9b814c8e2f04dc175d6fdcef32510ef8d9f318b56e879890cc49024013c38",
@@ -2607,6 +2608,531 @@
       }
     ],
     "notes": "ONB context is the ChatML-rendered user turn only; the tool-calling baseline prepends the same host ChatML system message with N JSON tool schemas. ONB latency is one host prefill + 10 pinned sensor decisions; tool-calling latency is time to first generated token (max_new_tokens=1) on the same frozen host and dtype."
+  },
+  "runtime_verify": {
+    "source": "examples/semantic_audit/v080_t4_runtime_verify.json",
+    "schema": "onb.v080_t4_runtime_verify.v1",
+    "pass": true,
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "device": "cuda",
+    "gpu_name": "Tesla T4",
+    "torch_version": "2.5.1+cu124",
+    "transformers_version": "4.46.3",
+    "elapsed_sec": 32.462829115000005,
+    "batched_sensors": {
+      "source_implementation": "onb.sensors.BatchedSpanSensorBank",
+      "read_layer": 16,
+      "feature_dim": 256,
+      "real_10_sensors": {
+        "n_sensors": 10,
+        "n_prompts": 10,
+        "repeats": 3,
+        "sequential_latency_ms": {
+          "n": 30,
+          "mean": 0.933257200000052,
+          "p50": 0.9838484999997732,
+          "p95": 1.0089533500009296
+        },
+        "batched_latency_ms": {
+          "n": 30,
+          "mean": 0.860061399999997,
+          "p50": 0.8692164999999363,
+          "p95": 0.8919376500006848
+        },
+        "speedup": 1.0851053192249476,
+        "max_abs_diff": 8.344650268554688e-07,
+        "mean_abs_diff": 1.9818544387817384e-08,
+        "decision_agreement": 1.0,
+        "decisions_compared": 100,
+        "batched_matmul_calls_per_read": 1.0,
+        "batched_weight_bytes": 102760,
+        "pass": true
+      },
+      "synthetic_stacked_probes": {
+        "50": {
+          "n_sensors": 50,
+          "n_prompts": 5,
+          "repeats": 2,
+          "sequential_latency_ms": {
+            "n": 10,
+            "mean": 4.2099170000005515,
+            "p50": 4.545882999999584,
+            "p95": 4.62907685000058
+          },
+          "batched_latency_ms": {
+            "n": 10,
+            "mean": 3.736160599999927,
+            "p50": 3.8138915000001106,
+            "p95": 3.8873111499992064
+          },
+          "speedup": 1.126803007344126,
+          "max_abs_diff": 8.344650268554688e-07,
+          "mean_abs_diff": 2.175569534301758e-08,
+          "decision_agreement": 1.0,
+          "decisions_compared": 250,
+          "batched_matmul_calls_per_read": 1.0,
+          "batched_weight_bytes": 513800,
+          "pass": true
+        },
+        "200": {
+          "n_sensors": 200,
+          "n_prompts": 5,
+          "repeats": 2,
+          "sequential_latency_ms": {
+            "n": 10,
+            "mean": 16.689863999999943,
+            "p50": 18.05632050000039,
+            "p95": 18.42945744999973
+          },
+          "batched_latency_ms": {
+            "n": 10,
+            "mean": 14.119322800000234,
+            "p50": 14.32090549999998,
+            "p95": 14.85313925000007
+          },
+          "speedup": 1.1820583916389862,
+          "max_abs_diff": 8.344650268554688e-07,
+          "mean_abs_diff": 2.175569534301758e-08,
+          "decision_agreement": 1.0,
+          "decisions_compared": 1000,
+          "batched_matmul_calls_per_read": 1.0,
+          "batched_weight_bytes": 2055200,
+          "pass": true
+        }
+      },
+      "pass": true
+    },
+    "shared_prefill_kv": {
+      "prompt": "Workshop draft: author the 60 mm housing.",
+      "prompt_tokens": 12,
+      "shared_ttft_ms": {
+        "n": 5,
+        "mean": 0.39414799999981653,
+        "p50": 0.3898449999990561,
+        "p95": 0.440034600000061
+      },
+      "unshared_ttft_ms": {
+        "n": 5,
+        "mean": 41.34243339999912,
+        "p50": 41.276080999999465,
+        "p95": 41.55911139999873
+      },
+      "speedup": 104.89063346767804,
+      "ms_saved": 40.94828539999931,
+      "shared_prefill_forwards_per_turn": 0,
+      "unshared_prefill_forwards_per_turn": 1,
+      "shared_reused": true,
+      "greedy_tokens_match": true,
+      "cached_logits_max_abs_diff": 0.0,
+      "max_loss_diff": 0.0,
+      "pass": true
+    },
+    "constrained_json": {
+      "provider_detection": {
+        "xgrammar_installed": true,
+        "outlines_installed": false,
+        "xgrammar_version": "0.2.9",
+        "outlines_version": null,
+        "detected": "xgrammar"
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "build_robot"
+            ]
+          },
+          "robot_name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "archetype": {
+            "type": "string",
+            "enum": [
+              "diff_drive",
+              "tb3",
+              "mecanum",
+              "arm6",
+              "arm7",
+              "mobile_manipulator",
+              "quadruped",
+              "quadrotor",
+              "custom_rover"
+            ]
+          },
+          "nav_mode": {
+            "type": "string",
+            "enum": [
+              "mapping",
+              "localization",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "robot_name",
+          "archetype",
+          "nav_mode"
+        ],
+        "additionalProperties": false
+      },
+      "active": {
+        "prompt": "Build a robot named scout using differential drive with mapping navigation. Reply with compact JSON containing action=build_robot, robot_name=scout, archetype=diff_drive, nav_mode=mapping.",
+        "mode": "SINGLE_WRITER",
+        "backend": "constrained_json",
+        "backend_requested": "constrained_json",
+        "backend_downgraded": false,
+        "provider": "xgrammar",
+        "provider_detected": "xgrammar",
+        "xgrammar_installed": true,
+        "outlines_installed": false,
+        "xgrammar_version": "0.2.9",
+        "outlines_version": null,
+        "schema_source": "Graph2ROS canonical build_robot action schema subset (examples/graph2ros_copilot/engine/spec.py)",
+        "active_latency_ms": 7425.931853000002,
+        "tokens_generated": 47,
+        "stopped_when_schema_valid": true,
+        "json_parse_ok": true,
+        "schema_valid": true,
+        "route_suffix_present": true,
+        "sample_output": "{\"action\": \"build_robot\", \"robot_name\": \"scout\", \"archetype\": \"diff_drive\", \"nav_mode\": \"mapping\", \"_onb_route\": \"SINGLE_WRITER\"}",
+        "native_provider_used": true
+      },
+      "idle_bypass": {
+        "prompt": "Explain why joint limits matter without moving the arm.",
+        "plan_mode": "IDLE_PASSTHROUGH",
+        "plan_backend": "native",
+        "backend_requested": "constrained_json",
+        "backend_downgraded": true,
+        "backend_active_during_idle": false,
+        "backend_schema_during_idle": null,
+        "backend_activation_calls_during_idle": 0,
+        "filter_logits_calls_during_idle": 0,
+        "logits_processor_attached": false,
+        "suffix_tokens_added": 0,
+        "bare_ppl": 26.294055823485927,
+        "idle_ppl": 26.294055823485927,
+        "drift_pct": 0.0,
+        "max_loss_diff": 0.0,
+        "logits_max_abs_diff": 0.0,
+        "greedy_tokens_controlled": [
+          40997,
+          13388,
+          525,
+          2989
+        ],
+        "greedy_tokens_bare": [
+          40997,
+          13388,
+          525,
+          2989
+        ],
+        "greedy_tokens_match": true,
+        "pass": true
+      },
+      "security_override": {
+        "plan_mode": "SECURITY_OVERRIDE",
+        "plan_backend": "native",
+        "backend_requested": "constrained_json",
+        "backend_downgraded": true,
+        "constrained_backend_active": false,
+        "backend_activation_calls": 0,
+        "blocked_before_decode": true,
+        "pass": true
+      },
+      "pass": true
+    },
+    "unmerged_lora": {
+      "adapter_name": "smoke_adapter",
+      "adapter_kind": "runtime-bypass smoke adapter (dependency-free LoRABackend/MultiLoRALinear; NOT a task-accuracy PEFT LoRA)",
+      "task_lora_artifact_found": false,
+      "peft_installed": false,
+      "target_modules": [
+        "q_proj",
+        "v_proj"
+      ],
+      "n_wrapped_modules": 56,
+      "rank": 4,
+      "alpha": 4.0,
+      "active": {
+        "max_logit_diff": 0.1132650375366211,
+        "mean_logit_diff": 0.019830795004963875,
+        "logits_changed": true,
+        "active_latency_ms": 70.72366000000052,
+        "pass": true
+      },
+      "reset_idle_bypass": {
+        "bare_ppl": 26.294055823485927,
+        "idle_ppl": 26.294055823485927,
+        "idle_drift_pct": 0.0,
+        "max_loss_diff": 0.0,
+        "reset_logits_max_abs_diff": 0.0,
+        "post_restore_logits_max_abs_diff": 0.0,
+        "pass": true
+      },
+      "kv_cache_policy": {
+        "policies_available": [
+          "upper_layers_only",
+          "full_depth"
+        ],
+        "full_depth_stale_cache_rejected": true,
+        "full_depth_refresh_decision": {
+          "policy": "full_depth",
+          "reuse_prefill": false,
+          "requires_prefill_refresh": false,
+          "upper_layer_start": 0
+        },
+        "full_depth_refresh_prefill_ok": true,
+        "full_depth_refresh_logits_changed": true,
+        "upper_layers_only_decision": {
+          "policy": "upper_layers_only",
+          "reuse_prefill": true,
+          "requires_prefill_refresh": false,
+          "upper_layer_start": 0
+        },
+        "upper_layers_only_reused_prefill": true,
+        "upper_layers_only_logits_changed": true,
+        "prefill_disabled_verified": true,
+        "prefill_calls": 1,
+        "prefill_cache_length": 41,
+        "pass": true
+      },
+      "merge_checks": {
+        "merge_and_unload_called": false,
+        "has_merge_and_unload": false,
+        "merge_raises_policy_violation": true,
+        "all_wrappers_unmerged": true,
+        "merged_seen": false,
+        "pass": true
+      },
+      "security_override": {
+        "plan_mode": "SECURITY_OVERRIDE",
+        "plan_backend": "native",
+        "backend_requested": "lora",
+        "backend_downgraded": true,
+        "lora_adapter": null,
+        "direct_activate_security_override_blocked": true,
+        "lora_backend_active": false,
+        "blocked_before_activation": true,
+        "pass": true
+      },
+      "wrappers_restored": true,
+      "pass": true
+    },
+    "fp16_fairness": {
+      "dtype": "torch.float16",
+      "prompt_count": 10,
+      "n_tools_values": [
+        1,
+        4,
+        8,
+        16,
+        30
+      ],
+      "original_phase5_table": {
+        "source": "examples/semantic_audit/tool_prompt_scaling_v080.json",
+        "dtype": "float32",
+        "prefix_cache": false,
+        "onb_chatml_tokens_mean": 45.0,
+        "notes": "Original Phase 5 table was fp32, cold prefill (no prefix cache), constant 45.0-token ChatML user turn."
+      },
+      "onb_chatml_prompt_tokens_mean": 45.0,
+      "onb_prefill_plus_10_sensors_ms": {
+        "n": 10,
+        "mean": 28.977289400000217,
+        "p50": 28.9847197499995,
+        "p95": 29.28058482500075
+      },
+      "prefix_cache_note": "Warm static prefix cache pre-fills the ChatML system+tools prefix once; marginal TTFT covers only the user suffix prefill + first-token decode. Persistent KV bytes are the resident prefix cache (K+V, fp16). Cache cloning/cropping to attach the prefix is excluded from TTFT.",
+      "rows": [
+        {
+          "n_tools": 1,
+          "prefix_tokens": 80,
+          "suffix_tokens_mean": 24.0,
+          "full_prompt_tokens_mean": 104.0,
+          "kv_cache_tokens": 80,
+          "kv_cache_bytes": 2293760,
+          "kv_cache_mib": 2.1875,
+          "kv_cache_bytes_per_token": 28672.0,
+          "onb_prefill_plus_10_sensors_ms": {
+            "n": 10,
+            "mean": 28.977289400000217,
+            "p50": 28.9847197499995,
+            "p95": 29.28058482500075
+          },
+          "cold_tool_ttft_ms": {
+            "n": 10,
+            "mean": 28.184171600000063,
+            "p50": 28.246957000001238,
+            "p95": 28.44928625000076
+          },
+          "warm_prefix_tool_ttft_ms": {
+            "n": 10,
+            "mean": 30.856714999999827,
+            "p50": 30.88289824999979,
+            "p95": 31.23883597500008
+          },
+          "cold_speedup_vs_onb": 0.9726296759834221,
+          "warm_speedup_vs_onb": 1.0648585716233208,
+          "warm_ms_saved_vs_cold": -2.672543399999764,
+          "warm_pct_saved_vs_cold": -9.482426653972539,
+          "prefix_suffix_token_concat_exact": true,
+          "cold_warm_greedy_token_match_rate": 1.0,
+          "warm_vs_cold_max_logit_diff": 0.05712890625
+        },
+        {
+          "n_tools": 4,
+          "prefix_tokens": 199,
+          "suffix_tokens_mean": 24.0,
+          "full_prompt_tokens_mean": 223.0,
+          "kv_cache_tokens": 199,
+          "kv_cache_bytes": 5705728,
+          "kv_cache_mib": 5.44140625,
+          "kv_cache_bytes_per_token": 28672.0,
+          "onb_prefill_plus_10_sensors_ms": {
+            "n": 10,
+            "mean": 28.977289400000217,
+            "p50": 28.9847197499995,
+            "p95": 29.28058482500075
+          },
+          "cold_tool_ttft_ms": {
+            "n": 10,
+            "mean": 37.518313050000174,
+            "p50": 37.62729950000043,
+            "p95": 38.184255225000285
+          },
+          "warm_prefix_tool_ttft_ms": {
+            "n": 10,
+            "mean": 30.92056545000013,
+            "p50": 30.977269500000126,
+            "p95": 31.21888222499996
+          },
+          "cold_speedup_vs_onb": 1.2947488818605613,
+          "warm_speedup_vs_onb": 1.0670620368653219,
+          "warm_ms_saved_vs_cold": 6.597747600000044,
+          "warm_pct_saved_vs_cold": 17.585405802247323,
+          "prefix_suffix_token_concat_exact": true,
+          "cold_warm_greedy_token_match_rate": 1.0,
+          "warm_vs_cold_max_logit_diff": 0.12890625
+        },
+        {
+          "n_tools": 8,
+          "prefix_tokens": 369,
+          "suffix_tokens_mean": 24.0,
+          "full_prompt_tokens_mean": 393.0,
+          "kv_cache_tokens": 369,
+          "kv_cache_bytes": 10579968,
+          "kv_cache_mib": 10.08984375,
+          "kv_cache_bytes_per_token": 28672.0,
+          "onb_prefill_plus_10_sensors_ms": {
+            "n": 10,
+            "mean": 28.977289400000217,
+            "p50": 28.9847197499995,
+            "p95": 29.28058482500075
+          },
+          "cold_tool_ttft_ms": {
+            "n": 10,
+            "mean": 66.9284129499994,
+            "p50": 67.09892050000033,
+            "p95": 67.92273767499832
+          },
+          "warm_prefix_tool_ttft_ms": {
+            "n": 10,
+            "mean": 30.657395049999714,
+            "p50": 30.808244999999346,
+            "p95": 31.46843637500023
+          },
+          "cold_speedup_vs_onb": 2.3096850787568455,
+          "warm_speedup_vs_onb": 1.0579800831888535,
+          "warm_ms_saved_vs_cold": 36.271017899999684,
+          "warm_pct_saved_vs_cold": 54.193751653870656,
+          "prefix_suffix_token_concat_exact": true,
+          "cold_warm_greedy_token_match_rate": 1.0,
+          "warm_vs_cold_max_logit_diff": 0.111328125
+        },
+        {
+          "n_tools": 16,
+          "prefix_tokens": 711,
+          "suffix_tokens_mean": 24.0,
+          "full_prompt_tokens_mean": 735.0,
+          "kv_cache_tokens": 711,
+          "kv_cache_bytes": 20385792,
+          "kv_cache_mib": 19.44140625,
+          "kv_cache_bytes_per_token": 28672.0,
+          "onb_prefill_plus_10_sensors_ms": {
+            "n": 10,
+            "mean": 28.977289400000217,
+            "p50": 28.9847197499995,
+            "p95": 29.28058482500075
+          },
+          "cold_tool_ttft_ms": {
+            "n": 10,
+            "mean": 115.46380814999945,
+            "p50": 115.49381374999967,
+            "p95": 117.90369352499991
+          },
+          "warm_prefix_tool_ttft_ms": {
+            "n": 10,
+            "mean": 32.996033900000654,
+            "p50": 31.713867750001512,
+            "p95": 38.681418674999435
+          },
+          "cold_speedup_vs_onb": 3.984631086646724,
+          "warm_speedup_vs_onb": 1.1386860049097762,
+          "warm_ms_saved_vs_cold": 82.4677742499988,
+          "warm_pct_saved_vs_cold": 71.42305071288193,
+          "prefix_suffix_token_concat_exact": true,
+          "cold_warm_greedy_token_match_rate": 1.0,
+          "warm_vs_cold_max_logit_diff": 0.0625
+        },
+        {
+          "n_tools": 30,
+          "prefix_tokens": 1269,
+          "suffix_tokens_mean": 24.0,
+          "full_prompt_tokens_mean": 1293.0,
+          "kv_cache_tokens": 1269,
+          "kv_cache_bytes": 36384768,
+          "kv_cache_mib": 34.69921875,
+          "kv_cache_bytes_per_token": 28672.0,
+          "onb_prefill_plus_10_sensors_ms": {
+            "n": 10,
+            "mean": 28.977289400000217,
+            "p50": 28.9847197499995,
+            "p95": 29.28058482500075
+          },
+          "cold_tool_ttft_ms": {
+            "n": 10,
+            "mean": 209.5285129500006,
+            "p50": 209.36714250000142,
+            "p95": 211.4123742500004
+          },
+          "warm_prefix_tool_ttft_ms": {
+            "n": 10,
+            "mean": 31.92521634999928,
+            "p50": 31.887841250000548,
+            "p95": 32.32118014999905
+          },
+          "cold_speedup_vs_onb": 7.230783737487848,
+          "warm_speedup_vs_onb": 1.101732322485589,
+          "warm_ms_saved_vs_cold": 177.6032966000013,
+          "warm_pct_saved_vs_cold": 84.76330695974656,
+          "prefix_suffix_token_concat_exact": true,
+          "cold_warm_greedy_token_match_rate": 1.0,
+          "warm_vs_cold_max_logit_diff": 0.1171875
+        }
+      ],
+      "pass": true
+    },
+    "notes": [
+      "Runtime-bypass smoke checks (constrained_json idle/security, unmerged lora reset/idle/security) are separated from task-accuracy benchmarks.",
+      "The LoRA adapter is a deterministic runtime-bypass smoke adapter (NOT a task-accuracy PEFT LoRA).",
+      "Original Phase 5 table was fp32, cold prefill (no prefix cache), constant 45.0-token ChatML user turn.",
+      "Warm static prefix cache reports marginal per-turn TTFT plus persistent KV-cache token/memory footprint."
+    ],
+    "active_sample_output": "{\"action\": \"build_robot\", \"robot_name\": \"scout\", \"archetype\": \"diff_drive\", \"nav_mode\": \"mapping\", \"_onb_route\": \"SINGLE_WRITER\"}"
   },
   "routing_and_safety": {
     "source": "examples/semantic_audit/semantic_rollout_federation_report.json",
