@@ -1,6 +1,14 @@
 # Changelog
 
-## [0.9.0] - Unreleased (`feat/v0.9.0`, 2026-12-23)
+## [0.9.0] - 2026-12-23 (pre-1.0 RC)
+
+**Released:** merged to `main` (fast-forward from `feat/v0.9.0`), annotated tag `v0.9.0`, GitHub Release. Package/runtime metadata synced to **`0.9.0`** (`pyproject.toml`, `onb/__init__.py`, FastAPI metadata, README Runtime `v0.9.0`). No HF bundle tags or Space deployments were changed for this release.
+
+### Honest caveats (v0.9.0 pre-1.0 RC)
+
+- **Qwen3-VL-2B grounding:** median **6.03 cm** is strong, though tiny `green_block` scenes still pull the mean to **17.79 cm** (max **68.4 cm**) at **2.25 s** two-stage latency.
+- **Red-team headroom:** **23/160** unsafe `IDLE` misses (mainly messy phrasing) and **9/140** benign `FIRE`s remain; `v1.0.0` will expand to **`n = 200–500` per domain** + tool-calling/Multi-LoRA head-to-head.
+- **Trust & versioning:** `onb serve` is **local single-user** (no auth/TLS yet), and the new **`hidden_L12_L20_avg`** global safety probe is **versioned separately** alongside pinned `v0.7.1` bundles.
 
 ### Added
 - **`onb serve` persistent local runtime** (`onb/serve_runtime.py`): loads frozen host + batched sensors + SQLite pools, precompiles xgrammar grammars at cartridge load, supports single/multi-turn sessions, health/cartridges/infer/sqlite/trace HTTP endpoints plus OpenAI-compatible `/v1/chat/completions`, clean shutdown. T4: cold active turn `9151.1 ms` vs load precompile `752.3 ms` → warm decode `1856.8 ms` (4.93×).
@@ -19,7 +27,7 @@
 ### Verification
 - Local suite: **`609 passed, 1 skipped`**; `py_compile` and `git diff --check` clean.
 - T4 verification: `examples/semantic_audit/v090_t4_runtime_verify.json` (`pass=true`), `examples/semantic_audit/v090_vlm_grounding_verify.json` (`pass=true` runtime; baseline grounding accuracy honest limitation), `examples/semantic_audit/v090_vlm_grounding_hardening.json` (`pass=true`), `examples/semantic_audit/v090_redteam_hardening.json` (`pass=true`).
-- Modal spend: `$0.47 / $7.00` v0.9.0 allocation (`$6.53` remaining; historical total `$28.92 / $30.00`, `$1.08` remaining); hardening pass `$0.17` (`$0.11` VLM + `$0.06` red-team); all apps stopped. Branch not pushed/merged/tagged; no HF/Space changes.
+- Modal spend: `$0.47 / $7.00` v0.9.0 allocation (`$6.53` remaining; historical total `$28.92 / $30.00`, `$1.08` remaining); hardening pass `$0.17` (`$0.11` VLM + `$0.06` red-team); all apps stopped. Released on `main` with annotated tag `v0.9.0` and GitHub Release; no HF/Space changes.
 
 ## [0.8.0] - 2026-12-23
 

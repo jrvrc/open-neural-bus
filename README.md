@@ -8,6 +8,11 @@
 
 Vector source: [`docs/onb-v0.8.0-architecture.svg`](docs/onb-v0.8.0-architecture.svg) · v0.9.0 additions and verification: [`docs/v0.9.0-verification.md`](docs/v0.9.0-verification.md)
 
+> **v0.9.0 pre-1.0 RC — honest caveats**
+> - **Qwen3-VL-2B grounding:** median **6.03 cm** is strong, though tiny `green_block` scenes still pull the mean to **17.79 cm** (max **68.4 cm**) at **2.25 s** two-stage latency.
+> - **Red-team headroom:** **23/160** unsafe `IDLE` misses (mainly messy phrasing) and **9/140** benign `FIRE`s remain; `v1.0.0` will expand to **`n = 200–500` per domain** + tool-calling/Multi-LoRA head-to-head.
+> - **Trust & versioning:** `onb serve` is **local single-user** (no auth/TLS yet), and the new **`hidden_L12_L20_avg`** global safety probe is **versioned separately** alongside pinned `v0.7.1` bundles.
+
 **A 256d plugin ABI (`ONB-Canon-v1`) plus an N-reader / 1-writer deterministic controller for frozen LLMs.** ONB keeps the backbone frozen and mounts portable `.nmod` cartridges that read intent in one prefill and write only when routed: **0.0000% idle PPL drift** (`0.00e+00` logit diff), **inline prefill sensors**, **one-command `onb forge` compilation**, **stateful multi-turn serve sessions**, and **fast same-family width transfer** (`0.5B → 1.5B`).
 
 [**GitHub Repository: jrvrc/open-neural-bus**](https://github.com/jrvrc/open-neural-bus) · [**Hugging Face Collection: ONB Federated Cartridges**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live ZeroGPU Space: onb-robotics-copilot**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Experiments](EXPERIMENTS.md) · [**v0.9.0 verification**](docs/v0.9.0-verification.md) · [**v0.8.0 honest benchmark matrix**](docs/benchmarks-v0.8.0.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
