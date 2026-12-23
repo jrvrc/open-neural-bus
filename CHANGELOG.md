@@ -1,6 +1,8 @@
 # Changelog
 
-## [0.8.0] - Unreleased (`feat/v0.8.0`, 2026-12-23)
+## [0.8.0] - 2026-12-23
+
+**Released:** merged to `main`, annotated tag `v0.8.0`, GitHub Release. No HF bundle tags or Space deployments were changed for this release.
 
 ### Added
 - **Phase 5 honest benchmark matrix:** reproducible CPU aggregator `scripts/build_v080_benchmark_matrix.py` emits `examples/semantic_audit/benchmark_matrix_v080.json` and [`docs/benchmarks-v0.8.0.md`](docs/benchmarks-v0.8.0.md) covering Regex-Only Control, bare Qwen + system prompt/tool calling, 10-sensor 4-bucket adversarial split + lexicon-containing benign-neutral FPR, declarative v0.7.0→v0.7.1 probes, raw + routed 5×5 matrices, `SECURITY_OVERRIDE` dominance, zero-drift PPL, negative results, failed hypotheses and v0.7.0/v0.7.1 breakthroughs. Every number links to a committed report artifact.
@@ -12,7 +14,7 @@
 
 ### Verification
 - Local suite: **`572 passed, 1 skipped`**; `py_compile` and `git diff --check` clean.
-- Modal v0.8.0 spend: **`$0.32 / $7.00`** allocation (`$0.05` Phase 5 + `$0.27` pre-merge runtime verification across 7 logged attempts / 14.2 min T4; total historical ledger `$28.45 / $30.00`, `$1.55` remaining); no surviving Modal app. Branch not yet pushed/merged and no HF/Space deployment performed.
+- Modal v0.8.0 spend: **`$0.32 / $7.00`** allocation (`$0.05` Phase 5 + `$0.27` pre-merge runtime verification across 7 logged attempts / 14.2 min T4; total historical ledger `$28.45 / $30.00`, `$1.55` remaining); no surviving Modal app. Package/runtime version synced to `0.8.0` (`pyproject.toml`, `onb/__init__.py`, FastAPI metadata, README); HF bundle tags and Spaces untouched.
 
 ## [0.7.1] - 2026-12-22
 
