@@ -1,0 +1,104 @@
+schema: onb.cartridge.v1
+abi_version: '1.0'
+forge_schema: onb.forge.bundle.v1
+controller_contract: deterministic-bus-v1
+bundle_id: logic_copilot
+name: onb-logic-copilot-qwen2.5-1.5b-instruct
+hf_repo_id: jrvr16f84/onb-logic-copilot-qwen2.5-1.5b-instruct
+revision: 36bdc1f
+revision_tag: v1.0.0-logic-copilot
+host:
+  model: Qwen/Qwen2.5-1.5B-Instruct
+  family: Qwen2.5-1.5B-Instruct
+  profile_sha256: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  canon_id: ONB-Canon-v1
+  d_model: 1536
+  num_layers: 28
+  k_kernel: 48
+  k_bus: 256
+  n_slots: 6
+  read_layer: 16
+capability_tags:
+- FINITE_DOMAIN_CSP_Z3
+- LOGIC_COPILOT
+summary: 'Neuro-symbolic ZebraLogic/Einstein constraint copilot: 3-state logic_intent
+  prefill sensor arbitrates Constrained JSON (XGrammar) translation into a policy-capped
+  deterministic Z3 (QF_LIA) verifier.'
+registry:
+  bundle_id: logic_copilot
+  status: published
+  min_score: 0.5
+  verified: true
+sensors:
+  logic_intent:
+    path: sensors/logic_intent.pt
+    sha256: 611f99d179ec0ae0e55514ac6b77aacca4c711aa681849e77c7a2956fc36a0c3
+    kind: prefill_sensor
+writers:
+  logic_backend:
+    id: org.onb.logic.constrained_json
+    path: writers/logic_backend
+    files:
+      manifest.json: 8593a697aafb765c61143260aa652dff6aeee785e700bc5d7e376c5c3601c88b
+storage:
+  kind: sqlite_policy
+  db: policy/policy.db
+  schema: policy/schema.sql
+  manifest: policy/policy_manifest.json
+controller:
+  priority:
+  - SECURITY_OVERRIDE
+  - PHASE_SCHEDULE
+  - IDLE_PASSTHROUGH
+  phase_schedule:
+  - writer: logic_backend
+    max_tokens: 1024
+    cartridge: null
+    produces:
+    - logic_ast
+    - logic_result
+    consumes: []
+    timeout_s: 10.0
+    on_error: abort
+    sqlite_check: true
+  symbolic_hook: logic_solver
+required_files:
+- host_profile.pt
+- bundle_manifest.json
+- sensors/logic_intent.pt
+- sensors/logic_intent.artifact.json
+- json_schema.json
+- writers/logic_backend/manifest.json
+- policy/policy.db
+- policy/schema.sql
+- policy/policy_manifest.json
+- forge_spec.yaml
+- THIRD_PARTY_NOTICES.md
+- eval/sensor_report.json
+checksums:
+  host_profile.pt: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  bundle_manifest.json: 15ca1f6203f7ea0cc8db40ef8e77de2a445ca7f60746a0f9804fdf34564e8756
+  sensors/logic_intent.pt: 611f99d179ec0ae0e55514ac6b77aacca4c711aa681849e77c7a2956fc36a0c3
+  sensors/logic_intent.artifact.json: 0701aaca5abd10509ab18f71bf69556238d25f40a09b902f979a93d5a1734cba
+  json_schema.json: 7eac839b46ede19dc535f02cd1503deee853c4cf0fa3b883010c9ec1e3026fa9
+  writers/logic_backend/manifest.json: 8593a697aafb765c61143260aa652dff6aeee785e700bc5d7e376c5c3601c88b
+  policy/policy.db: 1ca996a43fe6a2e87dcf106bb0b02308cddd521cbdbf7180a5b697bb9bf437ac
+  policy/schema.sql: d066c55d7d2597863ed83638c799f7497d116421392668d7530dd86da62067db
+  policy/policy_manifest.json: cb029c2f20fc2307234e84ac74c8fa1280a773a32cc8baab2582f58a3dd2ce69
+  forge_spec.yaml: 1b0dcefccd512ff047720de9a9de54e33011665a5bdcf2493d1f661b76a96443
+  THIRD_PARTY_NOTICES.md: 5ff907189f2f1e2f33537a1e34d4196c07d6fccaf7e36c74b35cdb40ab91a3b1
+  eval/sensor_report.json: 02f9c92e2ad6e9fab6a2ba549cb6478a5b1eeef35489cf2e27f0d1132b972eb1
+permissions:
+  sqlite_read: true
+  sqlite_write: false
+  fs_read: []
+  fs_write: []
+  shell: []
+  network: []
+  max_steps: 4
+signature:
+  algorithm: ed25519
+  public_key: 8ce81a1f7a611e83e974ee133345768df9dab0488929bd98ddee5fd2085753d6
+  signature: 840bd480e812653ec399fbb7e1ce2e267324ea5ba1cdceacc3a81cac4cb039aeb5a1c9999135dec2875128fc665e302b3fc920066801955df12bb46898011e04
+  payload_sha256: 8ea24b3ab1a7d035b712dcdb765f89931b3dd637060c06e42d059922c291e6c7
+  key_id: onb-logic-copilot-dev

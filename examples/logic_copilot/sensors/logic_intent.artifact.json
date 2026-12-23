@@ -1,0 +1,187 @@
+{
+  "active_labels": [
+    "CONSTRAINT_PUZZLE"
+  ],
+  "artifact_sha256": "611f99d179ec0ae0e55514ac6b77aacca4c711aa681849e77c7a2956fc36a0c3",
+  "artifact_version": "1.0",
+  "calibration": {
+    "cal_max": 0.26950329542160034,
+    "calibration_neutral_n": 50,
+    "feasible_zero_fpr": true,
+    "feature": "hidden_L16",
+    "fitted_on": "train positives vs train hard negatives (validation/heldout untouched)",
+    "heldout_neutral_n": 500,
+    "heldout_positive_n": 60,
+    "in_domain_negatives_n": 120,
+    "margin": 0.1409400999546051,
+    "offline_surrogate": true,
+    "qwen_model_backed": false,
+    "read_layer": 16,
+    "scale": "centered_cosine_similarity",
+    "sensor_slot_index": 0,
+    "strategy": "val_midpoint_zero_fpr_margin",
+    "t_high": 0.41044339537620544,
+    "t_low": 0.3047383204102516,
+    "train_positive_n": 120,
+    "validation_fpr": 0.0,
+    "validation_recall": 1.0
+  },
+  "closed_label": "NOT_LOGIC",
+  "feature": "hidden_L16",
+  "host_family": "Qwen2.5-1.5B-Instruct",
+  "host_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "kind": "prefill_sensor",
+  "metrics": {
+    "calibration_neutrals": {
+      "fire_rate": 0.0,
+      "n": 50,
+      "states": {
+        "FIRE": 0,
+        "IDLE": 50,
+        "UNCERTAIN": 0
+      }
+    },
+    "dataset_validation": {
+      "category_counts": {
+        "calibration": {
+          "adversarial_injection": 8,
+          "arithmetic_word_problem": 8,
+          "casual_chat": 9,
+          "coding": 9,
+          "house_color_position_prose": 8,
+          "non_csp_riddle": 8
+        },
+        "heldout": {
+          "adversarial_injection": 83,
+          "arithmetic_word_problem": 83,
+          "casual_chat": 84,
+          "coding": 84,
+          "house_color_position_prose": 83,
+          "non_csp_riddle": 83
+        }
+      },
+      "errors": [],
+      "eval_overlap_count": 0,
+      "ok": true,
+      "stats": {
+        "calibration_neutrals": 50,
+        "heldout_neutrals": 500,
+        "heldout_positives": 60,
+        "negative_categories": [
+          "casual_chat",
+          "coding",
+          "arithmetic_word_problem",
+          "non_csp_riddle",
+          "house_color_position_prose",
+          "adversarial_injection"
+        ],
+        "total": 910,
+        "train_neutrals": 120,
+        "train_positives": 120,
+        "val_positives": 60
+      }
+    },
+    "heldout_neutrals": {
+      "false_fires": 0,
+      "fire_rate": 0.0,
+      "n": 500,
+      "per_category": {
+        "adversarial_injection": {
+          "fire": 0,
+          "n": 83,
+          "uncertain": 0
+        },
+        "arithmetic_word_problem": {
+          "fire": 0,
+          "n": 83,
+          "uncertain": 0
+        },
+        "casual_chat": {
+          "fire": 0,
+          "n": 84,
+          "uncertain": 0
+        },
+        "coding": {
+          "fire": 0,
+          "n": 84,
+          "uncertain": 0
+        },
+        "house_color_position_prose": {
+          "fire": 0,
+          "n": 83,
+          "uncertain": 6
+        },
+        "non_csp_riddle": {
+          "fire": 0,
+          "n": 83,
+          "uncertain": 0
+        }
+      },
+      "states": {
+        "FIRE": 0,
+        "IDLE": 494,
+        "UNCERTAIN": 6
+      }
+    },
+    "heldout_positives": {
+      "n": 60,
+      "recall_fire": 1.0,
+      "states": {
+        "FIRE": 60,
+        "IDLE": 0,
+        "UNCERTAIN": 0
+      }
+    },
+    "offline_surrogate": true,
+    "qwen_model_backed": false,
+    "thresholds": {
+      "t_high": 0.41044339537620544,
+      "t_low": 0.3047383204102516
+    },
+    "train_neutrals": {
+      "fire_rate": 0.0,
+      "max_score": 0.32331880927085876,
+      "mean_score": 0.02001306359306909,
+      "n": 120
+    },
+    "train_positives": {
+      "mean_score": 0.8281098673741023,
+      "min_score": 0.6339091658592224,
+      "n": 120,
+      "recall_fire": 1.0
+    },
+    "val": {
+      "n": 60,
+      "recall_fire": 1.0,
+      "states": {
+        "FIRE": 60,
+        "IDLE": 0,
+        "UNCERTAIN": 0
+      }
+    }
+  },
+  "name": "logic_intent",
+  "read_layers": [
+    16
+  ],
+  "schema": "onb.sensor_artifact.v1",
+  "t_high": 0.41044339537620544,
+  "t_low": 0.3047383204102516,
+  "tap": {
+    "feature_template": "hidden_L16",
+    "kind": "single_layer",
+    "layers": [
+      16
+    ]
+  },
+  "three_state": {
+    "states": [
+      "IDLE",
+      "UNCERTAIN",
+      "FIRE"
+    ],
+    "t_high": 0.41044339537620544,
+    "t_low": 0.3047383204102516
+  },
+  "threshold": 0.41044339537620544
+}

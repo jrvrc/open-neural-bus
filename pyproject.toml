@@ -24,6 +24,7 @@ devops = ["pint>=0.23", "sympy>=1.12", "graphviz>=0.20"]
 # Optional execution backends / v0.9.0 features (lazy imports; CPU core install stays small).
 constrained-json = ["xgrammar>=0.1.10", "outlines>=0.1.11"]
 permissions = ["cryptography>=42.0"]
+logic = ["z3-solver>=4.12"]
 vlm = [
     "transformers>=4.57.0",
     "torchvision>=0.20.0",

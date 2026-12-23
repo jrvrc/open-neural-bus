@@ -1,0 +1,35 @@
+name: onb-logic-copilot-qwen2.5-1.5b-instruct
+base_model: Qwen/Qwen2.5-1.5B-Instruct
+chat_template: auto
+writer_steps: 1
+sensor_steps: 250
+sensors:
+- name: logic_intent
+  span_mode: last_user_token
+  classes:
+    CONSTRAINT_PUZZLE:
+      train:
+      - Solve this [SPAN]logic puzzle[/SPAN] with three houses and distinct colors.
+      - Use the [SPAN]clues[/SPAN] to determine the unique arrangement of four positions.
+      - 'ZebraLogic: assign three distinct pets and drinks to [SPAN]three houses[/SPAN]
+        in a row.'
+      - 'Einstein riddle with [SPAN]four houses[/SPAN]: deduce every attribute from
+        the clues.'
+      - Find the unique assignment for this [SPAN]constraint satisfaction puzzle[/SPAN]
+        with five slots.
+      - Complete this [SPAN]logic grid[/SPAN] using every positional clue exactly
+        once.
+      heldout:
+      - Deduce the unique placement in this [SPAN]constraint puzzle[/SPAN] with four
+        rooms.
+      - Given these clues about [SPAN]five houses in a row[/SPAN], find the one valid
+        arrangement.
+  negative_labels:
+  - NOT_LOGIC
+writers:
+- name: org.onb.logic.constrained_json
+  steps: 1
+  examples:
+  - text: 'Logic request: Solve this [SPAN]logic puzzle[/SPAN] with three houses.'
+    target: '{"_onb_route":"PHASE_SCHEDULE"}<|im_end|>'
+    split: train

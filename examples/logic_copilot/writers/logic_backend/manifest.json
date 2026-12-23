@@ -1,0 +1,11 @@
+{
+  "backend": "constrained_json",
+  "has_native_weights": false,
+  "kind": "constrained_json",
+  "module_id": "org.onb.logic.constrained_json",
+  "notes": "Logic Copilot has no native residual writer weights: active turns are decoded as Constrained JSON ASTs and executed by the deterministic Python/Z3 logic_solver tool under the signed permission manifest.",
+  "onb_spec": "1.0.0",
+  "provider": "xgrammar",
+  "schema_file": "json_schema.json",
+  "tool": "logic_solver"
+}

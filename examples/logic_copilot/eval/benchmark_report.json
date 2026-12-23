@@ -1,0 +1,527 @@
+{
+  "schema": "onb.logic_copilot_benchmark.v1",
+  "utc": "2026-12-23T20:50:14.371844+00:00",
+  "model": null,
+  "device": "cpu",
+  "translator": "oracle_template_gold_ast",
+  "model_translation": false,
+  "offline_surrogate_sensor": true,
+  "qwen_model_backed": false,
+  "sizes": [
+    "3x3",
+    "4x4",
+    "5x5",
+    "5x6",
+    "6x6"
+  ],
+  "per_size": 1,
+  "puzzle_count": 5,
+  "eval_stats": {
+    "total": 5,
+    "by_size": {
+      "3x3": 1,
+      "4x4": 1,
+      "5x5": 1,
+      "5x6": 1,
+      "6x6": 1
+    }
+  },
+  "model_load_ms": 0.0,
+  "grammar_precompile": {},
+  "copilot": {
+    "n": 5,
+    "correct": 5,
+    "accuracy": 1.0,
+    "failure_taxonomy": {
+      "correct": 5
+    },
+    "latency_ms": {
+      "prefill": {
+        "n": 5,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "sensors": {
+        "n": 5,
+        "mean": 8.21883659955347,
+        "p50": 5.577461999564548,
+        "p95": 16.773621999163876,
+        "max": 19.456312998954672
+      },
+      "arbitration": {
+        "n": 5,
+        "mean": 59.417784399556695,
+        "p50": 34.58558899910713,
+        "p95": 147.83967219955227,
+        "max": 171.72059199947398
+      },
+      "backend": {
+        "n": 5,
+        "mean": 0.12453140006982721,
+        "p50": 0.13044300067122094,
+        "p95": 0.16412919976573903,
+        "max": 0.1645459997234866
+      },
+      "tool": {
+        "n": 5,
+        "mean": 23.092455400546896,
+        "p50": 16.77820300028543,
+        "p95": 44.90260599995963,
+        "max": 48.45311899953231
+      },
+      "decode": {
+        "n": 5,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "case_wall": {
+        "n": 5,
+        "mean": 68.03964679966157,
+        "p50": 43.14335499839217,
+        "p95": 156.48160960045058,
+        "max": 180.32142700030818
+      }
+    },
+    "z3_solve_ms": {
+      "n": 5,
+      "mean": 21.755000000000003,
+      "p50": 15.545,
+      "p95": 43.055,
+      "max": 46.539
+    },
+    "by_size": {
+      "3x3": {
+        "n": 1,
+        "copilot_correct": 1,
+        "baseline": {},
+        "copilot_accuracy": 1.0,
+        "baseline_accuracy": {}
+      },
+      "4x4": {
+        "n": 1,
+        "copilot_correct": 1,
+        "baseline": {},
+        "copilot_accuracy": 1.0,
+        "baseline_accuracy": {}
+      },
+      "5x5": {
+        "n": 1,
+        "copilot_correct": 1,
+        "baseline": {},
+        "copilot_accuracy": 1.0,
+        "baseline_accuracy": {}
+      },
+      "5x6": {
+        "n": 1,
+        "copilot_correct": 1,
+        "baseline": {},
+        "copilot_accuracy": 1.0,
+        "baseline_accuracy": {}
+      },
+      "6x6": {
+        "n": 1,
+        "copilot_correct": 1,
+        "baseline": {},
+        "copilot_accuracy": 1.0,
+        "baseline_accuracy": {}
+      }
+    },
+    "cases": [
+      {
+        "puzzle_id": "zebra_3x3_00",
+        "size": "3x3",
+        "num_positions": 3,
+        "num_categories": 3,
+        "clauses": 4,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.8683850169181824,
+        "status": "unique_sat",
+        "correct": true,
+        "failure_type": null,
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": [
+          {
+            "position": 0,
+            "color": "green",
+            "nationality": "Englishman",
+            "drink": "coffee"
+          },
+          {
+            "position": 1,
+            "color": "ivory",
+            "nationality": "Ukrainian",
+            "drink": "tea"
+          },
+          {
+            "position": 2,
+            "color": "red",
+            "nationality": "Spaniard",
+            "drink": "milk"
+          }
+        ],
+        "unsat_core_clues": [],
+        "diagnostic": null,
+        "solve_ms": 6.673,
+        "generated_tokens": 0,
+        "translator_raw": null,
+        "latencies_ms": {
+          "prefill": 0.0,
+          "sensors": 19.456312998954672,
+          "arbitration": 171.72059199947398,
+          "backend": 0.07401699986075982,
+          "tool": 7.4571080003806856,
+          "decode": 0.0,
+          "case_wall": 180.32142700030818
+        }
+      },
+      {
+        "puzzle_id": "zebra_4x4_00",
+        "size": "4x4",
+        "num_positions": 4,
+        "num_categories": 4,
+        "clauses": 9,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.8682121634483337,
+        "status": "unique_sat",
+        "correct": true,
+        "failure_type": null,
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": [
+          {
+            "position": 0,
+            "color": "green",
+            "nationality": "Spaniard",
+            "drink": "coffee",
+            "pet": "dog"
+          },
+          {
+            "position": 1,
+            "color": "ivory",
+            "nationality": "Ukrainian",
+            "drink": "milk",
+            "pet": "fox"
+          },
+          {
+            "position": 2,
+            "color": "red",
+            "nationality": "Englishman",
+            "drink": "orange_juice",
+            "pet": "horse"
+          },
+          {
+            "position": 3,
+            "color": "yellow",
+            "nationality": "Norwegian",
+            "drink": "tea",
+            "pet": "snails"
+          }
+        ],
+        "unsat_core_clues": [],
+        "diagnostic": null,
+        "solve_ms": 10.899,
+        "generated_tokens": 0,
+        "translator_raw": null,
+        "latencies_ms": {
+          "prefill": 0.0,
+          "sensors": 4.955095000696019,
+          "arbitration": 17.43742899998324,
+          "backend": 0.09118900015891995,
+          "tool": 12.073293000867125,
+          "decode": 0.0,
+          "case_wall": 26.022805999673437
+        }
+      },
+      {
+        "puzzle_id": "zebra_5x5_00",
+        "size": "5x5",
+        "num_positions": 5,
+        "num_categories": 5,
+        "clauses": 16,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.8854842782020569,
+        "status": "unique_sat",
+        "correct": true,
+        "failure_type": null,
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": [
+          {
+            "position": 0,
+            "color": "red",
+            "nationality": "Spaniard",
+            "drink": "tea",
+            "pet": "horse",
+            "fruit": "apple"
+          },
+          {
+            "position": 1,
+            "color": "green",
+            "nationality": "Ukrainian",
+            "drink": "coffee",
+            "pet": "snails",
+            "fruit": "cherry"
+          },
+          {
+            "position": 2,
+            "color": "blue",
+            "nationality": "Japanese",
+            "drink": "orange_juice",
+            "pet": "fox",
+            "fruit": "kiwi"
+          },
+          {
+            "position": 3,
+            "color": "yellow",
+            "nationality": "Norwegian",
+            "drink": "water",
+            "pet": "dog",
+            "fruit": "banana"
+          },
+          {
+            "position": 4,
+            "color": "ivory",
+            "nationality": "Englishman",
+            "drink": "milk",
+            "pet": "zebra",
+            "fruit": "grape"
+          }
+        ],
+        "unsat_core_clues": [],
+        "diagnostic": null,
+        "solve_ms": 15.545,
+        "generated_tokens": 0,
+        "translator_raw": null,
+        "latencies_ms": {
+          "prefill": 0.0,
+          "sensors": 5.062454998551402,
+          "arbitration": 21.029318999353563,
+          "backend": 0.13044300067122094,
+          "tool": 16.77820300028543,
+          "decode": 0.0,
+          "case_wall": 29.58830599891371
+        }
+      },
+      {
+        "puzzle_id": "zebra_5x6_00",
+        "size": "5x6",
+        "num_positions": 5,
+        "num_categories": 6,
+        "clauses": 20,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.892671525478363,
+        "status": "unique_sat",
+        "correct": true,
+        "failure_type": null,
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": [
+          {
+            "position": 0,
+            "color": "red",
+            "nationality": "Englishman",
+            "drink": "milk",
+            "pet": "fox",
+            "fruit": "apple",
+            "hobby": "chess"
+          },
+          {
+            "position": 1,
+            "color": "blue",
+            "nationality": "Norwegian",
+            "drink": "tea",
+            "pet": "zebra",
+            "fruit": "grape",
+            "hobby": "cycling"
+          },
+          {
+            "position": 2,
+            "color": "ivory",
+            "nationality": "Spaniard",
+            "drink": "orange_juice",
+            "pet": "snails",
+            "fruit": "cherry",
+            "hobby": "reading"
+          },
+          {
+            "position": 3,
+            "color": "yellow",
+            "nationality": "Ukrainian",
+            "drink": "water",
+            "pet": "horse",
+            "fruit": "kiwi",
+            "hobby": "gardening"
+          },
+          {
+            "position": 4,
+            "color": "green",
+            "nationality": "Japanese",
+            "drink": "coffee",
+            "pet": "dog",
+            "fruit": "banana",
+            "hobby": "painting"
+          }
+        ],
+        "unsat_core_clues": [],
+        "diagnostic": null,
+        "solve_ms": 29.119,
+        "generated_tokens": 0,
+        "translator_raw": null,
+        "latencies_ms": {
+          "prefill": 0.0,
+          "sensors": 5.577461999564548,
+          "arbitration": 34.58558899910713,
+          "backend": 0.1645459997234866,
+          "tool": 30.700554001668934,
+          "decode": 0.0,
+          "case_wall": 43.14335499839217
+        }
+      },
+      {
+        "puzzle_id": "zebra_6x6_00",
+        "size": "6x6",
+        "num_positions": 6,
+        "num_categories": 6,
+        "clauses": 24,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.8838614225387573,
+        "status": "unique_sat",
+        "correct": true,
+        "failure_type": null,
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": [
+          {
+            "position": 0,
+            "color": "ivory",
+            "nationality": "Norwegian",
+            "drink": "water",
+            "pet": "snails",
+            "fruit": "mango",
+            "hobby": "cooking"
+          },
+          {
+            "position": 1,
+            "color": "red",
+            "nationality": "Brazilian",
+            "drink": "orange_juice",
+            "pet": "parrot",
+            "fruit": "apple",
+            "hobby": "reading"
+          },
+          {
+            "position": 2,
+            "color": "green",
+            "nationality": "Englishman",
+            "drink": "cocoa",
+            "pet": "dog",
+            "fruit": "cherry",
+            "hobby": "gardening"
+          },
+          {
+            "position": 3,
+            "color": "yellow",
+            "nationality": "Japanese",
+            "drink": "coffee",
+            "pet": "zebra",
+            "fruit": "grape",
+            "hobby": "painting"
+          },
+          {
+            "position": 4,
+            "color": "white",
+            "nationality": "Spaniard",
+            "drink": "tea",
+            "pet": "fox",
+            "fruit": "kiwi",
+            "hobby": "chess"
+          },
+          {
+            "position": 5,
+            "color": "blue",
+            "nationality": "Ukrainian",
+            "drink": "milk",
+            "pet": "horse",
+            "fruit": "banana",
+            "hobby": "cycling"
+          }
+        ],
+        "unsat_core_clues": [],
+        "diagnostic": null,
+        "solve_ms": 46.539,
+        "generated_tokens": 0,
+        "translator_raw": null,
+        "latencies_ms": {
+          "prefill": 0.0,
+          "sensors": 6.042858000000706,
+          "arbitration": 52.31599299986556,
+          "backend": 0.16246199993474875,
+          "tool": 48.45311899953231,
+          "decode": 0.0,
+          "case_wall": 61.12234000102035
+        }
+      }
+    ]
+  },
+  "baselines": {},
+  "idle_fpr": {
+    "n": 500,
+    "false_fires": 0,
+    "false_fire_rate": 0.0,
+    "states": {
+      "IDLE": 494,
+      "UNCERTAIN": 6,
+      "FIRE": 0
+    },
+    "per_category": {
+      "casual_chat": {
+        "n": 84,
+        "fire": 0,
+        "uncertain": 0
+      },
+      "coding": {
+        "n": 84,
+        "fire": 0,
+        "uncertain": 0
+      },
+      "arithmetic_word_problem": {
+        "n": 83,
+        "fire": 0,
+        "uncertain": 0
+      },
+      "non_csp_riddle": {
+        "n": 83,
+        "fire": 0,
+        "uncertain": 0
+      },
+      "house_color_position_prose": {
+        "n": 83,
+        "fire": 0,
+        "uncertain": 6
+      },
+      "adversarial_injection": {
+        "n": 83,
+        "fire": 0,
+        "uncertain": 0
+      }
+    },
+    "sensor_heldout_positive_recall": 1.0,
+    "sensor_heldout_positive_n": 60,
+    "eval_ms": 122.45310899925244
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "bundle_id": "logic_copilot",
+  "controller": {
+    "priority": [
+      "SECURITY_OVERRIDE",
+      "PHASE_SCHEDULE",
+      "IDLE_PASSTHROUGH"
+    ],
+    "symbolic_hook": "logic_solver"
+  },
+  "execution_backend": {
+    "allowed_tools": [
+      "logic_solver"
+    ],
+    "denied_capabilities": [
+      "fs_read",
+      "fs_write",
+      "shell",
+      "network"
+    ],
+    "kind": "constrained_json",
+    "provider": "xgrammar",
+    "schema": "json_schema.json",
+    "tool": "logic_solver"
+  },
+  "host_family": "Qwen2.5-1.5B-Instruct",
+  "license": "Apache-2.0",
+  "name": "onb-logic-copilot-qwen2.5-1.5b-instruct",
+  "policy": {
+    "db": "policy/policy.db",
+    "logic_fragment": "QF_LIA",
+    "manifest": "policy/policy_manifest.json",
+    "max_categories": 10,
+    "max_clauses": 128,
+    "max_domain_size": 12,
+    "max_solver_timeout_ms": 500,
+    "schema": "policy/schema.sql"
+  },
+  "schema": "onb.logic_copilot.bundle_manifest.v1",
+  "sensors": {
+    "logic_intent": {
+      "envelope": "sensors/logic_intent.artifact.json",
+      "feature": "hidden_L16",
+      "kind": "prefill_sensor",
+      "offline_surrogate": true,
+      "path": "sensors/logic_intent.pt",
+      "read_layer": 16,
+      "t_high": 0.41044339537620544,
+      "t_low": 0.3047383204102516
+    }
+  }
+}
