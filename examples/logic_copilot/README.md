@@ -19,45 +19,53 @@ SECURITY_OVERRIDE > PHASE_SCHEDULE (logic_copilot) > IDLE_PASSTHROUGH
    `cartridge.yaml`; permissions allow read-only policy SQLite + the `logic_solver`
    tool only (`fs_read=[]`, `fs_write=[]`, `shell=[]`, `network=[]`,
    `sqlite_write=false`).
-3. **Constrained JSON (XGrammar) compact translation decoder**
+3. **Per-clue Constrained JSON (XGrammar) micro-translation decoder**
    (`logic/translation.py`): Python deterministically parses the puzzle header
-   (`num_positions`, categories/values) and pre-numbers clues `[1] ... [N]`,
-   then compiles a **per-puzzle** compact JSON Schema with strict `enum`
-   constraints over every valid entity string (`value` when globally unique, else
-   `"Category:value"` pairs) and clue id `cid`, with an exact `constraints`
-   array count (full clue coverage; no early stop). The prompt documents every
-   operator/phrasing including symmetric `anywhere_right_of` /
-   `immediately_right_of` and `distance_eq`, preserves natural English
-   subject=`a`/object=`b` order, and requires constraints in cid order `1..N`.
-   The model emits only `{"constraints":[{"cid","op","a","b","k"}]}` using
-   self-explanatory operators (`same_entity`, `not_same_entity`, `adjacent`,
-   `anywhere_left_of`, `anywhere_right_of`, `immediately_left_of`,
-   `immediately_right_of`, `distance_eq`, `at_house_1_based`, ...). Python
-   attaches the categories table, maps `cid -> source_clue`, normalizes
-   1-based house positions to 0-indexed positions, and detects missing or
-   duplicate `cid`s.
-4. **SQLite policy envelope**: live-capped before Z3 is invoked
+   (`num_positions`, categories/values) and builds a shared compact prefix
+   (rules + `num_positions` + exact entity table) plus a **single-clue suffix**
+   `[cid] <clue>`. One dynamic single-clue schema (strict entity `enum`, 1–2
+   atomic constraints, no `cid` field) is compiled once per puzzle and reused
+   for every clue; the model emits only `{"constraints":[{"op","a","b","k"}]}`
+   (~20–35 tokens/clue) using self-explanatory operators (`same_entity`,
+   `not_same_entity`, `adjacent`, anywhere/immediately left/right,
+   `distance_eq`, `at_house_1_based`, `not_at_house_1_based`). Python attaches
+   `cid` deterministically (`100%` clue coverage by construction), maps
+   `cid -> source_clue`, normalizes 1-based house positions to 0-indexed
+   positions, and keeps the v3 monolithic path/tests intact.
+4. **Unmerged Layer-L LoRA + XGrammar composition** (`onb/backends/composition.py`,
+   `onb/backends/lora.py`): a compact PEFT-format LoRA trained strictly on
+   layers `17..27` (`L=16`; layers `0..16` stay 100% frozen) is loaded through
+   ONB's unmerged `LoRABackend` and composed with `ConstrainedJSONBackend` via
+   additive `ComposedBackend`. Modulation is OFF during frozen-host prefill
+   (shared prefill KV preserved) and idle/UNCERTAIN bypass (`max_loss_diff == 0.0`),
+   enabled only for active decode tokens, never merged, and refused under
+   `SECURITY_OVERRIDE`. The adapter files are wired into `cartridge.yaml`
+   checksums and the signed writer descriptor. Synthetic training data comes
+   from `logic/synth_dataset.py` (4,000–6,000 single-clue examples across
+   2x2..6x6 plus ~500 repair examples, programmatically zero-leakage vs the
+   held-out ZebraLogic-style eval reference).
+5. **SQLite policy envelope**: live-capped before Z3 is invoked
    (`max_solver_timeout_ms=500`, `max_domain_size=12`, `max_categories=10`,
    `max_entities=120`, `max_clauses=128`, `max_nesting_depth=2`,
    `max_repair_hops=2`, `QF_LIA` only).
-5. **Deterministic Z3 compiler/verifier** (`logic/compiler.py`):
+6. **Deterministic Z3 compiler/verifier** (`logic/compiler.py`):
    `(category, value) -> z3.Int` in `[0, N-1]`, automatic `Distinct` per
    category, defense-in-depth symbol canonicalization (case/whitespace and
    unambiguous entity matching), tracked clues for minimal `unsat_core_clues`,
    and a second `solver.check()` with a blocking clause to flag `multi_sat` /
    `under_constrained`.
-6. **Bounded repair loop** (`logic/controller.py`): when Z3 returns `unsat`
-   (targeted by `unsat_core` clue ids), `multi_sat` (targeted by missing /
-   under-constraining clue ids), or `unique_sat` on an incomplete clue set,
-   the controller prompts the frozen model with only the target `cid` clues
-   and their parsed JSON constraints for a corrected patch, up to the live
-   SQLite `max_repair_hops` cap (hard ceiling `2`). Earlier failed patches are
-   shown verbatim with **"Previously tried and failed (DO NOT repeat)"**;
-   identical/no-op patches are rejected deterministically, with a bounded
-   `temperature=0.3` retry or dynamically excluded repeated operators on the
-   next hop. A unique solution derived from omitted/duplicate clues is never
-   counted as correct (`incomplete_clue_coverage`).
-7. **Structured result / trace**: deterministic JSON statuses
+7. **Bounded per-clue / whole-patch repair loop** (`logic/controller.py`):
+   when Z3 returns `unsat` (targeted by `unsat_core` clue ids), `multi_sat`,
+   or `unique_sat` on an incomplete clue set, the controller re-translates
+   only the flagged `cid` clues individually (per-clue mode) or prompts only
+   those clues (monolithic mode), up to the live SQLite `max_repair_hops` cap
+   (hard ceiling `2`). Earlier failed patches are shown verbatim with
+   **"Previously tried and failed (DO NOT repeat)"**; identical/no-op patches
+   are rejected deterministically, with a bounded `temperature=0.3` retry or
+   dynamically excluded repeated operators on the next hop. A unique solution
+   derived from omitted/duplicate clues is never counted as correct
+   (`incomplete_clue_coverage`).
+8. **Structured result / trace**: deterministic JSON statuses
    (`unique_sat | multi_sat | unsat | timeout | policy_rejected | validation_error`)
    plus `onb.trace.v1` emission.
 
@@ -130,6 +138,18 @@ python examples/logic_copilot/benchmark.py \
 
 # Budgeted Modal T4 pair rerun (Qwen2.5-1.5B + Qwen3-1.7B /no_think)
 python scripts/modal_logic_copilot_v3.py
+
+# Deterministic synthetic per-clue CSP dataset (zero-leakage validated)
+python scripts/generate_logic_synth.py --out /tmp/synth.jsonl
+
+# v4 budgeted Modal L4: train unmerged Layer-L LoRA + 5-puzzle verification
+python scripts/modal_logic_copilot_v4.py
+
+# v4 local frozen-host verification with wired cartridge adapter
+python examples/logic_copilot/benchmark.py \
+  --model Qwen/Qwen2.5-1.5B-Instruct --device cpu --dtype float16 \
+  --translator model --translation-mode per_clue --lora-adapter cartridge \
+  --baseline direct,cot --sizes 3x3,4x4 --per-size 1
 ```
 
 ## Honest notes

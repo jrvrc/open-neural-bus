@@ -19,11 +19,24 @@ deterministic QF_LIA Z3 verifier under a live SQLite policy envelope.
   `max_repair_hops <= 2`; `QF_LIA` only (reject quantifiers, nonlinear
   arithmetic, unbounded strings).
 - **AST schemas:** canonical verifier AST keeps `source_clue` first in every
-  constraint object; the model-facing translation schema is compact per-puzzle
-  (`cid` bounded 1..num_clues, strict entity-value / entity-pair enums, no categories table,
-  exact clue-count array, symmetric `left_of`/`right_of` operator examples)
-  and normalized deterministically before validation. Keep XGrammar precompile
-  and padded-vocab bitmask tests green (`onb serve`).
+  constraint object; the model-facing translation schema is per-clue
+  (`{"constraints":[{"op","a","b","k"}]}`, strict entity-value/entity-pair
+  enums, 1–2 atomic constraints, `cid` attached deterministically in Python
+  for 100% clue coverage by construction) with the v3 monolithic schema kept
+  backward-compatible; normalized deterministically before validation. Keep
+  XGrammar precompile and padded-vocab bitmask tests green (`onb serve`).
+- **Unmerged LoRA + XGrammar composition:** additive `ComposedBackend`
+  separates modulation (`LoRABackend`, PEFT-format unmerged adapter, layers
+  `L+1..N` = `17..27` on the 28-layer host, never merged) from logits
+  constraint (`ConstrainedJSONBackend`); modulation is forced OFF during
+  frozen-host prefill and idle bypass (`max_loss_diff == 0.0`), enabled only
+  for active decode, refused under `SECURITY_OVERRIDE`, and wired via signed
+  `cartridge.yaml` checksums + writer descriptor. Keep existing ABI v1
+  backends/cartridges/trace v1 and `.nmod` writer specs unbroken.
+- **Synthetic data discipline:** synthetic per-clue/repair training data comes
+  only from `logic/synth_dataset.py` with category/entity pools disjoint from
+  the held-out ZebraLogic-style eval reference and programmatic zero-leakage
+  assertions; never tune on the 5 held-out eval puzzles.
 - **Repair loop:** bounded by live SQLite `max_repair_hops` (hard ceiling 2),
   targets only conflicting/missing/duplicate `cid` clues from
   `unsat_core`/`multi_sat`/coverage guard, shows prior failed patches with

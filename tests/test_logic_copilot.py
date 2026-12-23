@@ -2190,3 +2190,81 @@ def test_peft_adapter_loader_matches_layers_and_scaling_without_merge(tmp_path):
         lora2.load_peft_adapter("bad", bad_dir)
     assert lora2.registered == []
     assert all("bad" not in w.adapters for w in lora2.wrappers)
+
+
+def test_xgrammar_backend_mask_preserves_schema_property_order():
+    """Regression: schema must not be sorted before XGrammar compilation."""
+    pytest.importorskip("xgrammar")
+    from transformers import AutoTokenizer
+
+    try:
+        tok = AutoTokenizer.from_pretrained(
+            "Qwen/Qwen2.5-1.5B-Instruct", local_files_only=True
+        )
+    except Exception:
+        pytest.skip("local Qwen2.5-1.5B-Instruct tokenizer not cached")
+    prompt = (
+        "ZebraLogic puzzle with 3 positions numbered 1 to 3.\n"
+        "There are 2 categories. Every category uses each of its 3 values exactly once:\n"
+        "- Color: red, green, blue\n"
+        "- Pet: dog, cat, fish\n"
+        "Clues:\n[1] The red color is with the dog pet.\n"
+    )
+    header = translation.parse_puzzle_header(prompt)
+    schema = translation.build_single_clue_schema(header)
+    # Confirm schema property order is op,a,... as trained.
+    assert list(schema["$defs"]["constraint"]["anyOf"][0]["properties"].keys())[:2] == ["op", "a"]
+    backend = ConstrainedJSONBackend(provider="xgrammar", tokenizer=tok)
+    backend.activate(route_tag="PHASE_SCHEDULE", schema=schema)
+    try:
+        ids = tok.encode('{"constraints":[{"', add_special_tokens=False)
+        logits = torch.zeros(1, len(tok))
+        for i, tid in enumerate(ids):
+            backend.mask_logits(logits, prefix_ids=ids[:i])
+            backend.accept_token(tid)
+        masked = backend.mask_logits(logits, prefix_ids=ids)
+        allowed = torch.isfinite(masked[0]).nonzero().flatten().tolist()
+        decoded = [tok.decode([tid]) for tid in allowed]
+        # With preserved property order the only valid next tokens start the
+        # ``op`` key (e.g. "o" / "op"); an alphabetically sorted schema would
+        # wrongly force the ``a`` key first.
+        assert any(d in ("o", "op") for d in decoded), decoded[:10]
+        assert not any(d == "a" for d in decoded), decoded[:10]
+    finally:
+        backend.deactivate()
+
+
+def test_cartridge_wires_unmerged_lora_adapter_checksums_and_scope():
+    spec = load_cartridge_yaml(BUNDLE / "cartridge.yaml")
+    writer = json.loads(
+        (BUNDLE / "writers" / "logic_backend" / "manifest.json").read_text(encoding="utf-8")
+    )
+    lora = writer["unmerged_lora"]
+    assert lora["enabled_on_fire"] is True
+    assert lora["merged"] is False
+    assert lora["prefill_disabled"] is True
+    assert lora["composition"] == "unmerged_lora_x_xgrammar"
+    assert lora["kv_cache_policy"] == "upper_layers_only"
+    assert lora["freeze_through"] == 16
+    assert lora["upper_layer_start"] == 17
+    assert lora["layer_indices"] == list(range(17, 28))
+    assert lora["adapter_name"] == "logic_lora"
+    assert lora["rank"] == 16
+    assert lora["alpha"] == 32.0
+    assert set(lora["target_modules"]) == {"q_proj", "v_proj"}
+    adapter_dir = BUNDLE / lora["path"]
+    assert adapter_dir.is_dir()
+    for fname, digest in lora["files"].items():
+        rel = f"{lora['path']}/{fname}"
+        path = BUNDLE / rel
+        assert path.is_file(), rel
+        assert rel in spec.required_files
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert actual == digest == spec.checksums[rel]
+    cfg = json.loads((adapter_dir / "adapter_config.json").read_text(encoding="utf-8"))
+    assert cfg["r"] == 16 and float(cfg["lora_alpha"]) == 32.0
+    assert cfg["layers_to_transform"] == list(range(17, 28))
+    assert set(cfg["target_modules"]) == {"q_proj", "v_proj"}
+    bundle_manifest = json.loads((BUNDLE / "bundle_manifest.json").read_text(encoding="utf-8"))
+    assert bundle_manifest["execution_backend"]["unmerged_lora"]["enabled_on_fire"] is True
+    assert verify_manifest_signature(spec)["valid"] is True

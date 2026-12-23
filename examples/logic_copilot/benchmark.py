@@ -282,6 +282,39 @@ def _build_logic_backend(
         tokenizer=tokenizer,
         base_schema=ast_schema.build_logic_ast_schema(),
     )
+    if lora_adapter == "cartridge":
+        root = Path(__file__).resolve().parent
+        writer_manifest = json.loads(
+            (root / "writers" / "logic_backend" / "manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        lora_desc = writer_manifest.get("unmerged_lora") or {}
+        if not lora_desc.get("enabled_on_fire", False):
+            raise FileNotFoundError(
+                "cartridge writer descriptor has no wired unmerged_lora adapter"
+            )
+        spec_path = root / "cartridge.yaml"
+        import hashlib
+        import yaml
+
+        spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+        checksums = spec.get("checksums") or {}
+        rel_dir = str(lora_desc.get("path", "adapters/logic_lora"))
+        for fname, expected in (lora_desc.get("files") or {}).items():
+            fpath = root / rel_dir / fname
+            if not fpath.is_file():
+                raise FileNotFoundError(f"wired adapter file missing: {fpath}")
+            actual = hashlib.sha256(fpath.read_bytes()).hexdigest()
+            if actual != expected or checksums.get(f"{rel_dir}/{fname}") != expected:
+                raise ValueError(
+                    f"adapter file checksum mismatch for {rel_dir}/{fname}"
+                )
+        lora_adapter = root / rel_dir
+        adapter_name = str(lora_desc.get("adapter_name", adapter_name))
+        scope_desc = lora_desc.get("layer_indices")
+        if scope_desc:
+            freeze_through = int(lora_desc.get("freeze_through", freeze_through))
     if not lora_adapter:
         return constrained, {
             "enabled": False,

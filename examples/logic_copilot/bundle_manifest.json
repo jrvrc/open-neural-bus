@@ -22,7 +22,42 @@
     "kind": "constrained_json",
     "provider": "xgrammar",
     "schema": "json_schema.json",
-    "tool": "logic_solver"
+    "tool": "logic_solver",
+    "unmerged_lora": {
+      "adapter_name": "logic_lora",
+      "alpha": 32.0,
+      "composition": "unmerged_lora_x_xgrammar",
+      "enabled_on_fire": true,
+      "files": {
+        "adapter_config.json": "b1ab026a39ea5e3db83e322eb97c12e614c554a9c6082673c612660d209aa605",
+        "adapter_model.safetensors": "98e34ac0b043884002b71e6e2add09d3a21b455caf6c901dbd67c2f1edae3d86"
+      },
+      "freeze_through": 16,
+      "kv_cache_policy": "upper_layers_only",
+      "layer_indices": [
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27
+      ],
+      "merged": false,
+      "path": "adapters/logic_lora",
+      "peft_format": true,
+      "prefill_disabled": true,
+      "rank": 16,
+      "target_modules": [
+        "v_proj",
+        "q_proj"
+      ],
+      "upper_layer_start": 17
+    }
   },
   "host_family": "Qwen2.5-1.5B-Instruct",
   "license": "Apache-2.0",

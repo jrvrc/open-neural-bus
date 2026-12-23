@@ -61,10 +61,50 @@ OFFICIAL_HOST_PROFILE_SHA = (
     "b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1"
 )
 KEY_ID = "onb-logic-copilot-dev"
+ADAPTER_REL_DIR = "adapters/logic_lora"
+ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
 
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _adapter_info() -> Optional[Dict[str, Any]]:
+    adapter_dir = HERE / ADAPTER_REL_DIR
+    if not adapter_dir.is_dir():
+        return None
+    files = {}
+    for name in ADAPTER_FILES:
+        path = adapter_dir / name
+        if not path.is_file():
+            return None
+        files[name] = sha256_file(path)
+    config: Dict[str, Any] = {}
+    cfg_path = adapter_dir / "adapter_config.json"
+    try:
+        config = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception:
+        config = {}
+    layers = config.get("layers_to_transform")
+    if not isinstance(layers, list):
+        layers = list(range(17, 28))
+    return {
+        "enabled_on_fire": True,
+        "adapter_name": "logic_lora",
+        "path": ADAPTER_REL_DIR,
+        "files": files,
+        "peft_format": True,
+        "merged": False,
+        "prefill_disabled": True,
+        "composition": "unmerged_lora_x_xgrammar",
+        "kv_cache_policy": "upper_layers_only",
+        "freeze_through": 16,
+        "upper_layer_start": 17,
+        "layer_indices": [int(i) for i in layers],
+        "rank": config.get("r"),
+        "alpha": config.get("lora_alpha"),
+        "target_modules": list(config.get("target_modules") or ["q_proj", "v_proj"]),
+    }
 
 
 def ensure_host_profile() -> Path:
@@ -128,6 +168,7 @@ def write_schema_files() -> None:
 def write_writer_descriptor() -> None:
     writer_dir = HERE / "writers" / "logic_backend"
     writer_dir.mkdir(parents=True, exist_ok=True)
+    adapter = _adapter_info()
     descriptor = {
         "onb_spec": "1.0.0",
         "module_id": "org.onb.logic.constrained_json",
@@ -138,10 +179,16 @@ def write_writer_descriptor() -> None:
         "schema_file": "json_schema.json",
         "has_native_weights": False,
         "notes": (
-            "Logic Copilot has no native residual writer weights: active turns are "
-            "decoded as Constrained JSON ASTs and executed by the deterministic "
+            "Logic Copilot has no merged native writer weights: active PHASE_SCHEDULE "
+            "turns decode per-clue Constrained JSON ASTs with an optional unmerged "
+            "LoRA modulator (layers 17..27, prefill-disabled) composed with the "
+            "dynamic XGrammar constraint mask, executed by the deterministic "
             "Python/Z3 logic_solver tool under the signed permission manifest."
         ),
+        "unmerged_lora": adapter or {
+            "enabled_on_fire": False,
+            "reason": "adapter artifact not present at bundle build time",
+        },
     }
     (writer_dir / "manifest.json").write_text(
         json.dumps(descriptor, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -226,6 +273,10 @@ def write_bundle_manifest(sensor_report: Mapping[str, Any]) -> None:
             "tool": "logic_solver",
             "allowed_tools": ["logic_solver"],
             "denied_capabilities": ["fs_read", "fs_write", "shell", "network"],
+            **(
+                {"unmerged_lora": _adapter_info()}
+                if _adapter_info() is not None else {}
+            ),
         },
         "controller": {
             "priority": ["SECURITY_OVERRIDE", "PHASE_SCHEDULE", "IDLE_PASSTHROUGH"],
@@ -248,6 +299,7 @@ def write_bundle_manifest(sensor_report: Mapping[str, Any]) -> None:
 
 
 def write_cartridge_yaml() -> Dict[str, Any]:
+    adapter = _adapter_info()
     required_files = [
         "host_profile.pt",
         "bundle_manifest.json",
@@ -262,6 +314,10 @@ def write_cartridge_yaml() -> Dict[str, Any]:
         "THIRD_PARTY_NOTICES.md",
         "eval/sensor_report.json",
     ]
+    if adapter is not None:
+        required_files.extend(
+            f"{ADAPTER_REL_DIR}/{name}" for name in ADAPTER_FILES
+        )
     checksums = {rel: sha256_file(HERE / rel) for rel in required_files}
     sensor_sha = checksums["sensors/logic_intent.pt"]
     writer_sha = checksums["writers/logic_backend/manifest.json"]
@@ -287,11 +343,16 @@ def write_cartridge_yaml() -> Dict[str, Any]:
             "n_slots": 6,
             "read_layer": 16,
         },
-        "capability_tags": ["FINITE_DOMAIN_CSP_Z3", "LOGIC_COPILOT"],
+        "capability_tags": [
+            "FINITE_DOMAIN_CSP_Z3",
+            "LOGIC_COPILOT",
+            *(["UNMERGED_LORA_XGRAMMAR"] if adapter is not None else []),
+        ],
         "summary": (
             "Neuro-symbolic ZebraLogic/Einstein constraint copilot: 3-state "
-            "logic_intent prefill sensor arbitrates Constrained JSON (XGrammar) "
-            "translation into a policy-capped deterministic Z3 (QF_LIA) verifier."
+            "logic_intent prefill sensor arbitrates per-clue Constrained JSON "
+            "(XGrammar) translation with an optional unmerged Layer-L LoRA "
+            "modulator into a policy-capped deterministic Z3 (QF_LIA) verifier."
         ),
         "registry": {
             "bundle_id": BUNDLE_ID,
@@ -362,6 +423,7 @@ def write_cartridge_yaml() -> Dict[str, Any]:
         "payload_sha256": verification.get("payload_sha256"),
         "bundle_id": spec.bundle_id,
         "required_files": len(required_files),
+        "unmerged_lora_wired": adapter is not None,
     }
 
 

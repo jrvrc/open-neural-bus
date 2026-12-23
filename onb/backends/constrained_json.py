@@ -679,8 +679,13 @@ class _XGrammarMask:
                 getattr(tok_info, "vocab_size", 0)
                 or len(self.tokenizer)
             )
+            # Preserve schema property insertion order: XGrammar enforces
+            # object property order from the compiled schema, so sorting keys
+            # would force e.g. ``a,b,k,op`` instead of the prompt/trained
+            # ``op,a,b,k`` order.  Keep property order in both compile input
+            # and cache key.
             schema_text = json.dumps(
-                self.schema, sort_keys=True, separators=(",", ":")
+                self.schema, sort_keys=False, separators=(",", ":")
             )
             cache_key = f"{tok_key}:{schema_text}"
             compiled = _XGRAMMAR_COMPILED_CACHE.get(cache_key)
