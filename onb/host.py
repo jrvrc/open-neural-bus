@@ -20,6 +20,7 @@ from .portable_bundle import (
     host_fingerprint,
     mount_ffn,
 )
+from .prefill_kv import SharedPrefillCache, crop_past_key_values
 from .register_abi import is_supported_register_abi
 from .slot0 import LowRankProjection
 from .subspaces import HostProfile
@@ -236,6 +237,11 @@ class ONBRuntime:
         self.last_prompt_scores: Dict[str, float] = {}
         # Whether the last generation used the KV-cache path (diagnostics / tests).
         self.last_generate_cached: bool = False
+        # Shared prompt KV cache + per-turn prefill accounting (v0.8.0 Phase 3).
+        self.shared_prefill_cache = SharedPrefillCache()
+        self.last_prefill_forwards: int = 0
+        self.last_prefill_reused: bool = False
+        self.last_prefill_reused_tokens: int = 0
         self._attach_hooks()
 
     def _attach_hooks(self) -> None:
@@ -864,6 +870,7 @@ class ONBRuntime:
         max_new_tokens: int = 8,
         entropy_thresh: Optional[float] = None,
         use_cache: bool = True,
+        shared_prefill: bool = True,
     ) -> list[list[int]]:
         """Greedy continuation ids for one or many prompts, with optional KV-cache + batching.
 
@@ -872,6 +879,11 @@ class ONBRuntime:
         batch at once. Per-sample sticky routing keeps each row's initially-triggered cartridges
         active across its own completion. Entropy gating forces the fully-recomputed path (a
         mid-stream mode flip is incompatible with a pre-filled cache).
+
+        For single-prompt cached generation, the prompt prefill is recorded in
+        :attr:`shared_prefill_cache`: an exact repeat reuses the cached logits/KV
+        (``0`` prompt forwards), and a prefix match extends only the new suffix
+        (``<= 1`` prompt forward per turn).
         """
         if isinstance(prompts, str):
             prompts = [prompts]
@@ -884,6 +896,9 @@ class ONBRuntime:
         saved_fbatch, saved_bfrom = self._forced_batch, self._batch_force_from_pos
         self._forced_modules, self._force_from_pos = set(), None
         self._forced_batch, self._batch_force_from_pos = None, None
+        prefill_forwards = 0
+        reused = False
+        reused_tokens = 0
 
         # Only real transformers models expose ``config`` / ``past_key_values``; tiny test stubs
         # fall back to the fully-recomputed path (still batched).
@@ -903,30 +918,118 @@ class ONBRuntime:
             attn = torch.ones_like(ids) if attn is None else attn.to(self.device)
             padded_len = ids.shape[1]
 
+            cache = self.shared_prefill_cache if shared_prefill else None
+            state_key = None
+            match = None
+            if use_cache and batch == 1 and cache is not None:
+                latch = sorted(self.write_latch or ())
+                state_key = (
+                    f"{self.mode}|{','.join(sorted(self._forced_modules))}|"
+                    f"{self._force_from_pos}|{','.join(latch)}"
+                )
+                match = cache.match(
+                    ids[0].tolist(),
+                    state_key=state_key,
+                    allow_prefix=True,
+                    require_state_match=True,
+                )
+                if (
+                    match is not None
+                    and not match.exact
+                    and self.mode != "off"
+                ):
+                    # Prefix extension re-runs the new suffix through host hooks;
+                    # keep it only for host-frozen/passthrough states.
+                    match = None
+
             generated: list[list[int]] = [[] for _ in range(batch)]
             past = None
             next_ids = ids
             for step in range(max_new_tokens):
-                out = self.model(
-                    input_ids=next_ids,
-                    attention_mask=attn,
-                    past_key_values=past,
-                    use_cache=use_cache,
-                )
-                logits = out.logits[:, -1, :]
-                if use_cache:
-                    new_past = getattr(out, "past_key_values", None)
-                    if new_past is None:
-                        use_cache = False
-                    else:
-                        past = new_past
+                if (
+                    step == 0
+                    and use_cache
+                    and batch == 1
+                    and match is not None
+                    and match.exact
+                    and match.logits is not None
+                ):
+                    # Exact host-frozen prompt hit: no prompt forward needed.
+                    logits = match.logits.to(self.device)
+                    if logits.dim() == 3:
+                        logits = logits[:, -1, :]
+                    past = match.past_key_values
+                    reused = True
+                    reused_tokens = match.reused_tokens
+                    if (
+                        self.mode != "off"
+                        and match.entry.step0_routing is not None
+                    ):
+                        self._forced_batch = {
+                            mid: mask.to(self.device)
+                            for mid, mask in match.entry.step0_routing.items()
+                        }
+                        self._batch_force_from_pos = 0
+                else:
+                    input_ids = next_ids
+                    if step == 0 and match is not None and not match.exact:
+                        input_ids = torch.tensor(
+                            [match.remaining_ids],
+                            dtype=ids.dtype,
+                            device=self.device,
+                        )
+                        past = match.past_key_values
+                        reused = True
+                        reused_tokens = match.reused_tokens
+                    out = self.model(
+                        input_ids=input_ids,
+                        attention_mask=attn,
+                        past_key_values=past,
+                        use_cache=use_cache,
+                    )
+                    logits = out.logits[:, -1, :]
+                    if use_cache and (step == 0 or not reused):
+                        prefill_forwards += 1
+                    elif not use_cache:
+                        prefill_forwards += 1
+                    if use_cache:
+                        new_past = getattr(out, "past_key_values", None)
+                        if new_past is None:
+                            use_cache = False
+                        else:
+                            past = new_past
 
-                if step == 0 and self.mode != "off" and self._active_gates:
-                    self._forced_batch = {
-                        mid: (g[:, -1] > 0).to(self.device)
-                        for mid, g in self._active_gates.items()
-                    }
-                    self._batch_force_from_pos = 0 if use_cache else padded_len
+                    if step == 0 and self.mode != "off" and self._active_gates:
+                        self._forced_batch = {
+                            mid: (g[:, -1] > 0).to(self.device)
+                            for mid, g in self._active_gates.items()
+                        }
+                        self._batch_force_from_pos = 0 if use_cache else padded_len
+
+                    if (
+                        step == 0
+                        and use_cache
+                        and batch == 1
+                        and cache is not None
+                        and state_key is not None
+                    ):
+                        routing_snapshot = None
+                        if self._forced_batch is not None:
+                            routing_snapshot = {
+                                mid: mask.detach().clone()
+                                for mid, mask in self._forced_batch.items()
+                            }
+                        cache.record(
+                            ids[0].tolist(),
+                            past,
+                            logits=logits.detach().clone(),
+                            state_key=state_key,
+                            host_frozen=(
+                                self.mode == "off" and not self._forced_modules
+                            ),
+                            step0_routing=routing_snapshot,
+                            prefill_forwards=prefill_forwards,
+                        )
 
                 next_tok = logits.argmax(dim=-1)
                 for b in range(batch):
@@ -940,8 +1043,12 @@ class ONBRuntime:
                     ids = torch.cat([ids, next_tok.unsqueeze(-1)], dim=1)
                     next_ids = ids
             self.last_generate_cached = use_cache
+            self.last_prefill_forwards = prefill_forwards
+            self.last_prefill_reused = reused
+            self.last_prefill_reused_tokens = reused_tokens
             return generated
         finally:
+            self.last_prefill_forwards = prefill_forwards
             self.mode = saved_mode
             self._forced_modules, self._force_from_pos = saved_forced, saved_from
             self._forced_batch, self._batch_force_from_pos = saved_fbatch, saved_bfrom

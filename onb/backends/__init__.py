@@ -4,7 +4,9 @@ from .base import (
     BACKEND_NAMES,
     CONSTRAINED_JSON,
     LORA,
+    MLX,
     NATIVE,
+    TORCHAO_INT8,
     TURN_MODES,
     BackendError,
     BackendPolicyViolation,
@@ -31,11 +33,20 @@ from .lora import (
     attach_multi_lora,
 )
 from .native_writer import NativeWriterBackend
+from .mlx_runtime import MLX_EXTRA_HINT, MLXRuntimeBackend, mlx_available
+from .torchao_quant import (
+    TORCHAO_EXTRA_HINT,
+    TorchAOInt8Backend,
+    linear_weight_footprint,
+    torchao_available,
+)
 
 __all__ = [
     "NATIVE",
     "CONSTRAINED_JSON",
     "LORA",
+    "MLX",
+    "TORCHAO_INT8",
     "BACKEND_NAMES",
     "TURN_MODES",
     "BackendError",
@@ -58,4 +69,11 @@ __all__ = [
     "LoRABackend",
     "KVCachePolicyDecision",
     "KV_CACHE_POLICIES",
+    "MLXRuntimeBackend",
+    "MLX_EXTRA_HINT",
+    "mlx_available",
+    "TorchAOInt8Backend",
+    "TORCHAO_EXTRA_HINT",
+    "torchao_available",
+    "linear_weight_footprint",
 ]

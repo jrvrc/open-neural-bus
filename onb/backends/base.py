@@ -18,8 +18,10 @@ from typing import Any, Mapping, Optional, Sequence
 NATIVE = "native"
 CONSTRAINED_JSON = "constrained_json"
 LORA = "lora"
+MLX = "mlx"
+TORCHAO_INT8 = "torchao_int8"
 
-BACKEND_NAMES = (NATIVE, CONSTRAINED_JSON, LORA)
+BACKEND_NAMES = (NATIVE, CONSTRAINED_JSON, LORA, MLX, TORCHAO_INT8)
 TURN_MODES = (
     "SECURITY_OVERRIDE",
     "PHASE_SCHEDULE",
@@ -73,6 +75,12 @@ def normalize_backend_name(name: Optional[str]) -> str:
         "constrainedjson": CONSTRAINED_JSON,
         "lora_adapter": LORA,
         "adapter": LORA,
+        "apple": MLX,
+        "mlx_runtime": MLX,
+        "int8": TORCHAO_INT8,
+        "torchao": TORCHAO_INT8,
+        "torchao-int8": TORCHAO_INT8,
+        "torchao_quant": TORCHAO_INT8,
     }
     value = aliases.get(value, value)
     if value not in BACKEND_NAMES:
@@ -148,6 +156,11 @@ class ExecutionBackend:
     def __init__(self) -> None:
         self.active: bool = False
         self._active_turn_tag: Optional[str] = None
+        self.shared_prefill: Optional[Mapping[str, Any]] = None
+
+    def bind_shared_prefill(self, info: Optional[Mapping[str, Any]]) -> None:
+        """Attach shared prefill-KV metadata for the active turn (no weights)."""
+        self.shared_prefill = dict(info) if info is not None else None
 
     def activate(self, **kwargs: Any) -> None:
         if self.active:
@@ -172,6 +185,7 @@ class ExecutionBackend:
             "kind": self.kind,
             "active": bool(self.active),
             "turn_tag": self._active_turn_tag,
+            "shared_prefill": self.shared_prefill,
         }
 
 

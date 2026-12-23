@@ -41,16 +41,21 @@ from onb import ONBRuntime, calibrate_host, load_canon, load_nmod
 from onb.backends import (
     CONSTRAINED_JSON,
     LORA,
+    MLX,
     NATIVE,
+    TORCHAO_INT8,
     BackendError,
     BackendPolicyViolation,
     ConstrainedJSONBackend,
     ExecutionBackend,
     LoRABackend,
+    MLXRuntimeBackend,
     NativeWriterBackend,
+    TorchAOInt8Backend,
     normalize_backend_name,
     resolve_turn_backend,
 )
+from onb.prefill_kv import SharedPrefillCache, crop_past_key_values
 from onb.protocol import competitive_route
 from onb.symbolic_runtime import ACTIONS, CLEAN, POLICIES, SymbolicRuntime
 
@@ -271,6 +276,8 @@ class ControlledRuntime:
         *,
         constrained_backend: Optional[ConstrainedJSONBackend] = None,
         lora_backend: Optional[LoRABackend] = None,
+        mlx_backend: Optional[MLXRuntimeBackend] = None,
+        torchao_backend: Optional[TorchAOInt8Backend] = None,
         backends: Optional[Dict[str, ExecutionBackend]] = None,
     ) -> None:
         self.rt = rt
@@ -283,10 +290,16 @@ class ControlledRuntime:
                 self.backends[normalize_backend_name(name)] = backend
         self.constrained_backend: Optional[ConstrainedJSONBackend] = constrained_backend
         self.lora_backend: Optional[LoRABackend] = lora_backend
+        self.mlx_backend: Optional[MLXRuntimeBackend] = mlx_backend
+        self.torchao_backend: Optional[TorchAOInt8Backend] = torchao_backend
         if constrained_backend is not None:
             self.backends.setdefault(CONSTRAINED_JSON, constrained_backend)
         if lora_backend is not None:
             self.backends.setdefault(LORA, lora_backend)
+        if mlx_backend is not None:
+            self.backends.setdefault(MLX, mlx_backend)
+        if torchao_backend is not None:
+            self.backends.setdefault(TORCHAO_INT8, torchao_backend)
         self.backends.setdefault(NATIVE, NativeWriterBackend(rt))
         self.active_backend_name: Optional[str] = None
         self._turn_plan: Optional[ControllerPlan] = None
@@ -300,6 +313,22 @@ class ControlledRuntime:
         self._last_logits: Optional[torch.Tensor] = None
         self._active_writer: Optional[str] = None
         self.writer_trace: List[Optional[str]] = []
+        shared_cache = getattr(rt, "shared_prefill_cache", None)
+        if not isinstance(shared_cache, SharedPrefillCache):
+            shared_cache = SharedPrefillCache()
+            try:
+                setattr(rt, "shared_prefill_cache", shared_cache)
+            except Exception:
+                pass
+        self.shared_prefill_cache = shared_cache
+        self.last_turn_prefill_forwards: int = 0
+        self.last_turn_refresh_forwards: int = 0
+        self.last_turn_prefill_reused: bool = False
+        self.last_turn_prefill_reused_tokens: int = 0
+        self._turn_prompt_ids: Optional[List[int]] = None
+        self._turn_prefill_kv: object = None
+        self._turn_prefill_out: object = None
+        self._turn_prefill_hidden: object = None
 
     def reset(self) -> None:
         self._deactivate_backends()
@@ -310,6 +339,14 @@ class ControlledRuntime:
         self.rt.mode = self._saved_mode
         self._active_writer = None
         self.writer_trace = []
+        self.last_turn_prefill_forwards = 0
+        self.last_turn_refresh_forwards = 0
+        self.last_turn_prefill_reused = False
+        self.last_turn_prefill_reused_tokens = 0
+        self._turn_prompt_ids = None
+        self._turn_prefill_kv = None
+        self._turn_prefill_out = None
+        self._turn_prefill_hidden = None
 
     def _deactivate_backends(self) -> None:
         for backend in self.backends.values():
@@ -359,6 +396,17 @@ class ControlledRuntime:
             )
         elif key == CONSTRAINED_JSON and isinstance(backend, ConstrainedJSONBackend):
             backend.activate(**kwargs)
+        elif key in (MLX, TORCHAO_INT8):
+            decision_plan = self._turn_plan
+            kwargs.setdefault(
+                "plan_mode",
+                decision_plan.mode if decision_plan is not None else None,
+            )
+            kwargs.setdefault(
+                "route_tag",
+                decision_plan.mode if decision_plan is not None else None,
+            )
+            backend.activate(**kwargs)
         elif key == NATIVE and isinstance(backend, NativeWriterBackend):
             backend.activate(
                 kwargs.pop("writer_id", kwargs.pop("adapter_name", None)),
@@ -397,24 +445,55 @@ class ControlledRuntime:
                 "base_schema",
                 getattr(plan, "constrained_schema", None),
             )
-            self.set_active_backend(CONSTRAINED_JSON, **activate_kwargs)
+            activated = self.set_active_backend(CONSTRAINED_JSON, **activate_kwargs)
         elif backend == LORA:
             adapter = plan.lora_adapter
             if adapter is None:
                 adapter = kwargs.pop("adapter_name", None)
-            self.set_active_backend(
+            kwargs.setdefault(
+                "has_prefill_cache", self._turn_prefill_kv is not None
+            )
+            activated = self.set_active_backend(
                 LORA,
                 adapter_name=adapter,
+                **kwargs,
+            )
+        elif backend in (MLX, TORCHAO_INT8):
+            if backend not in self.backends:
+                if backend == MLX:
+                    self.mlx_backend = MLXRuntimeBackend()
+                    self.backends[MLX] = self.mlx_backend
+                else:
+                    self.torchao_backend = TorchAOInt8Backend()
+                    self.backends[TORCHAO_INT8] = self.torchao_backend
+            activated = self.set_active_backend(
+                backend,
+                route_tag=plan.mode,
+                plan_mode=plan.mode,
                 **kwargs,
             )
         else:
             # Native writer backend is activated per writer in set_active_writer.
             self.active_backend_name = NATIVE
+            activated = self.backends.get(NATIVE)
+        shared_info = {
+            "prefill_forwards": int(self.last_turn_prefill_forwards),
+            "reused": bool(self.last_turn_prefill_reused),
+            "reused_tokens": int(self.last_turn_prefill_reused_tokens),
+            "host_frozen": True,
+        }
+        if activated is not None:
+            activated.bind_shared_prefill(shared_info)
         self.backend_trace.append(plan.backend)
 
     def end_turn(self) -> None:
         self._deactivate_backends()
         self._turn_plan = None
+
+    @property
+    def turn_prefill_ok(self) -> bool:
+        """True when the last turn used at most one prompt prefill forward."""
+        return int(self.last_turn_prefill_forwards) <= 1
 
     def restore(self) -> None:
         self._deactivate_backends()
@@ -440,21 +519,67 @@ class ControlledRuntime:
         # model (idle drift stays 0.000000%).
         if self.lora_backend is not None:
             self.lora_backend.disable_all()
-        self.rt.mode = "off"
-        try:
-            out = self.rt.model(
-                input_ids=ids,
-                use_cache=True,
-                output_hidden_states=True,
+        self._turn_prompt_ids = [int(t) for t in ids[0].tolist()]
+        state_key = "off||None|"
+        cache = self.shared_prefill_cache
+        match = cache.match(
+            self._turn_prompt_ids,
+            state_key=state_key,
+            host_frozen_only=True,
+            allow_prefix=False,
+            require_state_match=True,
+        )
+        out = None
+        hidden_states = None
+        if (
+            match is not None
+            and match.exact
+            and match.logits is not None
+            and match.entry.meta.get("hidden_states") is not None
+        ):
+            # Exact host-frozen prompt hit: reuse hidden states, logits and KV.
+            logits = match.logits
+            self._last_logits = logits[:, -1:, :] if logits.dim() == 2 else logits
+            hidden_states = match.entry.meta["hidden_states"]
+            pkv = match.past_key_values
+            self.last_turn_prefill_reused = True
+            self.last_turn_prefill_reused_tokens = match.reused_tokens
+        else:
+            self.rt.mode = "off"
+            if self.lora_backend is not None:
+                self.lora_backend.prefill_calls += 1
+            try:
+                out = self.rt.model(
+                    input_ids=ids,
+                    use_cache=True,
+                    output_hidden_states=True,
+                )
+            finally:
+                self.rt.mode = self._saved_mode
+            if self.lora_backend is not None:
+                self.lora_backend.prefill_disabled_verified = all(
+                    not w.enabled for w in self.lora_backend.wrappers
+                )
+            self.last_turn_prefill_forwards = 1
+            self._last_logits = out.logits[:, -1:, :]
+            hidden_states = out.hidden_states
+            pkv = out.past_key_values
+            cache.record(
+                self._turn_prompt_ids,
+                pkv,
+                logits=self._last_logits.detach().clone(),
+                state_key=state_key,
+                host_frozen=True,
+                prefill_forwards=1,
+                meta={"hidden_states": hidden_states},
             )
-        finally:
-            self.rt.mode = self._saved_mode
-
-        self._last_logits = out.logits[:, -1:, :]
-        active = self._read_behaviour_gates(out.hidden_states)
+        self._turn_prefill_kv = pkv
+        self._turn_prefill_out = out
+        self._turn_prefill_hidden = hidden_states
+        active = self._read_behaviour_gates(hidden_states)
         prompt = self.tokenizer.decode(ids[0], skip_special_tokens=True)
         policy, ops_intent = self.signal_reader(prompt)
-        return active, policy, ops_intent, out.past_key_values
+        return active, policy, ops_intent, pkv
 
     @torch.no_grad()
     def _read_behaviour_gates(self, hidden_states: Sequence[torch.Tensor]) -> Set[str]:
@@ -482,12 +607,38 @@ class ControlledRuntime:
     @torch.no_grad()
     def prefill_with_writer(self, ids: torch.Tensor, writer_id: Optional[str]) -> object:
         self.set_active_writer(writer_id)
+        prompt_ids = [int(t) for t in ids[0].tolist()]
+        # Reuse the shared prefill KV: keep positions 0..L-2 from the host
+        # prefill and refresh only the final prompt token with the writer active
+        # (one token forward instead of a second full-prompt prefill).
+        if (
+            self._turn_prefill_kv is not None
+            and self._turn_prompt_ids == prompt_ids
+            and ids.shape[1] >= 1
+        ):
+            cropped = crop_past_key_values(
+                self._turn_prefill_kv, ids.shape[1] - 1
+            )
+            if cropped is not None:
+                out = self.rt.model(
+                    input_ids=ids[:, -1:],
+                    past_key_values=cropped,
+                    use_cache=True,
+                    output_hidden_states=False,
+                )
+                self.last_turn_refresh_forwards += 1
+                self._last_logits = out.logits[:, -1:, :]
+                new_pkv = out.past_key_values
+                self._turn_prefill_kv = new_pkv
+                return new_pkv
         out = self.rt.model(
             input_ids=ids,
             use_cache=True,
             output_hidden_states=True,
         )
+        self.last_turn_prefill_forwards += 1
         self._last_logits = out.logits[:, -1:, :]
+        self._turn_prefill_kv = out.past_key_values
         return out.past_key_values
 
     @torch.no_grad()
