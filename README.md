@@ -84,7 +84,9 @@ Real Qwen2.5-1.5B-Instruct + the published capability-router bundle and its live
 
 #### Graph2ROS Copilot — validated ROS 2 artifacts via `graph2ros`
 
-[Watch 1280×720 MP4 (HF-hosted)](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4) · [Thumbnail](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/resolve/main/assets/onb_graph2ros_thumb.png) · [Published bundle `onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
+![Graph2ROS Copilot](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/resolve/main/assets/onb_graph2ros_thumb.png)
+
+[Watch 1280×720 MP4 (HF-hosted)](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4) · [Published bundle `onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)
 
 Real frozen Qwen2.5-1.5B-Instruct + published Graph2ROS bundle + deterministic DOT compiler + `graph2ros` CLI + live SQLite `policy/policy.db`, captured without mocks:
 
