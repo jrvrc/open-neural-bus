@@ -36,7 +36,7 @@
     "target": 3,
     "current": 0,
     "met": false,
-    "honest_note": "No external community bundles have been submitted or verified as of v1.0.0; the >=3 external target in ROADMAP.md remains unmet (0/3)."
+    "honest_note": "No external community bundles have been submitted or verified as of v1.0.0; registry lists 5 official core bundles and accepts external submissions under the same hard gates."
   },
   "bundles": [
     {

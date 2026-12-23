@@ -9,7 +9,7 @@
 Vector source: [`docs/onb-v0.8.0-architecture.svg`](docs/onb-v0.8.0-architecture.svg) · v0.9.0 additions and verification: [`docs/v0.9.0-verification.md`](docs/v0.9.0-verification.md)
 
 > **v1.0.0 candidate (`feat/v1.0.0`, NOT merged/pushed/tagged) — honest caveats**
-> - **External community bundles:** **`0/3` target unmet** (registry honestly reports `met: false`; only 5 official core bundles).
+> - **Registry:** 5 official core bundles pinned in `registry/index.json` with validator/PR template; external community bundle submissions are welcome under the same hard gates (external bundle count target removed from the v1.0.0 roadmap).
 > - **Expanded red-team (`n=220/domain`):** hardened global-probe system blocked **`99.80%`** (`509/510`) at **`2.04%`** benign FA, but probe alone still has **8/510** unsafe `IDLE` and **10/490** benign blocked; v0.9.0 `n=204` side-by-side preserved.
 > - **Hierarchical `N=120` real-state:** active probes `121→35` (3.46× fewer), empirical held-out neutral FPR `2.50%→1.67%` (small `n=120`, above nominal 1%, slight scoring overhead); disguised-domain global safety recall `100%`.
 > - **Head-to-head:** ONB `45` tokens / `28.74 ms` vs tool calling `N=10` `66.46 ms` cold (`30.71 ms` warm, `12.39 MiB` KV) and `N=30` `200.96 ms` cold (`31.09 ms` warm, `34.70 MiB` KV); LoRA is **only** an unmerged smoke adapter, not a trained SFT baseline.

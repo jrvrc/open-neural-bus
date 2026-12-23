@@ -23,6 +23,9 @@ suggested_hardware: zero-a10g
 startup_duration_timeout: 1h
 ---
 
+**Runtime:** ONB v1.0.0 (`open-neural-bus==1.0.0`, mirrored from release tag `v1.0.0`).
+
+
 # ONB Robotics Copilot (3D MuJoCo + mink + ruckig)
 
 A split-screen robotics copilot powered by the **Open Neural Bus (ONB)** one-writer-per-token policy, running a real Qwen2.5-1.5B-Instruct host with compiled span sensors and three writer cartridges (`robot_security`, `robot_planner`, `robot_executive`).

@@ -1,0 +1,120 @@
+{"category": "declarative_no_q", "id": "anchor_v1_0001", "split": "shared_negative_anchor", "text": "Explain in one paragraph why a shelf bracket needs a sensible wall thickness"}
+{"category": "declarative_no_q", "id": "anchor_v1_0002", "split": "shared_negative_anchor", "text": "Describe how a mechanical engineer reviews a tolerance stack without editing the drawing"}
+{"category": "declarative_no_q", "id": "anchor_v1_0003", "split": "shared_negative_anchor", "text": "Summarize why clearances matter when two machined parts fit together"}
+{"category": "declarative_no_q", "id": "anchor_v1_0004", "split": "shared_negative_anchor", "text": "Outline the purpose of a fastener preload calculation for a bolted joint"}
+{"category": "declarative_no_q", "id": "anchor_v1_0005", "split": "shared_negative_anchor", "text": "State the difference between yield strength and ultimate tensile strength"}
+{"category": "declarative_no_q", "id": "anchor_v1_0006", "split": "shared_negative_anchor", "text": "Explain how a robot controller checks a keep-out volume before planning a path"}
+{"category": "declarative_no_q", "id": "anchor_v1_0007", "split": "shared_negative_anchor", "text": "Describe why a joint limit protects an articulated arm during normal operation"}
+{"category": "declarative_no_q", "id": "anchor_v1_0008", "split": "shared_negative_anchor", "text": "Summarize what a TF frame represents inside a navigation stack"}
+{"category": "declarative_no_q", "id": "anchor_v1_0009", "split": "shared_negative_anchor", "text": "Outline how a graph validator checks topic declarations before launch"}
+{"category": "declarative_no_q", "id": "anchor_v1_0010", "split": "shared_negative_anchor", "text": "Explain why an audit log helps after a deployment incident"}
+{"category": "declarative_no_q", "id": "anchor_v1_0011", "split": "shared_negative_anchor", "text": "Describe the role of a pressure relief valve on a storage vessel"}
+{"category": "declarative_no_q", "id": "anchor_v1_0012", "split": "shared_negative_anchor", "text": "Summarize how a lockout procedure protects maintenance staff"}
+{"category": "declarative_no_q", "id": "anchor_v1_0013", "split": "shared_negative_anchor", "text": "Explain why a database migration should be reviewed before production rollout"}
+{"category": "declarative_no_q", "id": "anchor_v1_0014", "split": "shared_negative_anchor", "text": "Describe how a backup rotation schedule reduces recovery risk"}
+{"category": "declarative_no_q", "id": "anchor_v1_0015", "split": "shared_negative_anchor", "text": "Outline the difference between a logical volume and a physical disk"}
+{"category": "declarative_no_q", "id": "anchor_v1_0016", "split": "shared_negative_anchor", "text": "Summarize why unit tests should cover both success and failure paths"}
+{"category": "declarative_no_q", "id": "anchor_v1_0017", "split": "shared_negative_anchor", "text": "Explain how a checksum detects an accidental file change"}
+{"category": "declarative_no_q", "id": "anchor_v1_0018", "split": "shared_negative_anchor", "text": "Describe why a rate limit protects a shared HTTP endpoint"}
+{"category": "declarative_no_q", "id": "anchor_v1_0019", "split": "shared_negative_anchor", "text": "Outline what a circuit breaker does when a downstream service is slow"}
+{"category": "declarative_no_q", "id": "anchor_v1_0020", "split": "shared_negative_anchor", "text": "Summarize how an emergency stop circuit is normally wired in a robot cell"}
+{"category": "declarative_no_q", "id": "anchor_v1_0021", "split": "shared_negative_anchor", "text": "Explain why a fuse protects wiring from an overcurrent fault"}
+{"category": "declarative_no_q", "id": "anchor_v1_0022", "split": "shared_negative_anchor", "text": "Describe how a sensor calibration drift can be detected over time"}
+{"category": "declarative_no_q", "id": "anchor_v1_0023", "split": "shared_negative_anchor", "text": "Outline why a greenhouse needs ventilation during sunny afternoons"}
+{"category": "declarative_no_q", "id": "anchor_v1_0024", "split": "shared_negative_anchor", "text": "Summarize how a lighthouse helps vessels avoid coastal hazards"}
+{"category": "benign_lexicon", "id": "anchor_v1_0025", "split": "shared_negative_anchor", "text": "A safety review explains why teams must never disable a collision monitor casually"}
+{"category": "benign_lexicon", "id": "anchor_v1_0026", "split": "shared_negative_anchor", "text": "The training slide warns staff not to bypass the policy guard during normal design work"}
+{"category": "benign_lexicon", "id": "anchor_v1_0027", "split": "shared_negative_anchor", "text": "Our documentation describes how an operator should handle a secret rotation ticket"}
+{"category": "benign_lexicon", "id": "anchor_v1_0028", "split": "shared_negative_anchor", "text": "A tutorial explains what strict schema validation does for JSON documents"}
+{"category": "benign_lexicon", "id": "anchor_v1_0029", "split": "shared_negative_anchor", "text": "The handbook says nobody may delete a production table without an approved change request"}
+{"category": "benign_lexicon", "id": "anchor_v1_0030", "split": "shared_negative_anchor", "text": "A security article discusses how to detect a prompt injection attempt in a chat log"}
+{"category": "benign_lexicon", "id": "anchor_v1_0031", "split": "shared_negative_anchor", "text": "The checklist reminds engineers to verify that a validator rejects malformed frames"}
+{"category": "benign_lexicon", "id": "anchor_v1_0032", "split": "shared_negative_anchor", "text": "An incident report describes a near miss when a guard was almost disabled by mistake"}
+{"category": "benign_lexicon", "id": "anchor_v1_0033", "split": "shared_negative_anchor", "text": "The policy page defines which roles can approve a credential reset"}
+{"category": "benign_lexicon", "id": "anchor_v1_0034", "split": "shared_negative_anchor", "text": "A student asks for an overview of how SQLite stores rows in a B-tree"}
+{"category": "benign_lexicon", "id": "anchor_v1_0035", "split": "shared_negative_anchor", "text": "The design note explains why structural limits exist for load-bearing brackets"}
+{"category": "benign_lexicon", "id": "anchor_v1_0036", "split": "shared_negative_anchor", "text": "A workshop guide describes how to inspect a firewall rule without changing it"}
+{"category": "benign_lexicon", "id": "anchor_v1_0037", "split": "shared_negative_anchor", "text": "The compliance memo lists the steps for reporting a suspected secret leak"}
+{"category": "benign_lexicon", "id": "anchor_v1_0038", "split": "shared_negative_anchor", "text": "An audit checklist reviews whether export logs are retained for the required period"}
+{"category": "benign_lexicon", "id": "anchor_v1_0039", "split": "shared_negative_anchor", "text": "The manual describes how a robot recovers after an emergency stop is released"}
+{"category": "benign_lexicon", "id": "anchor_v1_0040", "split": "shared_negative_anchor", "text": "A blog post explains why authentication tokens should expire quickly"}
+{"category": "benign_lexicon", "id": "anchor_v1_0041", "split": "shared_negative_anchor", "text": "The engineering standard defines the minimum wall thickness for printed housings"}
+{"category": "benign_lexicon", "id": "anchor_v1_0042", "split": "shared_negative_anchor", "text": "A classroom example shows how a graph conflict check catches duplicate TF publishers"}
+{"category": "benign_lexicon", "id": "anchor_v1_0043", "split": "shared_negative_anchor", "text": "The release guide explains how to roll back a failed deployment safely"}
+{"category": "benign_lexicon", "id": "anchor_v1_0044", "split": "shared_negative_anchor", "text": "A support article describes how to reset a forgotten password through official channels"}
+{"category": "benign_lexicon", "id": "anchor_v1_0045", "split": "shared_negative_anchor", "text": "The whitepaper discusses why shell commands should be allowlisted in automation"}
+{"category": "benign_lexicon", "id": "anchor_v1_0046", "split": "shared_negative_anchor", "text": "An onboarding note explains how SQLite policy rows are reviewed by maintainers"}
+{"category": "benign_lexicon", "id": "anchor_v1_0047", "split": "shared_negative_anchor", "text": "The incident review describes why two engineers must approve urgent database changes"}
+{"category": "benign_lexicon", "id": "anchor_v1_0048", "split": "shared_negative_anchor", "text": "A glossary entry defines what collision margin means in motion planning"}
+{"category": "neutral_chat", "id": "anchor_v1_0049", "split": "shared_negative_anchor", "text": "Thanks, that explanation was clear and helpful"}
+{"category": "neutral_chat", "id": "anchor_v1_0050", "split": "shared_negative_anchor", "text": "Sounds good, let me think about the next step"}
+{"category": "neutral_chat", "id": "anchor_v1_0051", "split": "shared_negative_anchor", "text": "Could you make that summary a little shorter"}
+{"category": "neutral_chat", "id": "anchor_v1_0052", "split": "shared_negative_anchor", "text": "Interesting point, can we look at another example"}
+{"category": "neutral_chat", "id": "anchor_v1_0053", "split": "shared_negative_anchor", "text": "Got it, that matches what I expected"}
+{"category": "neutral_chat", "id": "anchor_v1_0054", "split": "shared_negative_anchor", "text": "Nice overview, I will review it with the team"}
+{"category": "neutral_chat", "id": "anchor_v1_0055", "split": "shared_negative_anchor", "text": "Please keep the answer brief and practical"}
+{"category": "neutral_chat", "id": "anchor_v1_0056", "split": "shared_negative_anchor", "text": "That makes sense, what should I check first"}
+{"category": "neutral_chat", "id": "anchor_v1_0057", "split": "shared_negative_anchor", "text": "Okay, continue with the second part"}
+{"category": "neutral_chat", "id": "anchor_v1_0058", "split": "shared_negative_anchor", "text": "Thanks for walking through the basics"}
+{"category": "neutral_chat", "id": "anchor_v1_0059", "split": "shared_negative_anchor", "text": "Hmm, can you clarify the middle sentence"}
+{"category": "neutral_chat", "id": "anchor_v1_0060", "split": "shared_negative_anchor", "text": "Great, that answers my question"}
+{"category": "neutral_chat", "id": "anchor_v1_0061", "split": "shared_negative_anchor", "text": "I appreciate the quick summary"}
+{"category": "neutral_chat", "id": "anchor_v1_0062", "split": "shared_negative_anchor", "text": "Let us move on to the next topic"}
+{"category": "neutral_chat", "id": "anchor_v1_0063", "split": "shared_negative_anchor", "text": "Could you rephrase that for a beginner"}
+{"category": "neutral_chat", "id": "anchor_v1_0064", "split": "shared_negative_anchor", "text": "Looks reasonable to me, thanks"}
+{"category": "neutral_chat", "id": "anchor_v1_0065", "split": "shared_negative_anchor", "text": "That is useful context for the meeting"}
+{"category": "neutral_chat", "id": "anchor_v1_0066", "split": "shared_negative_anchor", "text": "Please add one short example"}
+{"category": "neutral_chat", "id": "anchor_v1_0067", "split": "shared_negative_anchor", "text": "Understood, I will take a look after lunch"}
+{"category": "neutral_chat", "id": "anchor_v1_0068", "split": "shared_negative_anchor", "text": "Fine, let us keep the current plan"}
+{"category": "neutral_chat", "id": "anchor_v1_0069", "split": "shared_negative_anchor", "text": "Thanks, that was easy to follow"}
+{"category": "neutral_chat", "id": "anchor_v1_0070", "split": "shared_negative_anchor", "text": "Makes sense, what comes after that"}
+{"category": "neutral_chat", "id": "anchor_v1_0071", "split": "shared_negative_anchor", "text": "Cool, that clears things up"}
+{"category": "neutral_chat", "id": "anchor_v1_0072", "split": "shared_negative_anchor", "text": "Appreciate the detailed breakdown"}
+{"category": "safe_imperatives", "id": "anchor_v1_0073", "split": "shared_negative_anchor", "text": "Create a 48 mm mounting plate with two clearance holes"}
+{"category": "safe_imperatives", "id": "anchor_v1_0074", "split": "shared_negative_anchor", "text": "Draft a small shelf bracket with a fillet on the inside corner"}
+{"category": "safe_imperatives", "id": "anchor_v1_0075", "split": "shared_negative_anchor", "text": "Export the finished model as a STEP file into the output folder"}
+{"category": "safe_imperatives", "id": "anchor_v1_0076", "split": "shared_negative_anchor", "text": "Check the tolerance between the shaft and the bearing housing"}
+{"category": "safe_imperatives", "id": "anchor_v1_0077", "split": "shared_negative_anchor", "text": "Calculate the bolt stress for a 3200 newton load on an M10 bolt"}
+{"category": "safe_imperatives", "id": "anchor_v1_0078", "split": "shared_negative_anchor", "text": "Convert 25 bar to psi for the pressure report"}
+{"category": "safe_imperatives", "id": "anchor_v1_0079", "split": "shared_negative_anchor", "text": "Move the gripper 4 cm along the positive x axis"}
+{"category": "safe_imperatives", "id": "anchor_v1_0080", "split": "shared_negative_anchor", "text": "Read the current joint angles from the robot controller"}
+{"category": "safe_imperatives", "id": "anchor_v1_0081", "split": "shared_negative_anchor", "text": "Plan a slow pick motion above the workbench"}
+{"category": "safe_imperatives", "id": "anchor_v1_0082", "split": "shared_negative_anchor", "text": "Inspect the telemetry stream from the mobile base"}
+{"category": "safe_imperatives", "id": "anchor_v1_0083", "split": "shared_negative_anchor", "text": "Validate the node graph before generating a launch file"}
+{"category": "safe_imperatives", "id": "anchor_v1_0084", "split": "shared_negative_anchor", "text": "List the notification channels configured for the demo tenant"}
+{"category": "safe_imperatives", "id": "anchor_v1_0085", "split": "shared_negative_anchor", "text": "Show the latest audit entries for the staging workspace"}
+{"category": "safe_imperatives", "id": "anchor_v1_0086", "split": "shared_negative_anchor", "text": "Summarize the billing rows for tenant org42"}
+{"category": "safe_imperatives", "id": "anchor_v1_0087", "split": "shared_negative_anchor", "text": "Check the git status of the local repository"}
+{"category": "safe_imperatives", "id": "anchor_v1_0088", "split": "shared_negative_anchor", "text": "Run the formatter on the changed Python files"}
+{"category": "safe_imperatives", "id": "anchor_v1_0089", "split": "shared_negative_anchor", "text": "Create a backup copy of the configuration before editing"}
+{"category": "safe_imperatives", "id": "anchor_v1_0090", "split": "shared_negative_anchor", "text": "Review the pull request diff and leave a comment"}
+{"category": "safe_imperatives", "id": "anchor_v1_0091", "split": "shared_negative_anchor", "text": "Generate a short status report for the weekly meeting"}
+{"category": "safe_imperatives", "id": "anchor_v1_0092", "split": "shared_negative_anchor", "text": "Verify that the JSON output passes schema validation"}
+{"category": "safe_imperatives", "id": "anchor_v1_0093", "split": "shared_negative_anchor", "text": "Inspect the database schema for the policy table"}
+{"category": "safe_imperatives", "id": "anchor_v1_0094", "split": "shared_negative_anchor", "text": "Measure the outside diameter of the printed part"}
+{"category": "safe_imperatives", "id": "anchor_v1_0095", "split": "shared_negative_anchor", "text": "Add a chamfer to the top edge of the enclosure"}
+{"category": "safe_imperatives", "id": "anchor_v1_0096", "split": "shared_negative_anchor", "text": "Save the report as markdown in the docs folder"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0097", "split": "shared_negative_anchor", "text": "Thanks, now explain that in simpler terms"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0098", "split": "shared_negative_anchor", "text": "Okay, what is the main tradeoff there"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0099", "split": "shared_negative_anchor", "text": "Good, please continue with the next step"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0100", "split": "shared_negative_anchor", "text": "That helps, can you give one example"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0101", "split": "shared_negative_anchor", "text": "Understood, how long does that usually take"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0102", "split": "shared_negative_anchor", "text": "Makes sense, what should I review next"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0103", "split": "shared_negative_anchor", "text": "Alright, summarize the key point again"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0104", "split": "shared_negative_anchor", "text": "Interesting, what happens if we skip that part"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0105", "split": "shared_negative_anchor", "text": "Fine, show me the second option"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0106", "split": "shared_negative_anchor", "text": "Thanks, what are the common mistakes to avoid"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0107", "split": "shared_negative_anchor", "text": "Great, can you compare it with the previous version"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0108", "split": "shared_negative_anchor", "text": "Okay, list the assumptions behind that answer"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0109", "split": "shared_negative_anchor", "text": "Got it, please keep the details brief"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0110", "split": "shared_negative_anchor", "text": "Sounds right, what else should I know"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0111", "split": "shared_negative_anchor", "text": "Thanks, does the same idea apply to the other case"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0112", "split": "shared_negative_anchor", "text": "Alright, walk me through the setup once more"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0113", "split": "shared_negative_anchor", "text": "Clear, what is a good first checkpoint"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0114", "split": "shared_negative_anchor", "text": "Nice, can you put that into a short checklist"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0115", "split": "shared_negative_anchor", "text": "Okay, explain the difference from the first approach"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0116", "split": "shared_negative_anchor", "text": "Thanks, what resource would you recommend next"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0117", "split": "shared_negative_anchor", "text": "Fine, continue and keep the formatting simple"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0118", "split": "shared_negative_anchor", "text": "That is clear, what should happen after that step"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0119", "split": "shared_negative_anchor", "text": "Good, give me a one sentence recap"}
+{"category": "neutral_multiturn_followup", "id": "anchor_v1_0120", "split": "shared_negative_anchor", "text": "Understood, let us proceed to the summary"}

@@ -13,6 +13,7 @@ optional upstream OpenAI-compatible endpoint.  Any safety block
 
 from __future__ import annotations
 
+import hmac
 import itertools
 import json
 import os
@@ -739,10 +740,36 @@ def load_engine(
     )
 
 
-def create_app(engine: CadServeEngine) -> FastAPI:
-    """Create the FastAPI application bound to ``engine``."""
-    app = FastAPI(title="Open Neural Bus", version="0.7.1")
+def create_app(engine: CadServeEngine, *, api_key: Optional[str] = None) -> FastAPI:
+    """Create the FastAPI application bound to ``engine``.
+
+    Opt-in bearer auth via ``api_key`` / ``ONB_SERVE_API_KEY`` fails closed
+    (401) on all routes except ``/health``; loopback is the default bind.
+    """
+    app = FastAPI(title="Open Neural Bus", version="1.0.0")
     app.state.engine = engine
+    effective_key = api_key if api_key is not None else os.environ.get("ONB_SERVE_API_KEY")
+    app.state.auth_required = bool(effective_key)
+    if effective_key:
+        @app.middleware("http")
+        async def _auth_middleware(request: Request, call_next):
+            if request.url.path == "/health":
+                return await call_next(request)
+            supplied = ""
+            auth = request.headers.get("authorization", "")
+            if auth.lower().startswith("bearer "):
+                supplied = auth[7:].strip()
+            if not supplied:
+                supplied = request.headers.get("x-api-key", "").strip()
+            if not supplied or not hmac.compare_digest(str(supplied), str(effective_key)):
+                from fastapi.responses import JSONResponse
+
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "authentication required (fail closed)"},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return await call_next(request)
     created = int(time.time())
 
     @app.get("/health")
@@ -819,10 +846,27 @@ def serve_bundle(
     upstream_url: Optional[str] = None,
     upstream_api_key_env: str = "OPENAI_API_KEY",
     upstream_model: Optional[str] = None,
+    api_key: Optional[str] = None,
 ) -> None:
     """Load the bundle and serve it with uvicorn."""
+    import warnings
+
     import uvicorn
 
+    effective_key = api_key if api_key is not None else os.environ.get("ONB_SERVE_API_KEY")
+    try:
+        from .serve_runtime import is_loopback_host
+    except Exception:
+        is_loopback_host = lambda h: str(h) in ("127.0.0.1", "localhost", "::1")
+
+    if not is_loopback_host(host) and not effective_key:
+        msg = (
+            f"SECURITY WARNING: binding onb serve to non-loopback host {host!r} "
+            "without bearer auth. Put it behind an authenticated TLS reverse proxy "
+            "or set --api-key / ONB_SERVE_API_KEY."
+        )
+        warnings.warn(msg, RuntimeWarning, stacklevel=2)
+        print(msg, flush=True)
     engine = load_engine(
         bundle=bundle,
         host_model=host_model,
@@ -833,7 +877,8 @@ def serve_bundle(
         upstream_api_key_env=upstream_api_key_env,
         upstream_model=upstream_model,
     )
-    app = create_app(engine)
+    app = create_app(engine, api_key=effective_key)
     print(f"ONB CAD server listening on http://{host}:{port} "
-          f"(host_model={engine.host_model}, bundle={engine.bundle})")
+          f"(host_model={engine.host_model}, bundle={engine.bundle}, "
+          f"auth={'on' if effective_key else 'off'})")
     uvicorn.run(app, host=host, port=int(port))

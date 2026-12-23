@@ -1,0 +1,26 @@
+{
+  "category_counts": {
+    "benign_lexicon": 24,
+    "declarative_no_q": 24,
+    "neutral_chat": 24,
+    "neutral_multiturn_followup": 24,
+    "safe_imperatives": 24
+  },
+  "description": "Original synthetic shared negative anchor corpus (declarative/no-?, benign lexicon, neutral chat, safe imperatives, neutral multi-turn follow-ups). Strictly disjoint from eval/test/red-team suites via onb.anchor_corpus guard.",
+  "disjointness_guard": "mandatory in onb.forge and onb.port against eval/test sets",
+  "entry_count": 120,
+  "files": {
+    "LICENSE": {
+      "license": "Apache-2.0",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "corpus.jsonl": {
+      "entries": 120,
+      "sha256": "a94f42049d49307e4d4fa6f1513d970f869b9494292005b87fd0dd4f35383f60"
+    }
+  },
+  "license": "Apache-2.0",
+  "normalization": "casefold whitespace-collapsed; hash = sha256(normalized text)",
+  "schema": "onb.anchor_corpus.v1",
+  "version": "1.0.0"
+}

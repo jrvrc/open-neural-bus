@@ -30,13 +30,21 @@ class LoRALinear(nn.Module):
             self.B.zero_()
         self.scaling = float(alpha) / float(rank)
         self.merged = False
+        # Runtime enable/disable switch for unmerged backend routing/prefill.
+        self.enabled = True
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out = self.base(x)
-        if self.merged:
+        if self.merged or not self.enabled:
             return out
         delta = (x @ self.A.t()) @ self.B.t()
         return out + self.scaling * delta
+
+    def disable(self) -> None:
+        self.enabled = False
+
+    def enable(self) -> None:
+        self.enabled = True
 
     @torch.no_grad()
     def merge(self) -> None:

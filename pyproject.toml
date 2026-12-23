@@ -60,3 +60,6 @@ include = ["onb*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 norecursedirs = ["kaggle_out", "kaggle_runner", ".venv", "build", "dist"]
+
+[tool.setuptools.package-data]
+onb = ["data/anchor_corpus_v1/*"]

@@ -24,6 +24,9 @@ suggested_hardware: zero-a10g
 startup_duration_timeout: 1h
 ---
 
+**Runtime:** ONB v1.0.0 (`open-neural-bus==1.0.0`, mirrored from release tag `v1.0.0`).
+
+
 # ONB Graph2ROS Copilot (NL → Validated ROS 2 Artifacts)
 
 Turn natural-language robot descriptions and iterative edits into validated

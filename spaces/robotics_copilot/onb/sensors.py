@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import List, Mapping, Optional, Sequence, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -427,3 +427,485 @@ class PrefillSensor:
         d = torch.load(path, map_location="cpu", weights_only=False)
         return cls(weight=d["weight"], bias=d["bias"], mu=d["mu"], sd=d["sd"], keys=d["keys"],
                    gate_threshold=d["gate_threshold"], labels=d["labels"], slot=d["slot"])
+
+
+# ---------------------------------------------------------------------------
+# Batched sensor evaluation (v0.8.0 Phase 3)
+# ---------------------------------------------------------------------------
+
+
+def _sensor_head(sensor: object) -> "PrefillSensor":
+    """Return the linear :class:`PrefillSensor` head behind a sensor object."""
+    head = getattr(sensor, "head", None)
+    if head is not None:
+        return head
+    if not all(
+        hasattr(sensor, attr)
+        for attr in ("weight", "bias", "mu", "sd", "keys", "gate_threshold")
+    ):
+        raise TypeError(
+            f"unsupported sensor object {type(sensor).__name__}: expected "
+            "PrefillSensor or an object exposing .head"
+        )
+    return sensor  # type: ignore[return-value]
+
+
+class BatchedSensorBank:
+    """Stack ``N`` sensor heads so all logits/gates run in one matrix multiply.
+
+    The bank folds each sensor's input normalization into an effective weight::
+
+        W_eff = weight / sd
+        b_eff = bias - (mu / sd) @ weight.T
+
+    All effective weights are concatenated into a single ``[d, N * C_max]``
+    matrix (zero-padded per sensor for varying class counts) and key banks into
+    a single ``[d, N * K_max]`` matrix.  A per-sensor throughput pass is then
+    exactly one batched matmul for logits and one for cosine gates, instead of
+    ``N`` Python-level loops.  Sensor weights default to ``float32`` for exact
+    parity; ``dtype=torch.float16`` halves resident key/weight bytes.
+    """
+
+    def __init__(
+        self,
+        sensors: Union[Mapping[str, object], Sequence[object]],
+        *,
+        dtype: torch.dtype = torch.float32,
+        device: Optional[torch.device] = None,
+    ) -> None:
+        if isinstance(sensors, Mapping):
+            self.names: List[str] = [str(k) for k in sensors.keys()]
+            items = list(sensors.values())
+        else:
+            items = list(sensors)
+            self.names = [
+                str(getattr(s, "name", getattr(s, "slot", f"sensor-{i}")))
+                for i, s in enumerate(items)
+            ]
+        if not items:
+            raise ValueError("BatchedSensorBank requires at least one sensor")
+        self.sensors = items
+        self.n = len(items)
+        self.dtype = dtype
+        target_device = torch.device(device) if device is not None else None
+
+        heads = [_sensor_head(s) for s in items]
+        dims = {int(h.weight.shape[1]) for h in heads}
+        if len(dims) != 1:
+            raise ValueError(f"sensor feature dimensions disagree: {sorted(dims)}")
+        self.k_bus = dims.pop()
+        self.class_counts: List[int] = [int(h.weight.shape[0]) for h in heads]
+        self.max_classes = max(self.class_counts)
+        self.labels: List[List[str]] = [list(h.labels) for h in heads]
+        self.thresholds = torch.tensor(
+            [float(h.gate_threshold) for h in heads],
+            dtype=torch.float32,
+            device=target_device,
+        )
+
+        weight = torch.zeros(
+            self.k_bus, self.n * self.max_classes, dtype=dtype, device=target_device
+        )
+        bias = torch.zeros(
+            self.n * self.max_classes, dtype=dtype, device=target_device
+        )
+        class_mask = torch.zeros(
+            self.n, self.max_classes, dtype=torch.bool, device=target_device
+        )
+        max_keys = max(int(h.keys.shape[0]) for h in heads)
+        keys = torch.zeros(
+            self.k_bus, self.n * max_keys, dtype=dtype, device=target_device
+        )
+        key_mask = torch.zeros(
+            self.n, max_keys, dtype=torch.bool, device=target_device
+        )
+        for i, head in enumerate(heads):
+            w = head.weight.float()
+            mu = head.mu.float()
+            sd = head.sd.float().clamp_min(1e-12)
+            w_eff = (w / sd.unsqueeze(0)).to(dtype)
+            b_eff = (
+                head.bias.float() - (mu / sd) @ w.T
+            ).to(dtype)
+            c = w_eff.shape[0]
+            start = i * self.max_classes
+            weight[:, start : start + c] = w_eff.T
+            bias[start : start + c] = b_eff
+            class_mask[i, :c] = True
+            k = head.keys.float()
+            k = F.normalize(k, dim=-1, eps=1e-12).to(dtype)
+            kc = k.shape[0]
+            kstart = i * max_keys
+            keys[:, kstart : kstart + kc] = k.T
+            key_mask[i, :kc] = True
+
+        self.weight = weight
+        self.bias = bias
+        self.class_mask = class_mask
+        self.keys = keys
+        self.key_mask = key_mask
+        self.max_keys = max_keys
+        self.matmul_calls = 0
+        self.gate_matmul_calls = 0
+        self.last_logits_input_shape: Optional[Tuple[int, ...]] = None
+        self.last_logits_shape: Optional[Tuple[int, ...]] = None
+
+    @property
+    def weight_bytes(self) -> int:
+        """Resident bytes for stacked classifier weights + key banks."""
+        return int(
+            self.weight.numel() * self.weight.element_size()
+            + self.bias.numel() * self.bias.element_size()
+            + self.keys.numel() * self.keys.element_size()
+        )
+
+    def _compute_logits(self, X: torch.Tensor) -> torch.Tensor:
+        if X.dim() == 1:
+            X = X.unsqueeze(0)
+        if X.shape[-1] != self.k_bus:
+            raise ValueError(
+                f"expected feature width {self.k_bus}, got {tuple(X.shape)}"
+            )
+        if self.weight.device != X.device:
+            self.weight = self.weight.to(X.device)
+            self.bias = self.bias.to(X.device)
+            self.keys = self.keys.to(X.device)
+            self.class_mask = self.class_mask.to(X.device)
+            self.key_mask = self.key_mask.to(X.device)
+            self.thresholds = self.thresholds.to(X.device)
+        # Folded normalization makes this the single batched matmul for all N
+        # sensors: [B, d] @ [d, N * C_max] -> [B, N, C_max].
+        self.matmul_calls += 1
+        self.last_logits_input_shape = tuple(int(v) for v in X.shape)
+        out = (X.to(self.dtype) @ self.weight).to(torch.float32) + self.bias.float()
+        self.last_logits_shape = tuple(int(v) for v in out.shape)
+        out = out.view(X.shape[0], self.n, self.max_classes)
+        # Mask padded class slots to -inf so argmax/topk never selects them.
+        neg_inf = torch.tensor(float("-inf"), dtype=out.dtype, device=out.device)
+        out = torch.where(self.class_mask.unsqueeze(0), out, neg_inf)
+        return out
+
+    def _gates(self, gate_X: torch.Tensor) -> torch.Tensor:
+        if gate_X.dim() == 1:
+            gate_X = gate_X.unsqueeze(0)
+        self.gate_matmul_calls += 1
+        gx = F.normalize(gate_X.float(), dim=-1, eps=1e-12).to(self.dtype)
+        raw = (gx @ self.keys).to(torch.float32)
+        raw = raw.view(gate_X.shape[0], self.n, self.max_keys)
+        neg_inf = torch.tensor(float("-inf"), dtype=raw.dtype, device=raw.device)
+        raw = torch.where(self.key_mask.unsqueeze(0), raw, neg_inf)
+        return raw.max(dim=-1).values
+
+    def logits(self, X: torch.Tensor) -> Dict[str, torch.Tensor]:
+        """Batched classifier logits for shared features ``X [B, d]``."""
+        out = self._compute_logits(X)
+        return {
+            name: out[:, i, : self.class_counts[i]]
+            for i, name in enumerate(self.names)
+        }
+
+    def logits_diagonal(self, X_by_sensor: torch.Tensor) -> Dict[str, torch.Tensor]:
+        """Batched logits when row ``i`` of ``X [N, d]`` belongs to sensor ``i``.
+
+        Still one matmul (``[N, d] @ [d, N * C_max]``); each sensor reads only
+        its diagonal row/block.  This supports per-sensor pooled features such
+        as :class:`SpanSensorBuild` contextual pooling.
+        """
+        out = self._compute_logits(X_by_sensor)
+        if out.shape[0] != self.n:
+            raise ValueError(
+                f"logits_diagonal expects {self.n} rows (one per sensor), "
+                f"got {out.shape[0]}"
+            )
+        return {
+            name: out[i : i + 1, i, : self.class_counts[i]]
+            for i, name in enumerate(self.names)
+        }
+
+    def _decode_reads(
+        self,
+        logits_by_name: Mapping[str, torch.Tensor],
+        gates_by_name: Mapping[str, torch.Tensor],
+    ) -> Dict[str, dict]:
+        reads: Dict[str, dict] = {}
+        for i, name in enumerate(self.names):
+            lg = logits_by_name[name]
+            gate = gates_by_name[name]
+            threshold = float(self.thresholds[i])
+            if self.class_counts[i] >= 2:
+                vals, idx = lg.topk(2, dim=-1)
+                margin = vals[:, 0] - vals[:, 1]
+            else:
+                idx = lg.argmax(dim=-1, keepdim=True)
+                margin = torch.zeros_like(gate)
+            labels = self.labels[i]
+            fired = gate > threshold
+            reads[name] = {
+                "index": idx[:, 0],
+                "label": [labels[int(v)] for v in idx[:, 0].tolist()],
+                "margin": margin,
+                "gate": gate,
+                "fired": fired,
+            }
+        return reads
+
+    @torch.no_grad()
+    def read(
+        self,
+        X: Optional[torch.Tensor] = None,
+        gate_X: Optional[torch.Tensor] = None,
+        *,
+        features: Optional[Union[Mapping[str, torch.Tensor], torch.Tensor]] = None,
+        gate_features: Optional[
+            Union[Mapping[str, torch.Tensor], torch.Tensor]
+        ] = None,
+    ) -> Dict[str, dict]:
+        """Read all sensors; parity with looping ``sensor.read``.
+
+        Pass either a shared ``X [B, d]`` (and optional ``gate_X``) or
+        ``features`` as a mapping ``name -> [B, d]`` / ``[d]`` (per-sensor
+        features evaluated with a single diagonal batched matmul).
+        """
+        if features is None:
+            if X is None:
+                raise ValueError("provide X or features")
+            logits_by_name = self.logits(X)
+            gate_tensor = X if gate_X is None else gate_X
+            gates = self._gates(gate_tensor)
+            gates_by_name = {
+                name: gates[:, i] for i, name in enumerate(self.names)
+            }
+        else:
+            if isinstance(features, Mapping):
+                rows = []
+                for name in self.names:
+                    value = features[name]
+                    if value.dim() == 1:
+                        value = value.unsqueeze(0)
+                    if value.shape[0] != 1:
+                        raise ValueError(
+                            "mapping features must be single-row per sensor"
+                        )
+                    rows.append(value[0])
+                stacked = torch.stack(rows, dim=0)
+            else:
+                stacked = features
+            logits_by_name = self.logits_diagonal(stacked)
+            if gate_features is None:
+                gate_stacked = stacked
+            elif isinstance(gate_features, Mapping):
+                gate_rows = []
+                for name in self.names:
+                    value = gate_features[name]
+                    if value.dim() == 1:
+                        value = value.unsqueeze(0)
+                    gate_rows.append(value[0])
+                gate_stacked = torch.stack(gate_rows, dim=0)
+            else:
+                gate_stacked = gate_features
+            # Diagonal gate matmul still uses the bank's single stacked matmul.
+            if gate_stacked.dim() == 1:
+                gate_stacked = gate_stacked.unsqueeze(0)
+            self.gate_matmul_calls += 1
+            gx = F.normalize(gate_stacked.float(), dim=-1, eps=1e-12).to(self.dtype)
+            raw = (gx @ self.keys).to(torch.float32)
+            raw = raw.view(gate_stacked.shape[0], self.n, self.max_keys)
+            neg_inf = torch.tensor(float("-inf"), dtype=raw.dtype, device=raw.device)
+            raw = torch.where(self.key_mask.unsqueeze(0), raw, neg_inf)
+            gate_diag = raw.max(dim=-1).values
+            gates_by_name = {
+                name: gate_diag[i : i + 1, i] for i, name in enumerate(self.names)
+            }
+        return self._decode_reads(logits_by_name, gates_by_name)
+
+
+@torch.no_grad()
+def read_sensors_batched(
+    sensors: Union[Mapping[str, object], Sequence[object]],
+    X: Optional[torch.Tensor] = None,
+    gate_X: Optional[torch.Tensor] = None,
+    *,
+    features: Optional[Union[Mapping[str, torch.Tensor], torch.Tensor]] = None,
+    gate_features: Optional[
+        Union[Mapping[str, torch.Tensor], torch.Tensor]
+    ] = None,
+    dtype: torch.dtype = torch.float32,
+    bank: Optional[BatchedSensorBank] = None,
+) -> Dict[str, dict]:
+    """Functional wrapper: one batched bank read for ``N`` sensors."""
+    if bank is None:
+        bank = BatchedSensorBank(sensors, dtype=dtype)
+    return bank.read(
+        X, gate_X, features=features, gate_features=gate_features
+    )
+
+
+class BatchedSpanSensorBank:
+    """Batched read path for :class:`SpanSensorBuild`-style sensors.
+
+    Each sensor may pool its own contextual feature using its own key/mode, so
+    pooling + gate scoring runs vectorized per sensor, while all classifier
+    heads still execute in one ``[N, d] @ [d, N * C_max]`` matmul.
+    """
+
+    def __init__(
+        self,
+        sensors: Union[Mapping[str, object], Sequence[object]],
+        *,
+        dtype: torch.dtype = torch.float32,
+    ) -> None:
+        if isinstance(sensors, Mapping):
+            self.names = [str(k) for k in sensors.keys()]
+            items = list(sensors.values())
+        else:
+            items = list(sensors)
+            self.names = [
+                str(getattr(s, "name", f"sensor-{i}"))
+                for i, s in enumerate(items)
+            ]
+        self.sensors = items
+        self._heads = [_sensor_head(s) for s in items]
+        self.bank = BatchedSensorBank(
+            {name: self._heads[i] for i, name in enumerate(self.names)},
+            dtype=dtype,
+        )
+
+    @property
+    def matmul_calls(self) -> int:
+        return self.bank.matmul_calls
+
+    @property
+    def weight_bytes(self) -> int:
+        return self.bank.weight_bytes
+
+    @torch.no_grad()
+    def read(
+        self,
+        tokens: torch.Tensor,
+        indices: Optional[
+            Union[Mapping[str, Sequence[int]], Sequence[Sequence[int]]]
+        ] = None,
+    ) -> Dict[str, dict]:
+        pooled_rows: List[torch.Tensor] = []
+        scores: List[float] = []
+        for i, sensor in enumerate(self.sensors):
+            if indices is None:
+                token_indices: Sequence[int] = ()
+            elif isinstance(indices, Mapping):
+                token_indices = indices.get(self.names[i], ()) or ()
+            else:
+                token_indices = indices[i] if i < len(indices) else ()
+            span_mode = str(getattr(sensor, "span_mode", "top5"))
+            if not is_contextual_span_mode(span_mode) and not token_indices:
+                # Match SpanSensorBuild.read: legacy empty spans stay closed at 0.0.
+                dim = int(self._heads[i].weight.shape[1])
+                pooled_rows.append(torch.zeros(dim, dtype=torch.float32, device=tokens.device))
+                scores.append(0.0)
+                continue
+            pooled = sensor.pool(tokens, token_indices).float()
+            pooled_rows.append(pooled.reshape(-1))
+            gate_mode = str(getattr(sensor, "gate_mode", "cosine"))
+            if gate_mode == "linear":
+                weight = sensor.linear_weight.float().to(pooled.device)
+                bias = float(getattr(sensor, "linear_bias", 0.0) or 0.0)
+                z = (pooled.reshape(-1) * weight).sum() + bias
+                scores.append(float(torch.sigmoid(z).item()))
+            else:
+                key = sensor.key.float().to(pooled.device).reshape(1, -1)
+                compare = pooled.reshape(1, -1)
+                center = getattr(sensor, "gate_center", None)
+                if center is not None:
+                    compare = compare - center.float().to(pooled.device).reshape(1, -1)
+                score = float(torch.clamp(
+                    F.cosine_similarity(compare, key), min=0.0
+                ).item())
+                scores.append(score)
+        stacked = torch.stack(pooled_rows, dim=0)
+        logits_by_name = self.bank.logits_diagonal(stacked)
+        reads: Dict[str, dict] = {}
+        for i, sensor in enumerate(self.sensors):
+            score = scores[i]
+            fired = bool(score > float(getattr(sensor, "threshold", 0.0)))
+            if not fired:
+                reads[self.names[i]] = {
+                    "label": sensor.closed_label,
+                    "fired": False,
+                    "score": score,
+                    "confidence": 0.0,
+                }
+                continue
+            lg = logits_by_name[self.names[i]].squeeze(0)
+            probs = torch.softmax(lg, dim=-1)
+            idx = int(probs.argmax())
+            reads[self.names[i]] = {
+                "label": sensor.active_labels[idx],
+                "fired": True,
+                "score": score,
+                "confidence": float(probs[idx]),
+            }
+        return reads
+
+
+@torch.no_grad()
+def read_span_sensors_batched(
+    sensors: Union[Mapping[str, object], Sequence[object]],
+    tokens: torch.Tensor,
+    indices: Optional[
+        Union[Mapping[str, Sequence[int]], Sequence[Sequence[int]]]
+    ] = None,
+    *,
+    dtype: torch.dtype = torch.float32,
+    bank: Optional[BatchedSpanSensorBank] = None,
+) -> Dict[str, dict]:
+    """Batched equivalent of looping ``sensor.read(tokens, indices)``."""
+    if bank is None:
+        bank = BatchedSpanSensorBank(sensors, dtype=dtype)
+    return bank.read(tokens, indices)
+
+
+def benchmark_sensor_batch(
+    sensors: Union[Mapping[str, object], Sequence[object]],
+    X: torch.Tensor,
+    *,
+    warmup: int = 3,
+    iters: int = 20,
+    dtype: torch.dtype = torch.float32,
+) -> dict:
+    """Measure batched vs per-sensor-loop latency and parity (CPU/GPU agnostic)."""
+    import time
+
+    bank = BatchedSensorBank(sensors, dtype=dtype)
+    names = bank.names
+    loop_sensors = [bank.sensors[names.index(n)] for n in names]
+    # Warmup
+    for _ in range(warmup):
+        bank.read(X)
+        for s in loop_sensors:
+            _sensor_head(s).read(X)
+    start = time.perf_counter()
+    for _ in range(iters):
+        batched = bank.read(X)
+    batched_ms = (time.perf_counter() - start) * 1000.0 / max(1, iters)
+    start = time.perf_counter()
+    loop_reads = {}
+    for _ in range(iters):
+        for name, s in zip(names, loop_sensors):
+            loop_reads[name] = _sensor_head(s).read(X)
+    loop_ms = (time.perf_counter() - start) * 1000.0 / max(1, iters)
+    max_diff = 0.0
+    for name in names:
+        max_diff = max(
+            max_diff,
+            float((batched[name]["gate"] - loop_reads[name]["gate"]).abs().max()),
+            float((batched[name]["margin"] - loop_reads[name]["margin"]).abs().max()),
+        )
+    return {
+        "n_sensors": bank.n,
+        "batched_ms": batched_ms,
+        "loop_ms": loop_ms,
+        "speedup": loop_ms / batched_ms if batched_ms > 0 else float("inf"),
+        "max_diff": max_diff,
+        "weight_bytes": bank.weight_bytes,
+        "logits_matmul_calls": bank.matmul_calls,
+        "logits_matmul_shape": bank.last_logits_shape,
+    }
