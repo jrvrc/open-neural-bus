@@ -17,6 +17,8 @@ and applies token masking.  The routed schema appends a routed-only
 from __future__ import annotations
 
 import copy
+import hashlib
+import time
 import importlib
 import importlib.util
 import json
@@ -53,6 +55,9 @@ def provider_available(provider: str) -> bool:
 
 def detect_provider(prefer: str = "xgrammar") -> str:
     """Choose the active constrained-decoding provider without importing it."""
+    if str(prefer).strip().lower() in ("builtin", "none", "off"):
+        return "builtin"
+    prefer = str(prefer).strip().lower()
     order = [prefer, "xgrammar", "outlines"] if prefer == "xgrammar" else [
         prefer, "outlines", "xgrammar"
     ]
@@ -560,8 +565,36 @@ class JSONSchemaPrefixGrammar:
 # ---------------------------------------------------------------------------
 
 
+_XGRAMMAR_TOKINFO_CACHE: Dict[int, Any] = {}
+_XGRAMMAR_COMPILED_CACHE: Dict[str, Any] = {}
+_XGRAMMAR_CACHE_STATS: Dict[str, int] = {
+    "tokenizer_info_builds": 0,
+    "compile_calls": 0,
+    "compile_cache_hits": 0,
+    "matcher_builds": 0,
+}
+
+
+def xgrammar_cache_stats() -> Dict[str, int]:
+    return dict(_XGRAMMAR_CACHE_STATS)
+
+
+def clear_xgrammar_cache() -> None:
+    _XGRAMMAR_TOKINFO_CACHE.clear()
+    _XGRAMMAR_COMPILED_CACHE.clear()
+    for key in list(_XGRAMMAR_CACHE_STATS):
+        _XGRAMMAR_CACHE_STATS[key] = 0
+
+
 class _XGrammarMask:
-    """Thin lazy wrapper around xgrammar's GrammarMatcher bitmask API."""
+    """Thin lazy wrapper around xgrammar's GrammarMatcher bitmask API.
+
+    Compiled grammars and ``TokenizerInfo`` objects are cached per process
+    (keyed by tokenizer identity + canonical schema) so ``onb serve`` can
+    pre-compile grammars at cartridge load time and every later turn only
+    instantiates a fresh matcher instead of paying the multi-second cold
+    xgrammar compile.
+    """
 
     def __init__(self, schema: Mapping[str, Any], tokenizer: Any) -> None:
         self.schema = schema
@@ -571,32 +604,67 @@ class _XGrammarMask:
         self._bitmask: Optional[torch.Tensor] = None
         self._compiled = False
         self._grammar_vocab_size: Optional[int] = None
+        self._cache_hit = False
+        self._compile_ms = 0.0
 
     def _ensure(self) -> bool:
         if self._compiled:
             return self._matcher is not None
         self._compiled = True
         try:
+            import time as _time
             import xgrammar as xgr  # lazy optional dependency
 
             self._xgr = xgr
-            tok_info = xgr.TokenizerInfo.from_huggingface(self.tokenizer)
+            tok_key = id(self.tokenizer)
+            tok_info = _XGRAMMAR_TOKINFO_CACHE.get(tok_key)
+            if tok_info is None:
+                tok_info = xgr.TokenizerInfo.from_huggingface(self.tokenizer)
+                _XGRAMMAR_TOKINFO_CACHE[tok_key] = tok_info
+                _XGRAMMAR_CACHE_STATS["tokenizer_info_builds"] += 1
             self._grammar_vocab_size = int(
                 getattr(tok_info, "vocab_size", 0)
                 or len(self.tokenizer)
             )
-            compiler = xgr.GrammarCompiler(tok_info)
-            try:
-                compiled = compiler.compile_json_schema(
-                    json.dumps(self.schema), any_whitespace=False
-                )
-            except TypeError:  # pragma: no cover - older xgrammar fallback
-                compiled = compiler.compile_json_schema(json.dumps(self.schema))
+            schema_text = json.dumps(
+                self.schema, sort_keys=True, separators=(",", ":")
+            )
+            cache_key = f"{tok_key}:{schema_text}"
+            compiled = _XGRAMMAR_COMPILED_CACHE.get(cache_key)
+            if compiled is not None:
+                self._cache_hit = True
+                _XGRAMMAR_CACHE_STATS["compile_cache_hits"] += 1
+            else:
+                t0 = _time.perf_counter()
+                compiler = xgr.GrammarCompiler(tok_info)
+                try:
+                    compiled = compiler.compile_json_schema(
+                        schema_text, any_whitespace=False
+                    )
+                except TypeError:  # pragma: no cover - older xgrammar fallback
+                    compiled = compiler.compile_json_schema(schema_text)
+                self._compile_ms = (_time.perf_counter() - t0) * 1000.0
+                _XGRAMMAR_COMPILED_CACHE[cache_key] = compiled
+                _XGRAMMAR_CACHE_STATS["compile_calls"] += 1
             self._matcher = xgr.GrammarMatcher(compiled)
+            _XGRAMMAR_CACHE_STATS["matcher_builds"] += 1
             return True
         except Exception:  # pragma: no cover - depends on optional package
             self._matcher = None
             return False
+
+    def precompile(self) -> Dict[str, Any]:
+        import time as _time
+        t0 = _time.perf_counter()
+        ok = self._ensure()
+        elapsed_ms = (_time.perf_counter() - t0) * 1000.0
+        return {
+            "ok": bool(ok),
+            "cached": bool(self._cache_hit),
+            "compile_ms": float(self._compile_ms),
+            "precompile_ms": float(elapsed_ms),
+            "vocab_size": self._grammar_vocab_size,
+        }
 
     def apply(self, logits: torch.Tensor) -> Optional[torch.Tensor]:
         if not self._ensure():
@@ -961,6 +1029,65 @@ class ConstrainedJSONBackend(ExecutionBackend):
             self.schema if self.schema is not None else self.build_turn_schema(route_tag=None)
         )
         return validate_json_text(text, target)
+
+    def precompile(
+        self,
+        *,
+        route_tag: Optional[str] = None,
+        schema: Optional[Mapping[str, Any]] = None,
+        base_schema: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Pre-compile a grammar schema without activating an active turn.
+
+        Safe to call while the backend is idle: it never changes ``active``,
+        logits, or the idle path.  Returns timing/cache metadata for
+        observability (``onb serve`` calls this at cartridge load time).
+        """
+        built = (
+            copy.deepcopy(dict(schema))
+            if schema is not None
+            else self.build_turn_schema(route_tag=route_tag, base_schema=base_schema)
+        )
+        schema_text = json.dumps(built, sort_keys=True, separators=(",", ":"))
+        schema_hash = hashlib.sha256(schema_text.encode("utf-8")).hexdigest()
+        started = time.perf_counter()
+        result: Dict[str, Any] = {
+            "provider": self.provider,
+            "schema_hash": schema_hash,
+            "schema_valid": True,
+            "active_turn_changed": False,
+        }
+        if self.provider == "xgrammar" and self.tokenizer is not None:
+            mask = _XGrammarMask(built, self.tokenizer)
+            info = mask.precompile()
+            result.update(info)
+            if not info.get("ok"):
+                result["provider_fallback"] = "builtin"
+                result["ok"] = True
+                result["cached"] = False
+        elif self.provider == "outlines" and self.tokenizer is not None:
+            mask = _OutlinesMask(built, self.tokenizer)
+            t0 = time.perf_counter()
+            ok = mask._ensure()
+            result.update({
+                "ok": bool(ok),
+                "cached": False,
+                "compile_ms": (time.perf_counter() - t0) * 1000.0,
+            })
+            if not ok:
+                result["provider_fallback"] = "builtin"
+                result["ok"] = True
+        else:
+            t0 = time.perf_counter()
+            JSONSchemaPrefixGrammar(built)
+            result.update({
+                "ok": True,
+                "cached": True,
+                "provider_fallback": "builtin" if self.provider != "builtin" else None,
+                "compile_ms": 0.0,
+            })
+        result["total_ms"] = float((time.perf_counter() - started) * 1000.0)
+        return result
 
     def describe(self) -> Mapping[str, Any]:
         info = dict(super().describe())

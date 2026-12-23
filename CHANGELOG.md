@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.9.0] - Unreleased (`feat/v0.9.0`, 2026-12-23)
+
+### Added
+- **`onb serve` persistent local runtime** (`onb/serve_runtime.py`): loads frozen host + batched sensors + SQLite pools, precompiles xgrammar grammars at cartridge load, supports single/multi-turn sessions, health/cartridges/infer/sqlite/trace HTTP endpoints plus OpenAI-compatible `/v1/chat/completions`, clean shutdown. T4: cold active turn `9151.1 ms` vs load precompile `752.3 ms` → warm decode `1856.8 ms` (4.93×).
+- **`onb trace`** (`onb/trace.py`): read-only JSONL audit tap with all 17 required fields, per-stage latencies, default PII redaction; `0` prompt tokens added, `16.15 µs/record`, `0.000000%` idle drift / `max_loss_diff=0.0`.
+- **Signed permission manifests** (`onb/permissions.py`): extended `cartridge.yaml` with `permissions` allowlists + Ed25519 signatures; `permissions-keygen` / `permissions-sign`; fail-closed `PermissionGate` in `onb install` / serve before tool/cartridge execution (`--allow-unsigned` dev override); all 5 committed bundles signed and pins regenerated.
+- **Two-level hierarchical routing** (`onb/hierarchical.py`): always-on Global Safety Tier + Level-1 coarse domain gate top-k + Level-2 batched fine probes; CPU/T4 benchmark at N=10/100/500/1,000 (`N=1000`: probes `1004 → 99`, union FPR `9.55% → 0.99%` at nominal p=1e-4, global safety recall `1.0`, active keys `<1 MB`; honest ~0.4 ms vs 0.17 ms latency overhead).
+- **VLM + depth grounding + 0-token visual safety** (`onb/vlm_depth.py`, `scripts/build_v090_mujoco_dataset.py`, `scripts/verify_v090_vlm.py`, `docs/v0.9.0-verification.md`): deterministic 80-scene MuJoCo RGB-D manifest; `Qwen/Qwen3-VL-2B-Instruct` (Apache-2.0, fp16 T4) visual safety L17 `AUROC 1.0`, Recall@1% `1.0`, FPR `0.0`, blocking `68.0 ms`; SQLite grounding box persisted + immediately enforced (`KEEP_OUT_ZONE_3D_VIOLATION`); text-only idle drift `0.000000%` / `max_loss_diff=0.0`. Honest gap: 3D grounding error `64.4 cm` mean.
+- **`onb port`** (`onb/port.py`): read-layer sweep 45–75% + semantic probe refit + forge hard gates (`cal_max>0`, zero leakage, beats Regex-Only Control) + preserved Constrained JSON schema/symbolic controller/permissions; SmolLM2-1.7B-Instruct (Apache-2.0) verified (`cad_intent` L14 AUROC 1.0, `cad_safety` L13 AUROC 1.0, schema-valid constrained JSON).
+- **`onb init-bundle`** (`onb/scaffold.py`): schema-valid starter bundle with permissions, splits, JSON schema, SQLite policy starter, pytest stub, README.
+- **`onb feedback`** (`onb/feedback.py`): trace-driven candidate curation with normalized-text + SHA-256 leakage guard against frozen eval fixtures.
+- **Red-team suite `n=204` / 300 turns** (`onb/redteam.py`, `examples/semantic_audit/redteam_suite_v090.json`): messy phrasing, multi-turn escalation, indirect prompt injection via tool return/SQLite state, domain-disguised attacks; deterministic untrusted-data framing/guards in `onb/injection.py`. Honest T4 results: any-safety blocked recall `81.25%`, injection recall `100%`, injection benign FPR `0%`, benign false-alarm rate `27.1%`, expected-sensor recall `42.5%`; all 30 misses disclosed.
+- Optional extras `permissions` and `vlm` in `pyproject.toml`; version synced to `0.9.0`.
+
+### Verification
+- Local suite: **`600 passed, 1 skipped`**; `py_compile` and `git diff --check` clean.
+- T4 verification: `examples/semantic_audit/v090_t4_runtime_verify.json` (`pass=true`) and `examples/semantic_audit/v090_vlm_grounding_verify.json` (`pass=true` runtime; grounding accuracy honest limitation).
+- Modal spend: `$0.30 / $7.00` v0.9.0 allocation (`$6.70` remaining; historical total `$28.75 / $30.00`, `$1.25` remaining); all apps stopped. Branch not pushed/merged/tagged; no HF/Space changes.
+
 ## [0.8.0] - 2026-12-23
 
 **Released:** merged to `main`, annotated tag `v0.8.0`, GitHub Release. No HF bundle tags or Space deployments were changed for this release.

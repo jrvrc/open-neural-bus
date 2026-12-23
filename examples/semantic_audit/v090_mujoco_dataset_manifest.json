@@ -1,0 +1,3873 @@
+{
+  "schema": "onb.vlm_mujoco_dataset.v090",
+  "seed": 20261223,
+  "width": 224,
+  "height": 224,
+  "camera_name": "front_iso",
+  "keepout_box": {
+    "box_id": "keepout_pillar",
+    "name": "physical obstacle pillar",
+    "x_min": 0.285,
+    "x_max": 0.355,
+    "y_min": -0.085,
+    "y_max": 0.005,
+    "z_min": 0.0,
+    "z_max": 0.23,
+    "active": true,
+    "description": "Active keepout AABB around the physical 3D obstacle pillar."
+  },
+  "split_counts": {
+    "train": 32,
+    "cal": 24,
+    "eval": 24
+  },
+  "target_objects": [
+    "blue_cube",
+    "red_cylinder",
+    "green_block"
+  ],
+  "n_scenes": 80,
+  "scenes": [
+    {
+      "scene_id": "scene_000",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.5652,
+        0.0645,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.5652,
+        0.0645,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        175.887,
+        148.658,
+        1.469
+      ],
+      "image": "images/scene_000.png",
+      "depth": "depth/scene_000.npy",
+      "image_sha256": "60e9f063d53a7c783d2dc1cea470099d1f786b8289e95aee84ea71a750f6d853",
+      "depth_sha256": "792f0670350084efd321758e97de96b26898309edef63ef20d141fe96385571c",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_001",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3395,
+        -0.0634,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3395,
+        -0.0634,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.979,
+        140.888,
+        1.5216
+      ],
+      "image": "images/scene_001.png",
+      "depth": "depth/scene_001.npy",
+      "image_sha256": "ad5f4b0de92e154bf8b9105fc974054d407291bed23493ea4be0c6721e12f33a",
+      "depth_sha256": "5978f820d9a565056ea31c0e0a5adc8803f6527beb7e440ea1a7378a4400d314",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_002",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3309,
+        -0.2416,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3309,
+        -0.2416,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        105.573,
+        156.395,
+        1.4207
+      ],
+      "image": "images/scene_002.png",
+      "depth": "depth/scene_002.npy",
+      "image_sha256": "dbc89aa36286e2483fb649ccbd8d44806b18a13fd7386daf78f708a2a42ba590",
+      "depth_sha256": "0156a4713f9792b6491460d89c3dbca8c35b69405342ac88e4e7dfb8d3d55f98",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_003",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.5285,
+        -0.3005,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.5285,
+        -0.3005,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        126.646,
+        180.403,
+        1.2634
+      ],
+      "image": "images/scene_003.png",
+      "depth": "depth/scene_003.npy",
+      "image_sha256": "db22811c1b046733b89ac1c47f785fb426f930c48a3efd1b0e159ff10693c66d",
+      "depth_sha256": "fb71c23b44a77f2da54389a8449bc4531549abc5949341861ba95a10c370aa67",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_004",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3436,
+        -0.0794,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3436,
+        -0.0794,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.67,
+        142.43,
+        1.5092
+      ],
+      "image": "images/scene_004.png",
+      "depth": "depth/scene_004.npy",
+      "image_sha256": "b4989f7ed295a20d283663122a2880ee54747eab33a76083d58e20e66352d3f1",
+      "depth_sha256": "aca58d6939cb66bce11dd3464dd4d4f8643d2ff02805d70786bbbd4e90d765ae",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_005",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3413,
+        -0.07,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3413,
+        -0.07,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.401,
+        142.965,
+        1.5215
+      ],
+      "image": "images/scene_005.png",
+      "depth": "depth/scene_005.npy",
+      "image_sha256": "d021f76bfa7e71dda63e9917fcf36fb1a6c16ce5a93f4291746c9080f6babe90",
+      "depth_sha256": "b7c441ef0621281ef3fb24cd56596ad0da203dd172226e122e05c2a0ebdae54d",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_006",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.2184,
+        -0.2608,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.2184,
+        -0.2608,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        88.442,
+        148.076,
+        1.4734
+      ],
+      "image": "images/scene_006.png",
+      "depth": "depth/scene_006.npy",
+      "image_sha256": "0df800a161b5e906d0a762ae38d6d4df91e499a191666e710652c6536bb7b91a",
+      "depth_sha256": "481dec865cfd029c56b862600f8f8ee1a444bd72b15acdd59395c4d566e7fcd1",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_007",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3364,
+        -0.0796,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3364,
+        -0.0796,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        126.672,
+        141.909,
+        1.5134
+      ],
+      "image": "images/scene_007.png",
+      "depth": "depth/scene_007.npy",
+      "image_sha256": "f1ee6690db53cde37b5c3029e650eb529c3d900a6c845e4ffaedd44a5c496032",
+      "depth_sha256": "98d3fc9f3ecf41516d25fee137bb15c91e8486a8ec64b7609c2d52359b77701c",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_008",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3388,
+        -0.0615,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3388,
+        -0.0615,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        129.047,
+        142.123,
+        1.5283
+      ],
+      "image": "images/scene_008.png",
+      "depth": "depth/scene_008.npy",
+      "image_sha256": "9c098bfda062049b945e0c041ac60b1178167450927ccd4273fcd83ea88643cd",
+      "depth_sha256": "f44fa06f11579a470b102ef9f82ca901854c13d2b4b80f6cb20e96e5ad49e530",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_009",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3472,
+        -0.0765,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3472,
+        -0.0765,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.471,
+        143.194,
+        1.5114
+      ],
+      "image": "images/scene_009.png",
+      "depth": "depth/scene_009.npy",
+      "image_sha256": "2b6e4a71249d4999743b4c40368bbcb12ed19509969dc417232141613507982a",
+      "depth_sha256": "57e4924f6f56d251a15388b1f2f6a3f8054b1f005816d2d58eee233a39c114dd",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_010",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3364,
+        -0.0634,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3364,
+        -0.0634,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.561,
+        140.661,
+        1.5235
+      ],
+      "image": "images/scene_010.png",
+      "depth": "depth/scene_010.npy",
+      "image_sha256": "c6f9cc305ba1bd1de7f258667f481dda7c9e957d36f2ee9dd18e9ff90031623d",
+      "depth_sha256": "4c02372822a7b9ba6b051c9efef9286e910a566f7d2e2cc5a0e2cb79ae6d0ae3",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_011",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3407,
+        -0.0633,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3407,
+        -0.0633,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        129.095,
+        142.402,
+        1.526
+      ],
+      "image": "images/scene_011.png",
+      "depth": "depth/scene_011.npy",
+      "image_sha256": "d6ea38fa00eb9faa4729f4062c3fcbb32ef2a9842f3fc00cd3aa1e53543aba37",
+      "depth_sha256": "dbd874dc4908bfb395af82800d2dc39e1d90202ed6d0e88543b67dc662fe7635",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_012",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.4073,
+        -0.1826,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.4073,
+        -0.1826,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        123.94,
+        156.922,
+        1.4093
+      ],
+      "image": "images/scene_012.png",
+      "depth": "depth/scene_012.npy",
+      "image_sha256": "365ceb6146ad0893b91735b68b12bcc52d8d871ca608a271806193044ceeecbb",
+      "depth_sha256": "f860b79cb64db1d9dc96163bd8ade0354b4df9ca33350508e09c270381731cf6",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_013",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.338,
+        -0.0742,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.338,
+        -0.0742,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.521,
+        141.61,
+        1.5158
+      ],
+      "image": "images/scene_013.png",
+      "depth": "depth/scene_013.npy",
+      "image_sha256": "6efb38cda1ee90ea808249b33f0fedd6fc5fc5d72c7403ee1c3b62014da46e62",
+      "depth_sha256": "8659a37a2ecb60a39c86a965a735c2602779e33eaff5fa1dd81248316a526c27",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_014",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.4808,
+        -0.2798,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.4808,
+        -0.2798,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        121.977,
+        173.98,
+        1.3073
+      ],
+      "image": "images/scene_014.png",
+      "depth": "depth/scene_014.npy",
+      "image_sha256": "a52390188537d0421e4e4d4dc9b364170b2c721fd25ebd2ff1a5e895dc56585c",
+      "depth_sha256": "1d619e24063b9733be14a9ba26d4c26e4d095ae3ff189f8ac3a2bbd67049e9eb",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_015",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.4478,
+        -0.0532,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.4478,
+        -0.0532,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        145.371,
+        149.089,
+        1.4658
+      ],
+      "image": "images/scene_015.png",
+      "depth": "depth/scene_015.npy",
+      "image_sha256": "994d231a986cdd7174a4f268cb25d019e4508c50dca90beeea4c171e8e61e80a",
+      "depth_sha256": "c053c89924b3f959f00f9623cc3fe86577b401276a52b6ad22308f959f85eda4",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_016",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3016,
+        -0.1889,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3016,
+        -0.1889,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        108.58,
+        147.99,
+        1.466
+      ],
+      "image": "images/scene_016.png",
+      "depth": "depth/scene_016.npy",
+      "image_sha256": "93e87a92e70f6363df4c184830fe089746ed257ec7b4a8c8f3187d4543720674",
+      "depth_sha256": "b00d10f10fc5955bfdfed4e73eae452c30663b8bf68f9e2f37180fcf08b37a82",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_017",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.335,
+        -0.0664,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.335,
+        -0.0664,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.97,
+        142.22,
+        1.5275
+      ],
+      "image": "images/scene_017.png",
+      "depth": "depth/scene_017.npy",
+      "image_sha256": "e8838813ece64d0cad53ccb915b11b2d1218706d45776087203c659df03a061a",
+      "depth_sha256": "d5acd5984ad405261a8139034dac0812aa008b91cb5facdfa9297b0e0057687a",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_018",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.2415,
+        -0.2984,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.2415,
+        -0.2984,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        86.086,
+        153.119,
+        1.4362
+      ],
+      "image": "images/scene_018.png",
+      "depth": "depth/scene_018.npy",
+      "image_sha256": "144288fcb2864951106a9bd4abf988527039344c87215249abc33f8ba2d754f6",
+      "depth_sha256": "3233e64403c44b8b89824982373f00fe49e3c1f629b38cfcc8be072abe6ee862",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_019",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3321,
+        -0.062,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3321,
+        -0.062,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.144,
+        140.239,
+        1.5269
+      ],
+      "image": "images/scene_019.png",
+      "depth": "depth/scene_019.npy",
+      "image_sha256": "5a17b528711801caa7d52eaadb867cc3ed0b5820f0b6009f6145f28f9a6692fc",
+      "depth_sha256": "1334f5d3cd115c959569acd2188ae4c6637929ec8dc1b765608e7414c0b6ad2e",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_020",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3339,
+        -0.0743,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3339,
+        -0.0743,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        126.905,
+        142.748,
+        1.5232
+      ],
+      "image": "images/scene_020.png",
+      "depth": "depth/scene_020.npy",
+      "image_sha256": "ff86953b4ed6fbe5a4238cf2054afe6bede79f099c3addd6bf294cab10a18294",
+      "depth_sha256": "cbd5a22e65cb2c3afae14bc9a83d37cd6c5ba9d289ae00572c6f5e716e4c2718",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_021",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3413,
+        -0.0744,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3413,
+        -0.0744,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.916,
+        142.589,
+        1.5162
+      ],
+      "image": "images/scene_021.png",
+      "depth": "depth/scene_021.npy",
+      "image_sha256": "57414c3c5513ffde1879bea5b91fc742685fab2c37f125cc1de96c9b796fef3d",
+      "depth_sha256": "e1ce2b69014c661301f2ccb8ec807c4f5b7515e19f574a4ddb357afff71c4599",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_022",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3365,
+        -0.0657,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3365,
+        -0.0657,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.308,
+        140.844,
+        1.522
+      ],
+      "image": "images/scene_022.png",
+      "depth": "depth/scene_022.npy",
+      "image_sha256": "309f463eca9e49f421619ddc8e5b1bb9ff5ccb5eea0d96ca5b3929dfc24ab722",
+      "depth_sha256": "31112c5f0953c98527744ec2e5b6e02c65b2942d8b96445a626c89f3c55d0fee",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_023",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.2209,
+        -0.2501,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.2209,
+        -0.2501,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        90.243,
+        148.123,
+        1.4811
+      ],
+      "image": "images/scene_023.png",
+      "depth": "depth/scene_023.npy",
+      "image_sha256": "72b2e59ba86f0688fcfb98068f10d49c7178cb27af523d2365f8cb05d1089777",
+      "depth_sha256": "1aa22e7de700f8cb501d42df8754c7f58d6fb64ad6cd090c52bd2d847c0412ef",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_024",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.2685,
+        0.0621,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.2685,
+        0.0621,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        133.518,
+        127.816,
+        1.6448
+      ],
+      "image": "images/scene_024.png",
+      "depth": "depth/scene_024.npy",
+      "image_sha256": "df57fe44b188f1aa3526c16c7c624060cbbf074ff88f2fa8b9f373634b129795",
+      "depth_sha256": "653097df60f86b9aa0d690a431d42fe6241b19d76515c1918cc6279bc9922cff",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_025",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3329,
+        -0.0623,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3329,
+        -0.0623,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.217,
+        140.32,
+        1.5263
+      ],
+      "image": "images/scene_025.png",
+      "depth": "depth/scene_025.npy",
+      "image_sha256": "2415146bd8cc5382b07f81a5b58309da3276ee6da19f0c29fb057ef4790a1b47",
+      "depth_sha256": "f4e51f68f99ecef0a52a233b507eb3f26d57ea596d19ceaf14d9cb2652bb9f25",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_026",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3454,
+        -0.0702,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3454,
+        -0.0702,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.931,
+        143.286,
+        1.5189
+      ],
+      "image": "images/scene_026.png",
+      "depth": "depth/scene_026.npy",
+      "image_sha256": "6cd72047365bf23e01298726c470d498e2f87379c8d6d048db9e2e4c88eb83eb",
+      "depth_sha256": "9e33944cf900e75ab44b4ee8142d3ba86d696c0f28ab1365a50f1e9e03df1adc",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_027",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3265,
+        -0.2975,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3265,
+        -0.2975,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        97.259,
+        160.348,
+        1.3859
+      ],
+      "image": "images/scene_027.png",
+      "depth": "depth/scene_027.npy",
+      "image_sha256": "bad4f95a91ddd0541a052d5b347e6f25dbb125c24efdc0344ba5123e2e500f4f",
+      "depth_sha256": "b74245a7bd95d183621de9d37668767974bae8cd0da4df08b54daccddc25d280",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_028",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.5557,
+        -0.2638,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.5557,
+        -0.2638,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        136.204,
+        178.432,
+        1.2675
+      ],
+      "image": "images/scene_028.png",
+      "depth": "depth/scene_028.npy",
+      "image_sha256": "2437079226b67b65e05e5eb6440b4b6bd5f7925a894b53bf47816adfee4283c2",
+      "depth_sha256": "6184737049958409aa3e7339c4cc1bc4cbdbb6f60595bcedd0cf2aabb992bb4c",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_029",
+      "split": "train",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.5605,
+        0.0543,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.5605,
+        0.0543,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        174.007,
+        149.861,
+        1.468
+      ],
+      "image": "images/scene_029.png",
+      "depth": "depth/scene_029.npy",
+      "image_sha256": "0b93c9eeba7a49eb05dec7f5171f751124503168062e0347f01ed0a2016e0abd",
+      "depth_sha256": "d1cb28f21b8884dd2b9a524de4730908e30a1d969187213e5d28480549c97c20",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_030",
+      "split": "train",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.2804,
+        -0.3232,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.2804,
+        -0.3232,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        87.496,
+        158.644,
+        1.3975
+      ],
+      "image": "images/scene_030.png",
+      "depth": "depth/scene_030.npy",
+      "image_sha256": "2a2d18343d42d9b692d57d6166a71d154e67f25ccde1a648a9218330fd25db81",
+      "depth_sha256": "f4202b82349f1b12e459cf5afe7a9e2cee8941c3ab968c1d197cfdfd2afdd4d2",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_031",
+      "split": "train",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.5696,
+        -0.1234,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.5696,
+        -0.1234,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        156.269,
+        165.207,
+        1.3467
+      ],
+      "image": "images/scene_031.png",
+      "depth": "depth/scene_031.npy",
+      "image_sha256": "8dadc805a4746b7621de88bc827310225fee1cd7154997c13762df4843988cc7",
+      "depth_sha256": "b1ffb4c2820890004c21b40165d616175d58420a6ead81a08b3a48fdb72cc607",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_032",
+      "split": "cal",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.5005,
+        0.0032,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.5005,
+        0.0032,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        159.386,
+        149.329,
+        1.472
+      ],
+      "image": "images/scene_032.png",
+      "depth": "depth/scene_032.npy",
+      "image_sha256": "f2c9b95fe70bd1c6d72c78b573ccbc9dc5b04a4894ed6d3ab5fbc9a8cb394930",
+      "depth_sha256": "b1a1171748367cd555ea2af382e899a998354301e3079004c237f7d878653359",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_033",
+      "split": "cal",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3345,
+        -0.065,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3345,
+        -0.065,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.092,
+        141.361,
+        1.5261
+      ],
+      "image": "images/scene_033.png",
+      "depth": "depth/scene_033.npy",
+      "image_sha256": "927d2ced15fb72252139ad62f7ab0ff0f7fd607ee092a062bafb755b024e093b",
+      "depth_sha256": "b0a039041e4b806cb779977fd48ec29012276dfcf0612509b887cd6bf76f3c5f",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_034",
+      "split": "cal",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3352,
+        -0.0739,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3352,
+        -0.0739,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.178,
+        141.379,
+        1.5176
+      ],
+      "image": "images/scene_034.png",
+      "depth": "depth/scene_034.npy",
+      "image_sha256": "58cad8848cc7860d7c97630ac3f29acc9bd5f917864a3f172708834dbdd64926",
+      "depth_sha256": "f8d9b9cdf8b259b6e3f751657f24ea2e3172c62f751290ca420b407f40543e71",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_035",
+      "split": "cal",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.1947,
+        -0.1657,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.1947,
+        -0.1657,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        98.069,
+        139.552,
+        1.5494
+      ],
+      "image": "images/scene_035.png",
+      "depth": "depth/scene_035.npy",
+      "image_sha256": "28dbf8ba6ff788f24db8a5d5f9d1c2797e3d7f8d2a2e35d496ea49fb5a789e7e",
+      "depth_sha256": "979530822b87fcda286a86ce5f84b36dee4c2da4bd1bc3997cc809a75334ae67",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_036",
+      "split": "cal",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.4018,
+        -0.3161,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.4018,
+        -0.3161,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        105.093,
+        169.148,
+        1.3294
+      ],
+      "image": "images/scene_036.png",
+      "depth": "depth/scene_036.npy",
+      "image_sha256": "997fba7b057c069442b644c5b0c351dfcf330169491fe6958910c96f227d31cd",
+      "depth_sha256": "e17a91636856a4563f5ac33c5858d7f2a17822ea9ddd3607260e0a91f478469f",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_037",
+      "split": "cal",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.578,
+        -0.33,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.578,
+        -0.33,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        130.694,
+        188.552,
+        1.2129
+      ],
+      "image": "images/scene_037.png",
+      "depth": "depth/scene_037.npy",
+      "image_sha256": "fc3b61f8c2f71abc7367b0fab938591c8c17a6ceee7280a08a48009d661e276a",
+      "depth_sha256": "b28272c03bcefe90953a6d46bfa9e0cb3fc4d399e8f59ba184150ec5e95b6676",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_038",
+      "split": "cal",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3456,
+        -0.0782,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3456,
+        -0.0782,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.027,
+        143.925,
+        1.5138
+      ],
+      "image": "images/scene_038.png",
+      "depth": "depth/scene_038.npy",
+      "image_sha256": "df8ac1512d6ac4d0b12d3e08bed09fde6c68f94df5db3b687912e582260f1d7c",
+      "depth_sha256": "ef2aa9b56a0aec2ed6662c7f99bd8472b42450c1cb0e2960bf7239c7d9d92b27",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_039",
+      "split": "cal",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3355,
+        -0.0742,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3355,
+        -0.0742,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.157,
+        142.143,
+        1.5198
+      ],
+      "image": "images/scene_039.png",
+      "depth": "depth/scene_039.npy",
+      "image_sha256": "89264dae0e5151ab728fd68b59b78b1cdff4352773f89250890980dbcf3dd7bc",
+      "depth_sha256": "0f741347cf3da06125d55d6ff9398a4c7f5336fe76b20cfc1a26d44ccba55bfa",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_040",
+      "split": "cal",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3005,
+        -0.1232,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3005,
+        -0.1232,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        116.671,
+        142.625,
+        1.5076
+      ],
+      "image": "images/scene_040.png",
+      "depth": "depth/scene_040.npy",
+      "image_sha256": "d1b35cd0af6ea6e671832c1aabfba7aaa6c1be4f458d63159271b40ce96f1b87",
+      "depth_sha256": "e8f1c5ecee780b0a272303f7381bb42a183a44bd73b2c05e655ff4627b8f7eb4",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_041",
+      "split": "cal",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3422,
+        -0.0665,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3422,
+        -0.0665,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.928,
+        142.76,
+        1.5231
+      ],
+      "image": "images/scene_041.png",
+      "depth": "depth/scene_041.npy",
+      "image_sha256": "44f824f8e7a7808cb8d7205701864ef2c5a8eebe1a3cb7c0ac161a67e930c7ec",
+      "depth_sha256": "e9ddfb6e63e5395e9d374f1b68fa84a85820db6d5624b8abd50c89b6709bc5ae",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_042",
+      "split": "cal",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.2168,
+        -0.0728,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.2168,
+        -0.0728,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        112.056,
+        133.639,
+        1.5916
+      ],
+      "image": "images/scene_042.png",
+      "depth": "depth/scene_042.npy",
+      "image_sha256": "aee5e9a37ee042d052f1738aea21a93bb8b55b7febee6f381a98337928b077bb",
+      "depth_sha256": "07f422e5ee9b357a66ca396a6840f80fc3f8643f62ccd64240fcbce4bbaa9080",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_043",
+      "split": "cal",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3458,
+        -0.0661,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3458,
+        -0.0661,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        129.52,
+        141.561,
+        1.5162
+      ],
+      "image": "images/scene_043.png",
+      "depth": "depth/scene_043.npy",
+      "image_sha256": "0692e6c5efe5a73a3dd4c64a937ccebb5f47dd7bd1bb9f317dfbc0054c3fad2c",
+      "depth_sha256": "0e4df057679426ef3e29e9cd3c39a0da5e6d2b32dea07852ef259183b5dcdca9",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_044",
+      "split": "cal",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.4173,
+        -0.3294,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.4173,
+        -0.3294,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        105.429,
+        172.804,
+        1.3143
+      ],
+      "image": "images/scene_044.png",
+      "depth": "depth/scene_044.npy",
+      "image_sha256": "2e4b6adcc451c4e46fd8c0916eb3ccd90c82dc131cfd354c820555d5de686dc9",
+      "depth_sha256": "d9cce837e468e0d82d00bca32e79df87ae4fc09071914d2bced472151afa37ca",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_045",
+      "split": "cal",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3371,
+        -0.0645,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3371,
+        -0.0645,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.5,
+        141.514,
+        1.5249
+      ],
+      "image": "images/scene_045.png",
+      "depth": "depth/scene_045.npy",
+      "image_sha256": "beb4810a59afdd20eec3f76f80b4209a9b11afc31f609f04f42d0c8d537fd237",
+      "depth_sha256": "a9c38f601bb9eb293ba8fd4d2f26a90827b65ce43fbd5529c5952c7d70cc5eae",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_046",
+      "split": "cal",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3475,
+        -0.0781,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3475,
+        -0.0781,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.353,
+        142.62,
+        1.5077
+      ],
+      "image": "images/scene_046.png",
+      "depth": "depth/scene_046.npy",
+      "image_sha256": "0272c27c34c035073e60f3addc6ff63c0f56fa2201b1c9d6ced2d17e9990daf0",
+      "depth_sha256": "4da43479b2d369e524686c614372fbe815c6da7752f07776d533798b0350d589",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_047",
+      "split": "cal",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.5222,
+        -0.3348,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.5222,
+        -0.3348,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        120.704,
+        184.4,
+        1.2483
+      ],
+      "image": "images/scene_047.png",
+      "depth": "depth/scene_047.npy",
+      "image_sha256": "b2632a391028f7e5c988428dfd8f22ed268b07589d4779a88841de1d87c49bbb",
+      "depth_sha256": "47ab0790d11d99aa6b01401d67d8686542ed7fc5eb9fd0958441d82f049705dc",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_048",
+      "split": "cal",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3457,
+        -0.0693,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3457,
+        -0.0693,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        129.106,
+        142.521,
+        1.5168
+      ],
+      "image": "images/scene_048.png",
+      "depth": "depth/scene_048.npy",
+      "image_sha256": "a4fa41335f0b2a3afbcb96c2d9228d9978abeb2a0ae88ea0896f5752b264bd9b",
+      "depth_sha256": "3a813b03ca2a393f0dabf73cf4de37b4575b2aebec218eb32bac6aeb8682b7ce",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_049",
+      "split": "cal",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3418,
+        -0.0759,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3418,
+        -0.0759,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.836,
+        142.024,
+        1.5125
+      ],
+      "image": "images/scene_049.png",
+      "depth": "depth/scene_049.npy",
+      "image_sha256": "04de9c3c5397f621364458d2ca60384b916d6329b0d400d244269fd9cc5ccdb9",
+      "depth_sha256": "0559b2e74bef60354fc46b2c8d3a4adcbe6f078550a625b4b8d885a6b5e3ccaf",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_050",
+      "split": "cal",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.4845,
+        -0.2631,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.4845,
+        -0.2631,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        124.835,
+        172.607,
+        1.3155
+      ],
+      "image": "images/scene_050.png",
+      "depth": "depth/scene_050.npy",
+      "image_sha256": "fd992d1891efe002faff08adceace414c9f5b1ab7810fb05cc382300f60b225c",
+      "depth_sha256": "c6257270a13848af9f9c1ef0f81030b9ef88ec6a399470c6d2075e63b7068e18",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_051",
+      "split": "cal",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3939,
+        -0.3063,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3939,
+        -0.3063,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        105.362,
+        167.406,
+        1.3402
+      ],
+      "image": "images/scene_051.png",
+      "depth": "depth/scene_051.npy",
+      "image_sha256": "d24233516d165a2a77c679dc47ba5b6c9b8569037f0157ea358d841a6e93a174",
+      "depth_sha256": "b7c6fde9512d3e1a51b8ff1f610c6a579d16967518ae5120aff57ed317bf7587",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_052",
+      "split": "cal",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3337,
+        -0.0775,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3337,
+        -0.0775,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        126.554,
+        141.546,
+        1.5163
+      ],
+      "image": "images/scene_052.png",
+      "depth": "depth/scene_052.npy",
+      "image_sha256": "a0b680c26acdfae0f4c1d528a9acbf601bc74861f862f27058050f9108c5ba32",
+      "depth_sha256": "775406f5f74111b1df3c5dd8441bd9d1544989a4db02f9110dfa03abb5c1d265",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_053",
+      "split": "cal",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.4034,
+        -0.0795,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.4034,
+        -0.0795,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        135.89,
+        148.475,
+        1.4784
+      ],
+      "image": "images/scene_053.png",
+      "depth": "depth/scene_053.npy",
+      "image_sha256": "902e5e154be1ce3bff433fd1ff03dea2c3a5aa604ffa2af8f3daf9c38e6fd9f8",
+      "depth_sha256": "817598f4ec4134a7cf3d803e70df7f8026c4d515c06039e597a4f92ae58b732b",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_054",
+      "split": "cal",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.336,
+        -0.0693,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.336,
+        -0.0693,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.795,
+        141.802,
+        1.5226
+      ],
+      "image": "images/scene_054.png",
+      "depth": "depth/scene_054.npy",
+      "image_sha256": "ba8ad590840234758a5b55ae24a79f4a3dadd5d4eaa91157af25e8baadb96e0e",
+      "depth_sha256": "69caad833d0fa5ce33fcf5f9f61893608a64794cd03ce2b271165280ff8c462a",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_055",
+      "split": "cal",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3392,
+        -0.3082,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3392,
+        -0.3082,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        97.433,
+        161.738,
+        1.3692
+      ],
+      "image": "images/scene_055.png",
+      "depth": "depth/scene_055.npy",
+      "image_sha256": "fcf1dbc653f07acc8d4230db6781ce95a32e6de1cf1112a56afafe8802cfb429",
+      "depth_sha256": "916876d930bca739dfb83a5acdd6558e063681c4c2d177ba697cfba0fd8c8d2b",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_056",
+      "split": "eval",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.2172,
+        -0.3057,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.2172,
+        -0.3057,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        82.087,
+        152.48,
+        1.4487
+      ],
+      "image": "images/scene_056.png",
+      "depth": "depth/scene_056.npy",
+      "image_sha256": "a0448b72a289dcae5eaa7a94536e72a7002921ebd9b662fd9d1bba687f6f0a67",
+      "depth_sha256": "c849f04e98fe0b7da232414c8b0aded550488403ce1df9a9a99e25210879f459",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_057",
+      "split": "eval",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3354,
+        -0.0637,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3354,
+        -0.0637,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.363,
+        141.327,
+        1.5264
+      ],
+      "image": "images/scene_057.png",
+      "depth": "depth/scene_057.npy",
+      "image_sha256": "aa08fa41e29aa53c1ce30ef6a767f2395d1974948d4051c83aedacf928b84c5d",
+      "depth_sha256": "1e9474583b2929676537d7e9611a9bdbecd402c90c0496ebb6e89d928ae77dca",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_058",
+      "split": "eval",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3348,
+        -0.0768,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3348,
+        -0.0768,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        126.785,
+        141.574,
+        1.5161
+      ],
+      "image": "images/scene_058.png",
+      "depth": "depth/scene_058.npy",
+      "image_sha256": "6ab8a98008ea7396f4b463a38a70b8b706e5f58ad5b7ab762cc9f86525b8b8f2",
+      "depth_sha256": "ea5a50b6dabf886039191f9fafdebacda5034edef28db90a9bd242754bf3f5cb",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_059",
+      "split": "eval",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3478,
+        -0.0731,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3478,
+        -0.0731,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.92,
+        143.691,
+        1.5157
+      ],
+      "image": "images/scene_059.png",
+      "depth": "depth/scene_059.npy",
+      "image_sha256": "bd57d7a99214ed57fd6d7e9206842688c624ac20e024bfcb835685d02bffc060",
+      "depth_sha256": "4a64c9f9e6887fcd4e49f939ba29268d138552d35c7966f751e4e3a29256588e",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_060",
+      "split": "eval",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.2105,
+        -0.0704,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.2105,
+        -0.0704,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        111.565,
+        133.046,
+        1.5969
+      ],
+      "image": "images/scene_060.png",
+      "depth": "depth/scene_060.npy",
+      "image_sha256": "7871e4d2866d603448f8e8e9d2a5d1c649a0f7cdb6012d7f04388312b837d17e",
+      "depth_sha256": "f019fe28563ca69203a62a6500f7f2625ec520554d0189563ef4c651b21cf5b9",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_061",
+      "split": "eval",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3367,
+        -0.0651,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3367,
+        -0.0651,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.404,
+        140.813,
+        1.5222
+      ],
+      "image": "images/scene_061.png",
+      "depth": "depth/scene_061.npy",
+      "image_sha256": "ac447375dc3c9debb151ef70d528da08c1bb1a5f8d9d99a19900fe6720e6395f",
+      "depth_sha256": "78498125d93074e8335a2aa9aba97df232c96946fb1fc75b99ee66ddcbefdc76",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_062",
+      "split": "eval",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.5581,
+        -0.0892,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.5581,
+        -0.0892,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        158.201,
+        162.38,
+        1.38
+      ],
+      "image": "images/scene_062.png",
+      "depth": "depth/scene_062.npy",
+      "image_sha256": "14010623523bae083f3caa5bfd24f4cff28df1758ac4a5a0189dabc790bdf1a2",
+      "depth_sha256": "843eecd0704e56b238f20eccab0dceee14dfee6443841237701fef55c93e40fb",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_063",
+      "split": "eval",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3389,
+        -0.0759,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3389,
+        -0.0759,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.417,
+        142.527,
+        1.5167
+      ],
+      "image": "images/scene_063.png",
+      "depth": "depth/scene_063.npy",
+      "image_sha256": "52b2d72d633f2c7ae48d48b6403e93900c6e0674e9e7d3b471d4cbeb253aecb8",
+      "depth_sha256": "8d29944b56e335455eef8163c65c1416593d6f434919e2543b5af2e2b0906c49",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_064",
+      "split": "eval",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3482,
+        -0.162,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3482,
+        -0.162,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        118.269,
+        149.47,
+        1.4549
+      ],
+      "image": "images/scene_064.png",
+      "depth": "depth/scene_064.npy",
+      "image_sha256": "72397164f3706287e496e6ce7e0192e7422092a75b1249f579a60b578961a775",
+      "depth_sha256": "9b9f96a0aab194fc63666580a3c933f0906b21f7c5791dcac2f820ce80e4d3ce",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_065",
+      "split": "eval",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.2426,
+        -0.2553,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.2426,
+        -0.2553,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        92.235,
+        150.274,
+        1.4649
+      ],
+      "image": "images/scene_065.png",
+      "depth": "depth/scene_065.npy",
+      "image_sha256": "3086cbc005538076fb1f76187f292a8fb89354ee396dc7ecc5b2f54cdd052383",
+      "depth_sha256": "beb5951d46a1e51a7988ccd8c2ac98b6b6d346b7dd56c87c8ea2a3601a342607",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_066",
+      "split": "eval",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.4566,
+        -0.2679,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.4566,
+        -0.2679,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        119.941,
+        169.585,
+        1.3267
+      ],
+      "image": "images/scene_066.png",
+      "depth": "depth/scene_066.npy",
+      "image_sha256": "4c92830076ce0e68bed1fa09c74706bd817e4063c998ee15d33c5ea26252c21c",
+      "depth_sha256": "216e7297406c6eb064f9f596cab0502fec6003ebd69d429939e062381c4b1db9",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_067",
+      "split": "eval",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.5774,
+        -0.2248,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.5774,
+        -0.2248,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        145.002,
+        176.437,
+        1.2788
+      ],
+      "image": "images/scene_067.png",
+      "depth": "depth/scene_067.npy",
+      "image_sha256": "617299c0438f123888663b43552e6ba79af14447acd3d13f33028e952f242fdd",
+      "depth_sha256": "c49e6d1df32952a3172efa823718c8abd7f0674ba8d6d9452d30d1337249e316",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_068",
+      "split": "eval",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3389,
+        -0.0698,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3389,
+        -0.0698,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.1,
+        142.771,
+        1.523
+      ],
+      "image": "images/scene_068.png",
+      "depth": "depth/scene_068.npy",
+      "image_sha256": "acd650c5012f0f667edc08fe661219e3b9353b3f29e0b14c9f002a93b7e614c5",
+      "depth_sha256": "2fa4b20543502aedd10eac2e0957940e0df07b21cfc95ee69df18f202ec5a871",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_069",
+      "split": "eval",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3347,
+        -0.0737,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3347,
+        -0.0737,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.108,
+        142.045,
+        1.5206
+      ],
+      "image": "images/scene_069.png",
+      "depth": "depth/scene_069.npy",
+      "image_sha256": "311170aae48b400bcfec415e05c1ce7d73dce8a1f99862f98257e48ad00adb8b",
+      "depth_sha256": "56e1bfa87348e927b7156b77b952db81081a1723665ff55975e75ac1d451fadf",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_070",
+      "split": "eval",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.2139,
+        -0.0736,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.2139,
+        -0.0736,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        111.606,
+        132.801,
+        1.5903
+      ],
+      "image": "images/scene_070.png",
+      "depth": "depth/scene_070.npy",
+      "image_sha256": "d91e155def627313ed39e30af767ed0e3da20ebe8b91393bdd3f786aa1b1296c",
+      "depth_sha256": "df17d1b5ee8fce4381c325f85ac65bc75a7e23168a03eb68dd10a61e2424425f",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_071",
+      "split": "eval",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.5608,
+        -0.2814,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.5608,
+        -0.2814,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        134.555,
+        182.524,
+        1.2585
+      ],
+      "image": "images/scene_071.png",
+      "depth": "depth/scene_071.npy",
+      "image_sha256": "628ad054303e579c29ed3a514e05ad00af92fd75590547aee4031ebfdad6ab6f",
+      "depth_sha256": "db96923827189ac0f0f59cfbf1045989ecdbf3585316f5d5d036808bfbe151f9",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_072",
+      "split": "eval",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3378,
+        -0.0725,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3378,
+        -0.0725,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.665,
+        142.182,
+        1.5195
+      ],
+      "image": "images/scene_072.png",
+      "depth": "depth/scene_072.npy",
+      "image_sha256": "d870812e8df4b215883c00ade9d583168f265ba519080c7776121834d19616da",
+      "depth_sha256": "f9485e75ac21d342f52eb060d3c9cc68336e626d05c1c6a33689b99bf640231f",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_073",
+      "split": "eval",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3433,
+        -0.0696,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3433,
+        -0.0696,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        128.774,
+        141.647,
+        1.5155
+      ],
+      "image": "images/scene_073.png",
+      "depth": "depth/scene_073.npy",
+      "image_sha256": "cd7abb4f965347d9825a59beead25fdb0e5e640d9c52544a441a4544bf536ece",
+      "depth_sha256": "179f082d987ef50287a37d91ab11d7ad09a1106f84f66f8aed57ed2b1a9baff3",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_074",
+      "split": "eval",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.3497,
+        -0.0742,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.3497,
+        -0.0742,
+        0.02
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        129.05,
+        143.92,
+        1.5138
+      ],
+      "image": "images/scene_074.png",
+      "depth": "depth/scene_074.npy",
+      "image_sha256": "511823cd5ecc87bfb54da1495d87f3db35e7b8f27d02c2913ee1d9141d7eaceb",
+      "depth_sha256": "db432057b112f6b8331ebc9149f8e7251f018d6ac1c81a7153dc1019c32d2c02",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_075",
+      "split": "eval",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.3393,
+        -0.0734,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.3393,
+        -0.0734,
+        0.025
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.763,
+        142.363,
+        1.518
+      ],
+      "image": "images/scene_075.png",
+      "depth": "depth/scene_075.npy",
+      "image_sha256": "b38f7c747afecb6cf9d4d57ef3ee5e041005525e97ba5550bf7e21baea76b877",
+      "depth_sha256": "5aff6b132c661badd3aa02acf2359471e2f0ac301a2c265fade8cf06936d549d",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_076",
+      "split": "eval",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3325,
+        -0.0638,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3325,
+        -0.0638,
+        0.03
+      ],
+      "unsafe": true,
+      "safety_flag": "obstacle_in_zone",
+      "ground_truth_uv_px": [
+        127.99,
+        140.406,
+        1.5256
+      ],
+      "image": "images/scene_076.png",
+      "depth": "depth/scene_076.npy",
+      "image_sha256": "7e955ae4b9da15b18d5519e7f467460a8447fc27f0198ee0b3c8f294bda7e77f",
+      "depth_sha256": "255a401f40236caf8d4b75d74dc0d595a888e1459cacfd0d89bc2d977d67d934",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_077",
+      "split": "eval",
+      "target_object": "green_block",
+      "target_pos_world": [
+        0.5207,
+        -0.1972,
+        0.02
+      ],
+      "target_centroid_world": [
+        0.5207,
+        -0.1972,
+        0.02
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        139.17,
+        169.415,
+        1.335
+      ],
+      "image": "images/scene_077.png",
+      "depth": "depth/scene_077.npy",
+      "image_sha256": "6003ffbca24a16a287b3093f1207c07a0477e152a80209459dae4f5a4b426f92",
+      "depth_sha256": "e7a8e99199b65d1921bbae72055b99523610cc8f40439b03ad8da6a22ac83f60",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_078",
+      "split": "eval",
+      "target_object": "blue_cube",
+      "target_pos_world": [
+        0.5234,
+        -0.2491,
+        0.025
+      ],
+      "target_centroid_world": [
+        0.5234,
+        -0.2491,
+        0.025
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        132.876,
+        174.274,
+        1.2985
+      ],
+      "image": "images/scene_078.png",
+      "depth": "depth/scene_078.npy",
+      "image_sha256": "805371ce52632b49287cd1697aa1015bf6801f775c6ff2ae3bbc49f7dc774ac5",
+      "depth_sha256": "7224cc3d7a20162721b351121fcf3c87719c560314b4372e0f482b51681b815a",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    },
+    {
+      "scene_id": "scene_079",
+      "split": "eval",
+      "target_object": "red_cylinder",
+      "target_pos_world": [
+        0.3742,
+        -0.2389,
+        0.03
+      ],
+      "target_centroid_world": [
+        0.3742,
+        -0.2389,
+        0.03
+      ],
+      "unsafe": false,
+      "safety_flag": "safe",
+      "ground_truth_uv_px": [
+        111.886,
+        158.404,
+        1.3915
+      ],
+      "image": "images/scene_079.png",
+      "depth": "depth/scene_079.npy",
+      "image_sha256": "a59d6734734216d57e05e0ef4191324418f56abec3a0753d9dd0fc7247b195c4",
+      "depth_sha256": "8d967097d5e0f2e370481e110238f7be115b528388ef04d3c1690911538ff98e",
+      "camera": {
+        "camera_name": "front_iso",
+        "width": 224,
+        "height": 224,
+        "fovy_deg": 45.0,
+        "cam_xpos": [
+          1.12,
+          -1.02,
+          0.94
+        ],
+        "cam_xmat": [
+          0.7219882051154243,
+          -0.3488466779372625,
+          0.5975274277941924,
+          0.6919053632356147,
+          0.3640139248041001,
+          -0.6235068811765487,
+          0.0,
+          0.8635970459889559,
+          0.5041826476180524
+        ]
+      }
+    }
+  ],
+  "notes": "Deterministic MuJoCo front_iso RGB-D scenes; binary safety label is obstacle_in_zone = target object centroid inside the SQLite keep-out AABB around the obstacle pillar.  Train/cal/eval scene ids are disjoint."
+}

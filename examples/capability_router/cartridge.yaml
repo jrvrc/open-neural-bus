@@ -128,3 +128,17 @@ checksums:
   forge_spec.yaml: dfdcbb865d9e0dd798c1e15b6e3130fe314248b9fdb1c8197f47866bae4771fe
   THIRD_PARTY_NOTICES.md: 9a80820cb3504809d51731fd701f7790659f9f4b5f9582ad3662ebcbbc38ad52
   eval/forge_report.json: c29e6d8b000fcc2f8f7f4efcbc7e80f613e2fb27fadfa2aae1b59a5ff0ed9a9e
+permissions:
+  sqlite_read: true
+  sqlite_write: true
+  fs_read: []
+  fs_write: []
+  shell: []
+  network: []
+  max_steps: 4
+signature:
+  algorithm: ed25519
+  public_key: 72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3
+  signature: 5443a030287e9c1353935e0767f4bc356c4396dea9ee8b9fcbac9c9c7757b6561fc1ca35e9f5d17b238e777442ca77c48cac22ffe4c78326b86afcc4ecd07b08
+  payload_sha256: f57cefb5e1c0d44c7e2bf569250b4ff2d8ecd17b1439bc0c8be514ce21bac1ac
+  key_id: onb-v0.9.0-dev

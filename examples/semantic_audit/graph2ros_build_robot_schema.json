@@ -1,0 +1,44 @@
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "build_robot"
+      ]
+    },
+    "robot_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "archetype": {
+      "type": "string",
+      "enum": [
+        "diff_drive",
+        "tb3",
+        "mecanum",
+        "arm6",
+        "arm7",
+        "mobile_manipulator",
+        "quadruped",
+        "quadrotor",
+        "custom_rover"
+      ]
+    },
+    "nav_mode": {
+      "type": "string",
+      "enum": [
+        "mapping",
+        "localization",
+        "none"
+      ]
+    }
+  },
+  "required": [
+    "action",
+    "robot_name",
+    "archetype",
+    "nav_mode"
+  ],
+  "additionalProperties": false
+}

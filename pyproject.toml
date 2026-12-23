@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-neural-bus"
-version = "0.8.0"
+version = "0.9.0"
 description = "Standardized Platonic Bus ABI for plug-and-play neural expert cartridges (.nmod)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,8 +21,15 @@ dev = ["pytest>=7.4.0", "httpx>=0.27.0"]
 cad = ["build123d>=0.14.0", "huggingface_hub>=0.23.0"]
 serve = ["fastapi>=0.110.0", "uvicorn>=0.27.0"]
 devops = ["pint>=0.23", "sympy>=1.12", "graphviz>=0.20"]
-# Optional v0.8.0 execution backends (lazy imports; CPU core install stays small).
+# Optional execution backends / v0.9.0 features (lazy imports; CPU core install stays small).
 constrained-json = ["xgrammar>=0.1.10", "outlines>=0.1.11"]
+permissions = ["cryptography>=42.0"]
+vlm = [
+    "transformers>=4.57.0",
+    "torchvision>=0.20.0",
+    "pillow>=10.0.0",
+    "accelerate>=1.1.0",
+]
 lora = ["peft>=0.10.0"]
 mlx = ["mlx>=0.18.0"]
 torchao = ["torchao>=0.5.0"]

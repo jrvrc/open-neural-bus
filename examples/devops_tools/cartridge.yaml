@@ -104,3 +104,17 @@ checksums:
   writers/tools_executive/manifest.json: 2f585b3e2f2ff89eda2419c38c50b036796bc6435865f6f62591860db5a71d61
   writers/tools_executive/keys.safetensors: 0fdb9c93259c0043c6eca1c8b571d7b2b5acb98e267fe2e17d0d6df1db91c526
   writers/tools_executive/weights.safetensors: a3d6c6c97b04a91bd36ef522de2f4d8942ae3a1a35b146aff1f17e2b3869f804
+permissions:
+  sqlite_read: true
+  sqlite_write: false
+  fs_read: []
+  fs_write: []
+  shell: []
+  network: []
+  max_steps: 4
+signature:
+  algorithm: ed25519
+  public_key: 72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3
+  signature: ddec1689d991df3d09a589b887504fd56f26fc83472b3fe1c0747560f267eea4629317872789176006fb1ec17e3e7fbb127590b59846f6c27c7fcc254024c106
+  payload_sha256: 51eeb5d2ab61be298328fe8940af33af095c12b822536f42b9e1143085487668
+  key_id: onb-v0.9.0-dev

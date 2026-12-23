@@ -29,6 +29,11 @@ from .cartridge_yaml import (
     load_cartridge_yaml,
     validate_relative_path,
 )
+from .permissions import (
+    PermissionDenied,
+    normalize_permissions,
+    require_valid_manifest,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -66,6 +71,9 @@ class InstallResult:
     registered: bool
     dry_run: bool
     mounted_writers: list[str] = field(default_factory=list)
+    manifest_signed: bool = False
+    signature_verified: bool = False
+    permissions: Mapping[str, Any] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -90,6 +98,9 @@ class InstallResult:
             "registered": bool(self.registered),
             "dry_run": bool(self.dry_run),
             "mounted_writers": list(self.mounted_writers),
+            "manifest_signed": bool(self.manifest_signed),
+            "signature_verified": bool(self.signature_verified),
+            "permissions": dict(self.permissions),
         }
 
     def close(self) -> None:
@@ -582,6 +593,8 @@ def install_bundle(
     expected_host_profile: Any = None,
     target_runtime: Any = None,
     dry_run: bool = False,
+    allow_unsigned: bool = False,
+    trusted_public_keys: Optional[Any] = None,
 ) -> InstallResult:
     """Validate, mount, and register one ONB cartridge bundle.
 
@@ -612,6 +625,17 @@ def install_bundle(
                 f"revision {revision!r} does not match pinned cartridge.yaml "
                 f"revision {spec.revision!r}"
             )
+
+    # Fail-closed signed permission manifest check before touching files.
+    try:
+        signature_info = require_valid_manifest(
+            spec,
+            allow_unsigned=bool(allow_unsigned),
+            trusted_public_keys=trusted_public_keys,
+        )
+    except PermissionDenied as exc:
+        raise InstallError(f"signed permission manifest rejected: {exc}") from exc
+    manifest_permissions = normalize_permissions(getattr(spec, "permissions", {}) or {})
 
     try:
         _validate_files(root, spec)
@@ -701,6 +725,9 @@ def install_bundle(
         registered=registered,
         dry_run=bool(dry_run),
         mounted_writers=mounted_writers,
+        manifest_signed=bool(signature_info.get("signed")),
+        signature_verified=bool(signature_info.get("valid")),
+        permissions=manifest_permissions,
     )
     if dry_run:
         result.close()
@@ -719,6 +746,8 @@ def install_cli(
     token: Optional[str] = None,
     dry_run: bool = False,
     json_output: bool = False,
+    allow_unsigned: bool = False,
+    trusted_public_keys: Optional[Any] = None,
 ) -> dict[str, Any]:
     result = install_bundle(
         source,
@@ -730,6 +759,8 @@ def install_cli(
         cache_dir=cache_dir,
         token=token,
         dry_run=dry_run,
+        allow_unsigned=allow_unsigned,
+        trusted_public_keys=trusted_public_keys,
     )
     try:
         summary = result.summary()
@@ -749,4 +780,8 @@ def install_cli(
             + (f" ({summary['storage']['db']})" if summary["storage"]["db"] else "")
         )
         print(f"  registry: {summary['registry_path']}")
+        print(
+            "  manifest: "
+            + ("signed + verified" if summary.get("signature_verified") else "unsigned (dev override)")
+        )
     return summary

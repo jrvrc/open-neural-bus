@@ -132,3 +132,18 @@ checksums:
   THIRD_PARTY_NOTICES.md: e891b69ea6349d48361c0f924e80fe4f16f8e3167e510efe75db837206cb9905
   eval/forge_report.json: 59adc0e8d73443bd085d147334bf7086d9df95309be38eb303a5f489b0e13d4e
   eval/graph2ros_export.json: 5742468914aa3e996498f9d30aa36616dda3a6315406738f9aae090dc418daf7
+permissions:
+  sqlite_read: true
+  sqlite_write: true
+  fs_read: []
+  fs_write:
+  - outputs/
+  shell: []
+  network: []
+  max_steps: 6
+signature:
+  algorithm: ed25519
+  public_key: 72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3
+  signature: 8546e88a7eec6e1be1485d7f486c1d6828cad3ef5045da09e0ebcafafb5336b2533b59d8cdd55329080b4377410b99afc7bf0ab3dcc8360d4303dc79338a480c
+  payload_sha256: c3d4ec011b1d050d8a6a79d842d63376bb27e1e30c19dfecaa76267ce4381bfa
+  key_id: onb-v0.9.0-dev

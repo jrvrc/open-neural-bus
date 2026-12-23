@@ -741,7 +741,7 @@ def load_engine(
 
 def create_app(engine: CadServeEngine) -> FastAPI:
     """Create the FastAPI application bound to ``engine``."""
-    app = FastAPI(title="Open Neural Bus", version="0.8.0")
+    app = FastAPI(title="Open Neural Bus", version="0.9.0")
     app.state.engine = engine
     created = int(time.time())
 

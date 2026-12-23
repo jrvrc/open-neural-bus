@@ -16,6 +16,21 @@ from typing import Any, Mapping, Optional, Sequence
 
 import yaml
 
+try:  # package import
+    from .permissions import normalize_permissions, validate_signature_block
+except ImportError:  # pragma: no cover - standalone script import (federation CI)
+    import importlib.util as _ilu
+
+    _perm_path = Path(__file__).with_name("permissions.py")
+    _perm_spec = _ilu.spec_from_file_location("_onb_permissions", _perm_path)
+    _perm_mod = _ilu.module_from_spec(_perm_spec)
+    import sys as _sys
+    _sys.modules[_perm_spec.name] = _perm_mod
+    assert _perm_spec.loader is not None
+    _perm_spec.loader.exec_module(_perm_mod)
+    normalize_permissions = _perm_mod.normalize_permissions
+    validate_signature_block = _perm_mod.validate_signature_block
+
 CARTRIDGE_SCHEMA = "onb.cartridge.v1"
 FORGE_BUNDLE_SCHEMA = "onb.forge.bundle.v1"
 SUPPORTED_BUNDLE_SCHEMAS = frozenset({
@@ -56,6 +71,8 @@ _TOP_LEVEL_KEYS = frozenset({
     "controller",
     "required_files",
     "checksums",
+    "permissions",
+    "signature",
 })
 _HOST_KEYS = frozenset({
     "model",
@@ -160,6 +177,8 @@ class CartridgeSpec:
     symbolic_hook: Any
     required_files: tuple[str, ...]
     checksums: Mapping[str, str]
+    permissions: Mapping[str, Any] = field(default_factory=dict)
+    signature: Optional[Mapping[str, Any]] = None
 
     @property
     def sensor_map(self) -> dict[str, SensorSpecEntry]:
@@ -211,6 +230,8 @@ class CartridgeSpec:
             },
             "required_files": list(self.required_files),
             "checksums": dict(self.checksums),
+            **({"permissions": dict(self.permissions)} if self.permissions else {}),
+            **({"signature": dict(self.signature)} if self.signature else {}),
         }
 
 
@@ -577,6 +598,18 @@ def validate_cartridge_yaml(data: Mapping[str, Any]) -> CartridgeSpec:
             if checksums[full] != digest:
                 _fail(f"writer {writer.name} file {rel} checksum mismatch")
 
+    permissions_raw = mapping.get("permissions")
+    try:
+        permissions = (
+            normalize_permissions(permissions_raw)
+            if permissions_raw is not None else {}
+        )
+        signature = validate_signature_block(mapping.get("signature"))
+    except Exception as exc:
+        if isinstance(exc, CartridgeSchemaError):
+            raise
+        _fail(f"manifest permissions/signature invalid: {exc}")
+
     return CartridgeSpec(
         schema=schema,
         abi_version=abi_version,
@@ -599,6 +632,8 @@ def validate_cartridge_yaml(data: Mapping[str, Any]) -> CartridgeSpec:
         symbolic_hook=symbolic_hook,
         required_files=required_files,
         checksums=checksums,
+        permissions=permissions,
+        signature=signature,
     )
 
 

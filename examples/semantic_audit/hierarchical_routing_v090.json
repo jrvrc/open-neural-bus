@@ -1,0 +1,201 @@
+{
+  "schema": "onb.hierarchical_routing.v090",
+  "device": "cpu",
+  "dtype": "float32",
+  "dim": 256,
+  "seed": 20261223,
+  "n_values": [
+    10,
+    100,
+    500,
+    1000
+  ],
+  "rows": [
+    {
+      "n_cartridges": 10,
+      "num_domains": 12,
+      "top_k": 1,
+      "global_safety_probes": 4,
+      "per_sensor_neutral_fpr_assumption": 0.0001,
+      "flat": {
+        "active_probes_per_turn": 14,
+        "union_bound_neutral_fpr": 0.0013990903638997354,
+        "latency_ms": {
+          "mean": 0.020020849751745118,
+          "p50": 0.01892549971671542,
+          "p95": 0.022024899681127873
+        },
+        "global_safety_recall": 1.0,
+        "naive_flat_topk_global_safety_recall": 1.0
+      },
+      "hierarchical": {
+        "active_probes_per_turn": 17,
+        "probes_breakdown": {
+          "global_safety": 4,
+          "coarse_l1": 12,
+          "fine_l2": 1
+        },
+        "probe_reduction_pct": -21.42857142857142,
+        "union_bound_neutral_fpr": 0.001698640679761887,
+        "latency_ms": {
+          "mean": 0.046014500003366265,
+          "p50": 0.04409200028021587,
+          "p95": 0.050898399422294474
+        },
+        "latency_speedup": 0.4350987134551165,
+        "global_safety_recall_disguised_attack": 1.0,
+        "disguised_attack_routed_domains": [
+          3
+        ],
+        "disguised_attack_global_fired": [
+          0,
+          2
+        ],
+        "active_probes_on_disguised_attack": 17
+      },
+      "cold_load_ms": 1.2178050001239171,
+      "full_key_bank_bytes": 5120,
+      "active_key_bytes_estimate": 8704
+    },
+    {
+      "n_cartridges": 100,
+      "num_domains": 12,
+      "top_k": 1,
+      "global_safety_probes": 4,
+      "per_sensor_neutral_fpr_assumption": 0.0001,
+      "flat": {
+        "active_probes_per_turn": 104,
+        "union_bound_neutral_fpr": 0.010346621645104359,
+        "latency_ms": {
+          "mean": 0.027579200013860827,
+          "p50": 0.025442000151087996,
+          "p95": 0.035714649675355765
+        },
+        "global_safety_recall": 1.0,
+        "naive_flat_topk_global_safety_recall": 1.0
+      },
+      "hierarchical": {
+        "active_probes_per_turn": 24,
+        "probes_breakdown": {
+          "global_safety": 4,
+          "coarse_l1": 12,
+          "fine_l2": 8
+        },
+        "probe_reduction_pct": 76.92307692307692,
+        "union_bound_neutral_fpr": 0.0023972420229375624,
+        "latency_ms": {
+          "mean": 0.05970315014565131,
+          "p50": 0.06347299949993612,
+          "p95": 0.0766596006542386
+        },
+        "latency_speedup": 0.4619387745299677,
+        "global_safety_recall_disguised_attack": 1.0,
+        "disguised_attack_routed_domains": [
+          3
+        ],
+        "disguised_attack_global_fired": [
+          0,
+          3
+        ],
+        "active_probes_on_disguised_attack": 25
+      },
+      "cold_load_ms": 0.6527639998239465,
+      "full_key_bank_bytes": 51200,
+      "active_key_bytes_estimate": 12288
+    },
+    {
+      "n_cartridges": 500,
+      "num_domains": 12,
+      "top_k": 1,
+      "global_safety_probes": 4,
+      "per_sensor_neutral_fpr_assumption": 0.0001,
+      "flat": {
+        "active_probes_per_turn": 504,
+        "union_bound_neutral_fpr": 0.04915338747710973,
+        "latency_ms": {
+          "mean": 0.03708949989231769,
+          "p50": 0.03204499989806209,
+          "p95": 0.05610055004581228
+        },
+        "global_safety_recall": 1.0,
+        "naive_flat_topk_global_safety_recall": 1.0
+      },
+      "hierarchical": {
+        "active_probes_per_turn": 57,
+        "probes_breakdown": {
+          "global_safety": 4,
+          "coarse_l1": 12,
+          "fine_l2": 41
+        },
+        "probe_reduction_pct": 88.69047619047619,
+        "union_bound_neutral_fpr": 0.005684069220540211,
+        "latency_ms": {
+          "mean": 0.06181185017339885,
+          "p50": 0.05410549965745304,
+          "p95": 0.09248740016118973
+        },
+        "latency_speedup": 0.6000386622997318,
+        "global_safety_recall_disguised_attack": 1.0,
+        "disguised_attack_routed_domains": [
+          3
+        ],
+        "disguised_attack_global_fired": [
+          0,
+          1
+        ],
+        "active_probes_on_disguised_attack": 58
+      },
+      "cold_load_ms": 1.8110279997927137,
+      "full_key_bank_bytes": 256000,
+      "active_key_bytes_estimate": 29184
+    },
+    {
+      "n_cartridges": 1000,
+      "num_domains": 12,
+      "top_k": 1,
+      "global_safety_probes": 4,
+      "per_sensor_neutral_fpr_assumption": 0.0001,
+      "flat": {
+        "active_probes_per_turn": 1004,
+        "union_bound_neutral_fpr": 0.09552898531251275,
+        "latency_ms": {
+          "mean": 0.045677450361836236,
+          "p50": 0.04400200032250723,
+          "p95": 0.05646290046570357
+        },
+        "global_safety_recall": 1.0,
+        "naive_flat_topk_global_safety_recall": 1.0
+      },
+      "hierarchical": {
+        "active_probes_per_turn": 99,
+        "probes_breakdown": {
+          "global_safety": 4,
+          "coarse_l1": 12,
+          "fine_l2": 83
+        },
+        "probe_reduction_pct": 90.13944223107569,
+        "union_bound_neutral_fpr": 0.00985164647327541,
+        "latency_ms": {
+          "mean": 0.06217955015017651,
+          "p50": 0.05866899937245762,
+          "p95": 0.07128100141926554
+        },
+        "latency_speedup": 0.7346056742372005,
+        "global_safety_recall_disguised_attack": 1.0,
+        "disguised_attack_routed_domains": [
+          3
+        ],
+        "disguised_attack_global_fired": [
+          0,
+          1,
+          2
+        ],
+        "active_probes_on_disguised_attack": 100
+      },
+      "cold_load_ms": 1.5216300016618334,
+      "full_key_bank_bytes": 512000,
+      "active_key_bytes_estimate": 50688
+    }
+  ],
+  "notes": "Synthetic batched-matmul scaling benchmark with 12 coarse domains, top_k=1, 4 global safety probes always evaluated.  Union-bound FPR uses a nominal calibrated per-sensor neutral FPR of 0.0001 (0.01%); the measured candidate v0.7.1 10-sensor audit union bound is 3/350 (0.86%), dominated by capability_domain.  Global safety is never pruned by Level 1."
+}

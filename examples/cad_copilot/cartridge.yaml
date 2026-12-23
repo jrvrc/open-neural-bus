@@ -123,3 +123,19 @@ checksums:
   cad/cad.db: 4a297dd7cf5851e0fd897d6ae55598cb3b30629ab744400a493ddde4ef72bf73
   cad/schema.sql: 4497fbd88e19d29abbaceb0e63b376e94c6edb1f2a6beda421c7d3842e9b253e
   eval/report.json: bee3cdb073aea2e7806635029ea18055afde78090612118cc04ec22716aa58ec
+permissions:
+  sqlite_read: true
+  sqlite_write: true
+  fs_read:
+  - cad_outputs/
+  fs_write:
+  - cad_outputs/
+  shell: []
+  network: []
+  max_steps: 4
+signature:
+  algorithm: ed25519
+  public_key: 72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3
+  signature: 73f7d38aad49d7754c5fdc68bbe0402098f906fd0ffc68ad04c1efa0df3db25c6cb7e5aa0a113bad4c00cce7e7973290eefa28eb125ef560957dd78541c2d402
+  payload_sha256: d93ec6127d47a7496ccc9910f35e1dc49513395ea197c753a7a15704e96d0845
+  key_id: onb-v0.9.0-dev

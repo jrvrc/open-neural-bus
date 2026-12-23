@@ -31,6 +31,7 @@ from onb.phase_queue import (
     run_phase_queue,
 )
 from onb.forge import _parse_controller
+from onb.permissions import generate_keypair as _generate_test_keypair, sign_manifest_dict as _sign_test_manifest
 from onb.sensors import PrefillSensor
 from onb.symbolic_runtime import SymbolicRuntime
 from examples.cad_copilot.build_student import SpanSensorBuild
@@ -54,6 +55,9 @@ ALL_BUNDLES = (
     "capability_router",
     "graph2ros_copilot",
 )
+_TEST_PRIVATE_PEM, _TEST_PUBLIC_HEX = _generate_test_keypair()
+
+
 OFFICIAL_HOST = {
     "model": "Qwen/Qwen2.5-1.5B-Instruct",
     "family": "Qwen2.5-1.5B-Instruct",
@@ -270,8 +274,19 @@ def _build_fake_bundle(
         },
         "required_files": required,
         "checksums": checksums,
+        "permissions": {
+            "sqlite_read": True,
+            "sqlite_write": True,
+            "fs_read": [],
+            "fs_write": [],
+            "shell": [],
+            "network": [],
+            "max_steps": 8,
+        },
     }
     spec = validate_cartridge_yaml(data)
+    signed = _sign_test_manifest(spec.to_dict(), _TEST_PRIVATE_PEM, key_id="pytest")
+    spec = validate_cartridge_yaml(signed)
     if with_cartridge:
         spec_path = root / "cartridge.yaml"
     else:
@@ -284,7 +299,10 @@ def _build_fake_bundle(
 def _rewrite_spec_file(spec_path: Path, mutate) -> Any:
     raw = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
     mutate(raw)
+    raw.pop("signature", None)
     spec = validate_cartridge_yaml(raw)
+    signed = _sign_test_manifest(spec.to_dict(), _TEST_PRIVATE_PEM, key_id="pytest")
+    spec = validate_cartridge_yaml(signed)
     spec_path.write_text(dump_cartridge_yaml(spec), encoding="utf-8")
     return spec
 

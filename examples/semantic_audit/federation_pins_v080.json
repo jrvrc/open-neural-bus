@@ -32,7 +32,7 @@
         "EXACT_CAD_GEOMETRY"
       ],
       "cartridge_path": "examples/cad_copilot/cartridge.yaml",
-      "cartridge_sha256": "a8af3c40c782d5a7c19d5917bdbd165f20443a94543a18f8b24603d67c7b2f88",
+      "cartridge_sha256": "f961749d81a6842570a754b1273ae2a9d5376c75b8286e273904dde08bcf6c78",
       "controller": {
         "phase_schedule": [
           {
@@ -150,7 +150,7 @@
         "CAPABILITY_ROUTING"
       ],
       "cartridge_path": "examples/capability_router/cartridge.yaml",
-      "cartridge_sha256": "15b72db29c80d5cfc79349aca7270886fe912242cf7b90a190aeaaa293b20d4e",
+      "cartridge_sha256": "7b6a18c64ab5c45afcf6e5f17bae46a4e264823a30c98ef3b7b93f2e28169f99",
       "controller": {
         "phase_schedule": [
           {
@@ -272,7 +272,7 @@
         "SHELL_VALIDATION"
       ],
       "cartridge_path": "examples/devops_tools/cartridge.yaml",
-      "cartridge_sha256": "7f8cbf311e53582a5226305fc3e8fb1b4497e118853fbd1ada60aa2b8b835daf",
+      "cartridge_sha256": "2316f858a8f3df0a23308974df5654bf1efbbef77a940683389183e9b7fb5374",
       "controller": {
         "phase_schedule": [
           {
@@ -372,7 +372,7 @@
         "ROS2_ROBOT_SPEC"
       ],
       "cartridge_path": "examples/graph2ros_copilot/cartridge.yaml",
-      "cartridge_sha256": "94a81e9a2da1cd1ece9654f4a2304f1ff36182317ee1ad310317f49afdc6f7c4",
+      "cartridge_sha256": "809d852dce41ba76bb409acd198912dbb0b77de4bea3d5e98c5b4faa8156ccc7",
       "controller": {
         "phase_schedule": [
           {
@@ -494,7 +494,7 @@
         "ROBOTICS_3D_KINEMATICS"
       ],
       "cartridge_path": "examples/robotics_copilot/cartridge.yaml",
-      "cartridge_sha256": "6754a8493fc93b665b5a921ff4b05dd5786bcf4205394b16adf7d0e8461337e5",
+      "cartridge_sha256": "27b03dec30a51af3a0bb22a6ce78f89975ae8b7e2075a43721d61dd8231c9550",
       "controller": {
         "phase_schedule": [
           {

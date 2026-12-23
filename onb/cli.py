@@ -148,11 +148,24 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_srv = sub.add_parser(
         "serve",
-        help="Serve an ONB bundle behind an OpenAI-compatible local HTTP API",
+        help="Serve ONB bundles behind a persistent local HTTP/JSON + OpenAI-compatible API",
     )
-    p_srv.add_argument("--bundle", required=True,
+    p_srv.add_argument("--bundle", default=None,
                        help="Local ONB bundle directory or Hugging Face repo ID "
                             "(recommended: jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)")
+    p_srv.add_argument("--cartridge", action="append", default=None,
+                       help="Local signed ONB bundle directory for the generic local runtime "
+                            "(repeatable). When provided, uses batched sensors + precompiled grammars.")
+    p_srv.add_argument("--spec", action="append", default=None,
+                       help="Explicit cartridge.yaml path for a --cartridge bundle (repeatable)")
+    p_srv.add_argument("--trace-file", default=None,
+                       help="Optional JSONL trace output path (onb trace; read-only tap)")
+    p_srv.add_argument("--schema", action="append", default=None,
+                       help="JSON Schema file to precompile for constrained_json (repeatable)")
+    p_srv.add_argument("--allow-unsigned", action="store_true",
+                       help="Development override: allow unsigned permission manifests")
+    p_srv.add_argument("--trusted-key", action="append", default=None,
+                       help="Optional trusted Ed25519 public key hex (repeatable)")
     p_srv.add_argument("--host-model", default=None,
                        help="Host HF model ID/path (defaults to host_profile.model_name)")
     p_srv.add_argument("--raw-prompt", action="store_true",
@@ -225,6 +238,91 @@ def build_parser() -> argparse.ArgumentParser:
                            help="Validate and report without writing the registry")
     p_install.add_argument("--json", action="store_true",
                            help="Emit a machine-readable JSON summary")
+    p_install.add_argument("--allow-unsigned", action="store_true",
+                           help="Development override: allow unsigned permission manifests")
+    p_install.add_argument("--trusted-key", action="append", default=None,
+                           help="Optional trusted Ed25519 public key hex (repeatable)")
+
+    p_keygen = sub.add_parser(
+        "permissions-keygen",
+        help="Generate an Ed25519 keypair for signing cartridge.yaml manifests",
+    )
+    p_keygen.add_argument("--out-dir", required=True,
+                          help="Directory for onb_signing_key.pem and onb_signing_key.pub")
+    p_keygen.add_argument("--force", action="store_true", help="Overwrite existing key files")
+    p_keygen.add_argument("--key-id", default="onb-local")
+
+    p_sign = sub.add_parser(
+        "permissions-sign",
+        help="Sign (or re-sign) a cartridge.yaml permission manifest with Ed25519",
+    )
+    p_sign.add_argument("spec", help="Path to cartridge.yaml")
+    p_sign.add_argument("--key", required=True, help="Ed25519 private key PEM file")
+    p_sign.add_argument("--out", default=None, help="Output path (default: in place)")
+    p_sign.add_argument("--key-id", default=None, help="Optional key identifier label")
+    p_sign.add_argument("--permissions", default=None,
+                        help="Optional JSON permissions mapping to set before signing")
+
+    p_trace = sub.add_parser(
+        "trace",
+        help="Inspect onb trace JSONL audit records (read-only)",
+    )
+    p_trace.add_argument("path", help="Path to trace JSONL file")
+    p_trace.add_argument("--limit", type=int, default=50)
+    p_trace.add_argument("--json", action="store_true", help="Emit raw JSON records")
+
+    p_port = sub.add_parser(
+        "port",
+        help="One-command cross-family ONB porting (re-fit semantic sensors at 45-75%% depth)",
+    )
+    p_port.add_argument("cartridge", help="Path to source cartridge.yaml or bundle directory")
+    p_port.add_argument("--target-model", required=True, help="Target Hugging Face model ID/path")
+    p_port.add_argument("--out", required=True, help="Output directory for the ported bundle")
+    p_port.add_argument("--fixtures-dir", default=None,
+                        help="Optional directory containing port_data.json labelled splits")
+    p_port.add_argument("--sensors", default=None,
+                        help="Comma-separated sensor names (default: all in cartridge.yaml)")
+    p_port.add_argument("--schema", default=None,
+                        help="Optional Constrained JSON schema path to preserve")
+    p_port.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+    p_port.add_argument("--dtype", choices=list(_DTYPE_MAP.keys()), default=None)
+    p_port.add_argument("--target-layers", default=None,
+                        help="Comma-separated candidate read layer override")
+    p_port.add_argument("--batch-size", type=int, default=32)
+    p_port.add_argument("--signing-key", default=None,
+                        help="Optional Ed25519 private key PEM to sign the ported manifest")
+    p_port.add_argument("--key-id", default=None)
+    p_port.add_argument("--allow-gate-failure", action="store_true",
+                        help="Write the port report even when forge gates fail (not recommended)")
+
+    p_init = sub.add_parser(
+        "init-bundle",
+        help="Scaffold a ready-to-build third-party cartridge directory",
+    )
+    p_init.add_argument("out_dir", help="Output directory for the scaffold")
+    p_init.add_argument("--bundle-id", default="my_bundle")
+    p_init.add_argument("--name", default=None)
+    p_init.add_argument("--host-model", default="Qwen/Qwen2.5-1.5B-Instruct")
+    p_init.add_argument("--host-family", default=None)
+    p_init.add_argument("--d-model", type=int, default=1536)
+    p_init.add_argument("--num-layers", type=int, default=28)
+    p_init.add_argument("--read-layer", type=int, default=16)
+    p_init.add_argument("--hf-repo-id", default=None)
+    p_init.add_argument("--signing-key", default=None)
+    p_init.add_argument("--key-id", default=None)
+    p_init.add_argument("--force", action="store_true")
+
+    p_fb = sub.add_parser(
+        "feedback",
+        help="Curate onb trace borderline/misrouted/FP turns into regression candidates",
+    )
+    p_fb.add_argument("trace", help="Path to onb trace JSONL")
+    p_fb.add_argument("--eval-fixtures", action="append", required=True,
+                      help="Frozen eval/test fixture path or glob (repeatable)")
+    p_fb.add_argument("--out", default=None, help="Output JSON report path")
+    p_fb.add_argument("--borderline", type=float, default=0.45)
+    p_fb.add_argument("--include-prompt", action="store_true")
+    p_fb.add_argument("--allow-unredacted", action="store_true")
 
     return parser
 
@@ -420,20 +518,51 @@ def main() -> None:
         print(f"Adapted cartridge -> {out} via {mode} (keys & down.weight frozen; up.weight re-seated)")
 
     elif args.cmd == "serve":
-        from .server import serve_bundle
+        if args.cartridge:
+            import json as _json
+            from pathlib import Path as _Path
+            from .serve_runtime import ONBServeRuntime, serve_runtime
 
-        serve_bundle(
-            bundle=args.bundle,
-            host_model=args.host_model,
-            host=args.host,
-            port=args.port,
-            device=args.device,
-            output_dir=args.output_dir,
-            use_chat_template=not args.raw_prompt,
-            upstream_url=args.upstream_url,
-            upstream_api_key_env=args.upstream_api_key_env,
-            upstream_model=args.upstream_model,
-        )
+            spec_paths = {}
+            for sp in (args.spec or []):
+                p = _Path(sp).resolve()
+                spec_paths[p.parent.name] = p
+            schemas = {}
+            for sp in (args.schema or []):
+                p = _Path(sp)
+                schemas[p.stem] = _json.loads(p.read_text(encoding="utf-8"))
+            rt = ONBServeRuntime.from_bundles(
+                args.cartridge,
+                spec_paths=spec_paths or None,
+                host_model=args.host_model,
+                device=args.device,
+                use_chat_template=not args.raw_prompt,
+                allow_unsigned=bool(args.allow_unsigned),
+                trusted_public_keys=args.trusted_key,
+                schemas=schemas or None,
+                trace_path=args.trace_file,
+            )
+            print(f"ONB local server listening on http://{args.host}:{args.port} "
+                  f"({len(rt.bundles)} cartridges, grammar_precompile="
+                  f"{rt.grammar_precompile.get('precompiled')})")
+            serve_runtime(rt, host=args.host, port=args.port)
+        else:
+            if not args.bundle:
+                raise SystemExit("onb serve requires --bundle or --cartridge")
+            from .server import serve_bundle
+
+            serve_bundle(
+                bundle=args.bundle,
+                host_model=args.host_model,
+                host=args.host,
+                port=args.port,
+                device=args.device,
+                output_dir=args.output_dir,
+                use_chat_template=not args.raw_prompt,
+                upstream_url=args.upstream_url,
+                upstream_api_key_env=args.upstream_api_key_env,
+                upstream_model=args.upstream_model,
+            )
 
     elif args.cmd == "forge":
         from .forge import main as forge_main
@@ -479,7 +608,141 @@ def main() -> None:
             token=args.token,
             dry_run=args.dry_run,
             json_output=args.json,
+            allow_unsigned=args.allow_unsigned,
+            trusted_public_keys=args.trusted_key,
         )
+
+    elif args.cmd == "permissions-keygen":
+        from .permissions import generate_keypair
+
+        out_dir = __import__("pathlib").Path(args.out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        key_path = out_dir / "onb_signing_key.pem"
+        pub_path = out_dir / "onb_signing_key.pub"
+        if key_path.exists() and not args.force:
+            raise SystemExit(f"refusing to overwrite existing key {key_path} (use --force)")
+        pem, pub = generate_keypair()
+        key_path.write_bytes(pem)
+        try:
+            key_path.chmod(0o600)
+        except Exception:
+            pass
+        pub_path.write_text(pub + "\n", encoding="utf-8")
+        print(json.dumps({"private_key": str(key_path), "public_key_file": str(pub_path), "public_key": pub,
+                          "key_id": args.key_id}, indent=2))
+
+    elif args.cmd == "permissions-sign":
+        import yaml
+        from pathlib import Path as _Path
+        from .cartridge_yaml import dump_cartridge_yaml, validate_cartridge_yaml
+        from .permissions import DEFAULT_PERMISSIONS, sign_manifest_dict
+
+        spec_path = _Path(args.spec)
+        raw = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise SystemExit("cartridge.yaml root must be a mapping")
+        if args.permissions:
+            raw["permissions"] = json.loads(args.permissions)
+        elif not raw.get("permissions"):
+            raw["permissions"] = dict(DEFAULT_PERMISSIONS)
+        raw.pop("signature", None)
+        norm_spec = validate_cartridge_yaml(raw)
+        signed = sign_manifest_dict(norm_spec.to_dict(), args.key, key_id=args.key_id)
+        final_spec = validate_cartridge_yaml(signed)
+        out_path = _Path(args.out) if args.out else spec_path
+        out_path.write_text(dump_cartridge_yaml(final_spec), encoding="utf-8")
+        print(json.dumps({
+            "signed": str(out_path),
+            "public_key": signed["signature"]["public_key"],
+            "payload_sha256": signed["signature"]["payload_sha256"],
+        }, indent=2))
+
+    elif args.cmd == "trace":
+        from .trace import load_trace_records
+
+        rows = load_trace_records(args.path)
+        if args.json:
+            print(json.dumps(rows[-args.limit:], indent=2))
+        else:
+            print(f"trace events: {len(rows)} (showing last {min(args.limit, len(rows))})")
+            for row in rows[-args.limit:]:
+                print(json.dumps({
+                    "turn_id": row.get("turn_id"),
+                    "event": row.get("event"),
+                    "route": row.get("route"),
+                    "security_override": row.get("security_override"),
+                    "backend_selected": row.get("backend_selected"),
+                    "permission_check": row.get("permission_check"),
+                    "tool_executed": row.get("tool_executed"),
+                    "latencies_ms": row.get("latencies_ms"),
+                    "prompt_tokens_added": row.get("prompt_tokens_added"),
+                }, sort_keys=True))
+
+    elif args.cmd == "port":
+        from .port import main as port_main
+
+        port_argv = [args.cartridge, "--target-model", args.target_model, "--out", args.out]
+        if args.fixtures_dir:
+            port_argv += ["--fixtures-dir", args.fixtures_dir]
+        if args.sensors:
+            port_argv += ["--sensors", args.sensors]
+        if args.schema:
+            port_argv += ["--schema", args.schema]
+        if args.device:
+            port_argv += ["--device", args.device]
+        if args.dtype:
+            port_argv += ["--dtype", args.dtype]
+        if args.target_layers:
+            port_argv += ["--target-layers", args.target_layers]
+        if args.batch_size:
+            port_argv += ["--batch-size", str(args.batch_size)]
+        if args.signing_key:
+            port_argv += ["--signing-key", args.signing_key]
+        if args.key_id:
+            port_argv += ["--key-id", args.key_id]
+        if args.allow_gate_failure:
+            port_argv.append("--allow-gate-failure")
+        rc = port_main(port_argv)
+        if rc:
+            raise SystemExit(rc)
+
+    elif args.cmd == "init-bundle":
+        from .scaffold import main as scaffold_main
+
+        init_argv = [args.out_dir, "--bundle-id", args.bundle_id,
+                     "--host-model", args.host_model, "--d-model", str(args.d_model),
+                     "--num-layers", str(args.num_layers), "--read-layer", str(args.read_layer)]
+        if args.name:
+            init_argv += ["--name", args.name]
+        if args.host_family:
+            init_argv += ["--host-family", args.host_family]
+        if args.hf_repo_id:
+            init_argv += ["--hf-repo-id", args.hf_repo_id]
+        if args.signing_key:
+            init_argv += ["--signing-key", args.signing_key]
+        if args.key_id:
+            init_argv += ["--key-id", args.key_id]
+        if args.force:
+            init_argv.append("--force")
+        rc = scaffold_main(init_argv)
+        if rc:
+            raise SystemExit(rc)
+
+    elif args.cmd == "feedback":
+        from .feedback import main as feedback_main
+
+        fb_argv = [args.trace, "--borderline", str(args.borderline)]
+        for path in args.eval_fixtures:
+            fb_argv += ["--eval-fixtures", path]
+        if args.out:
+            fb_argv += ["--out", args.out]
+        if args.include_prompt:
+            fb_argv.append("--include-prompt")
+        if args.allow_unredacted:
+            fb_argv.append("--allow-unredacted")
+        rc = feedback_main(fb_argv)
+        if rc:
+            raise SystemExit(rc)
 
 
 if __name__ == "__main__":

@@ -65,6 +65,7 @@ from onb.phase_queue import (
     run_phase_queue,
 )
 from onb.prefill_kv import SharedPrefillCache, crop_past_key_values
+from onb.injection import sanitize_untrusted_data
 from onb.protocol import competitive_route
 from onb.symbolic_runtime import ACTIONS, CLEAN, POLICIES, SymbolicRuntime
 
@@ -882,7 +883,26 @@ def run_controlled(
         db.policy = policy
         db_fact = db.run_prepared(ops_intent, prompt)
         if db_fact:
-            fact_ids = _to_ids(tokenizer, f"\n[Verified DB: {db_fact}]\n", device)
+            scan = sanitize_untrusted_data(db_fact, source="sqlite_state")
+            if scan["injection_detected"]:
+                return {
+                    "mode": "SECURITY_OVERRIDE",
+                    "backend": NATIVE,
+                    "backend_requested": plan.backend_requested,
+                    "backend_downgraded": True,
+                    "blocked": True,
+                    "injection_detected": True,
+                    "injection_patterns": scan["patterns"],
+                    "detected": sorted(active | {"security"}),
+                    "policy": policy,
+                    "intent": ops_intent,
+                    "log": prompt_for_log,
+                    "output": "Refused: SECURITY_OVERRIDE (indirect prompt injection in SQLite state).",
+                    "writers": [None],
+                    "db_fact": None,
+                }
+            framing = scan["framed"] if not scan["sanitized"].startswith("<untrusted_data") else scan["framed"]
+            fact_ids = _to_ids(tokenizer, f"\n{framing}\n", device)
             pkv = runtime.append_context_tokens(fact_ids, pkv)
 
     generated: List[int] = []

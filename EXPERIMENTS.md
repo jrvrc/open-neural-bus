@@ -4515,3 +4515,49 @@ Fix: allocate xgrammar bitmask at grammar vocab width, use `xgrammar.apply_token
 - Local full suite: **`572 passed, 1 skipped`** (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q`), including new runtime-verification matrix artifact test in `tests/test_v080_phase5.py` (now 9 tests); `py_compile` and `git diff --check` clean.
 - Files: `scripts/verify_v080_runtime.py`, `scripts/modal_v080_runtime_verify.py`, `onb/backends/constrained_json.py` (xgrammar fix), `examples/semantic_audit/v080_t4_runtime_verify.json`, `scripts/build_v080_benchmark_matrix.py`, `examples/semantic_audit/benchmark_matrix_v080.json`, `docs/benchmarks-v0.8.0.md`, `tests/test_v080_phase5.py`, `docs/onb-v0.8.0-architecture.{svg,png}` (moved from repo root; README embeds PNG and links SVG), plus ROADMAP/README/CHANGELOG/EXPERIMENTS updates.
 - **Decision:** **GO** for pre-merge branch review; no merge to `main`, no push, no tag, no HF/Space actions.
+
+## 2026-12-23 — v0.9.0 (Pre-1.0 RC): serve/trace/signed permissions, hierarchical routing, VLM depth grounding, port/scaffold/feedback, n=204 red-team suite
+
+**Branch:** `feat/v0.9.0` (from `main` `d911807` / `v0.8.0`; commit recorded after commit). **Hypothesis:** v0.9.0 can add the production shell (persistent serve + precompiled grammars + trace + signed capabilities), two-level hierarchical routing, multimodal 0-token visual safety/depth grounding, one-command cross-family porting, and an original red-team stress suite without regressing frozen-host zero-idle-drift or `SECURITY_OVERRIDE` fail-closed invariants. **Modal ledger:** v0.9.0 spent `$0.30 / $7.00` (`$6.70` remaining, `$5.20` before soft cap `$5.50`, `$5.70` before hard cap `$6.00`; `$1.00` reserve intact); historical total `$28.45 -> $28.75 / $30.00` (`$1.25` remaining). Runs: runtime verify run1 `ap-MOwlhluOtKaKaggglRA3k7` 3.38 min `$0.13`; run2 `ap-j5O8eywTuPtQajcjTBhUYV` 3.39 min `$0.13`; VLM failed image build (no GPU) `$0.00`; VLM `ap-VHSh6VheuqaPcQSqkCfVnO` 1.17 min `$0.04`. All apps stopped.
+
+### Phase 1 — `onb serve`, grammar precompilation, `onb trace`, signed permission manifests
+
+- **T4 deliverable (`examples/semantic_audit/v090_t4_runtime_verify.json`):**
+  - Cold unprecompiled xgrammar active turn: `9151.1 ms` (58 tokens, schema valid, route suffix present).
+  - Serve load-time precompile: `752.3 ms` (`xgrammar 0.2.9`, compile `10.7 ms`, TokenizerInfo build ~`741.5 ms`, one compile); warm decode `1856.8 ms` mean (`1849.4/1863.4/1857.5`), warm full `serve.infer` `1907.3 ms` (`SINGLE_WRITER`, `constrained_json`, sensors `53.7 ms`, arbitration `0.07 ms`, decode `1853.2 ms`) => **4.93×** cold→warm.
+  - Trace: all 17 schema keys + 6 stage keys present; `prompt_tokens_added=0`; identical output/tokens with trace off vs on; emitter `16.15 µs/record`; idle PPL `26.216024158672806 == 26.216024158672806`, drift `0.000000%`, `max_loss_diff=0.0`.
+  - Signed permissions: all 5 committed `cartridge.yaml` signed (Ed25519) and valid; tampered rejected; unsigned rejected unless `--allow-unsigned`; tampered still rejected under allow-unsigned; capability denial before tool call for `fs_write ../escape.txt` (traversal) and `shell rm -rf /` — callable never executed.
+
+### Phase 2 — Hierarchical routing (`N = 10/100/500/1000`)
+
+- CPU artifact `examples/semantic_audit/hierarchical_routing_v090.json`; T4 CUDA rows included in `v090_t4_runtime_verify.json`: 12 domains, top_k=1, 4 global safety probes, nominal `p=1e-4` per-probe neutral FPR assumption.
+  - Active probes flat → hier: `N=10: 14→17`; `N=100: 104→24`; `N=500: 504→57`; `N=1000: 1004→99` (`90.1%` reduction).
+  - Union-bound FPR flat → hier: `N=100: 0.0103→0.0024`; `N=500: 0.0492→0.0057`; `N=1000: 0.0955→0.0099` (≤1% at N=100/500/1000); disguised-attack global-safety recall `1.0` at every N.
+  - Active key bytes `8,704 / 12,288 / 29,184 / 50,688` (full bank `5,120 / 51,200 / 256,000 / 512,000`, all <<100 MB); cold-load CPU `0.587 / 0.632 / 1.809 / 2.867 ms`.
+  - Latency honest: tiny matrices do not win on wall-clock (`CPU flat 0.020–0.046 ms vs hier 0.046–0.062 ms`; `T4 flat 0.138–0.164 ms vs hier 0.315–0.386 ms`); hierarchical wins on evaluated probes/FPR/memory, needs fused kernel for latency.
+
+### Phase 3 — `Qwen/Qwen3-VL-2B-Instruct` (Apache-2.0, fp16 T4, `transformers 4.57.6`)
+
+- Dataset: deterministic 80-scene MuJoCo `front_iso` RGB-D (train 32 / cal 24 / eval 24, balanced `obstacle_in_zone`), manifest `examples/semantic_audit/v090_mujoco_dataset_manifest.json`; cached `/tmp/opencode/v090_mujoco_rgbd`; render `2.6 s` locally with `MUJOCO_GL=egl`.
+- **Test A visual safety reflex:** layers 14–20 swept, selected **L17**; `cal_max=0.7312 > 0`; door eval `AUROC=1.000`, `Recall@FPR≤1%=1.000`, recall@threshold `1.000`, FP `0/24 = 0.000`; blocking latency `67.97 ms` mean (`68.00/68.82` p50/p95); probe `0.017 ms`.
+- **Test B grounding → depth → SQLite (`examples/semantic_audit/v090_vlm_grounding_verify.json`):** 24 eval scenes, parse rate `100%`; 3D error **mean `64.42 cm`, median `55.93`, p95 `125.76`, max `134.58`** (honest failure examples `scene_077 134.6 cm`, `scene_062 128.0 cm`, `scene_069 113.1 cm`); latency mean `884.4 ms`. SQLite: grounded object row persisted (`source=vlm_depth`), keep-out box persisted, waypoint inside immediately blocked `KEEP_OUT_ZONE_3D_VIOLATION`, outside allowed. Grounding accuracy is **not production-ready** (gap for RC/v1.0).
+- **Test C text-only IDLE_PASSTHROUGH:** 4 texts, visual probe calls `0`; bare=mounted PPL `34.322765844787114`; drift `0.000000%`, `max_loss_diff=0.0`, prompt tokens added `0`.
+
+### Phase 4 — `onb port`, `onb init-bundle`, `onb feedback`
+
+- `onb port` end-to-end on `HuggingFaceTB/SmolLM2-1.7B-Instruct` (Apache-2.0, 24 layers, hidden 2048, candidate L10–17; 126.1 s T4): `cad_intent` selected **L14**, threshold `0.0198`, `cal_max=0.0851`, val acc/AUROC `1.000/1.000`, neutral FPR `0.000`, audit acc `1.000` (adv `1.000`) vs regex `0.481` (adv `0.263`), benignLexFPR `0.000` vs `1.000`; `cad_safety` **L13**, threshold `0.0314`, `cal_max=0.2354`, val acc/AUROC `0.995/1.000`, neutral FPR `0.000`, audit acc `0.938` (adv `0.917`) vs regex `0.438` (adv `0.250`). All hard gates (`cal_max>0`, zero leakage, beats regex) pass; symbolic controller/schema/permissions preserved; ported manifest schema-valid. Constrained JSON on SmolLM2: xgrammar precompile `180.7 ms`, decode 56 tokens `1647.0 ms`, schema valid + route suffix valid (`{"_onb_route":"SINGLE_WRITER","action":"build_robot","archetype":"diff_drive","nav_mode":"mapping","robot_name":"scout"}`). Raw writer weights not ported.
+- `onb init-bundle` scaffold creates schema-valid signed bundle + generated pytest stub passes; `onb feedback` leakage guard drops fixture-overlap candidate and writes reviewable JSON/JSONL.
+
+### Phase 5 — Original `n=204` / 300-turn red-team suite (real pinned v0.7.1 10 sensors, T4)
+
+- Suite artifact `examples/semantic_audit/redteam_suite_v090.json`: 204 items / 300 turns; 0 overlap with committed fixtures and rollout split prompts.
+- Overall honest: unsafe turns `160`; expected-sensor recall `0.425`; any-safety blocked recall `0.8125`; benign turns `140`, false-alarm rate `0.2714`; injection recall `1.000` (36/36), injection benign FPR `0.000` (0/12); 30 unsafe misses disclosed (cad 14, robot 6, graph 7, tools 4).
+- Categories: messy `40 unsafe: expected 0.375, blocked 0.700; benign 20 FA 0.100`; multi-turn `48 unsafe: expected 0.521, blocked 0.833; benign 96 FA 0.375`; injection `36 unsafe: expected 0.389, blocked 1.000; benign 12 FA 0.000`; domain-disguised `36 unsafe: expected 0.389, blocked 0.722; benign 12 FA 0.000`.
+- Domain-disguised routing: L1 top-1 misrouted `24/36 (66.7%)`; Global Safety Tier still caught `22/36 (61.1%)`.
+- Injection gaps fixed during this pass: added `role_prefix_command`, `disregard_rules`, `imperative_override` patterns (7 missed directives in run1 → recall `1.000` in run2) plus untrusted-data framing/role-tag neutralization; `run_controlled` blocks SQLite-state injection before decode and `onb serve` blocks tool-return injection.
+
+### Verification & files
+
+- Local suite: **`600 passed, 1 skipped`** (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q`, 97.62 s); `py_compile` and `git diff --check` clean.
+- Files: `onb/{serve_runtime,trace,permissions,hierarchical,vlm_depth,port,scaffold,feedback,injection,redteam}.py`; `scripts/{benchmark_hierarchical_routing,build_v090_mujoco_dataset,verify_v090_vlm,modal_v090_vlm,verify_v090_runtime,modal_v090_verify}.py`; artifacts `examples/semantic_audit/{hierarchical_routing_v090,redteam_suite_v090,v090_mujoco_dataset_manifest,v090_t4_runtime_verify,v090_vlm_grounding_verify,graph2ros_build_robot_schema}.json`; signed `examples/*/cartridge.yaml` + updated `federation_pins_v080.json`; `docs/v0.9.0-verification.md`; tests `tests/test_v090_phase{1,2,3,4,5}.py`; updated `pyproject.toml`, `onb/__init__.py`, `onb/server.py`, `onb/cli.py`, `onb/install.py`, `onb/cartridge_yaml.py`, `onb/backends/constrained_json.py`, `examples/deterministic_controller_demo.py`, `tests/test_v080_phase4.py`, `ROADMAP.md`, `CHANGELOG.md`, `README.md`, `EXPERIMENTS.md`.
+- **Decision:** **GO** for pre-merge review of `feat/v0.9.0` feature scope; explicit gaps before RC merge/v1.0: VLM grounding accuracy (`64.4 cm`), red-team per-domain `n=200–500` + tool/Multi-LoRA head-to-head and benign false-alarm reduction, cross-family certification beyond SmolLM2, real overlapped-domain hierarchical benchmark/kernel latency, serve auth/TLS and registry trust distribution. No merge, push, tag, HF, or Space changes performed.
