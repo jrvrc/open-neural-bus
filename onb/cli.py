@@ -166,6 +166,16 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Development override: allow unsigned permission manifests")
     p_srv.add_argument("--trusted-key", action="append", default=None,
                        help="Optional trusted Ed25519 public key hex (repeatable)")
+    p_srv.add_argument("--revoked-key", action="append", default=None,
+                       help="Optional revoked Ed25519 public key/key_id (repeatable; fails closed)")
+    p_srv.add_argument("--api-key", default=None,
+                       help="Opt-in bearer/API-key auth for HTTP endpoints (fail closed)")
+    p_srv.add_argument("--api-key-env", default="ONB_SERVE_API_KEY",
+                       help="Environment variable holding the serve API key")
+    p_srv.add_argument("--max-body-bytes", type=int, default=1_048_576,
+                       help="Maximum HTTP request body size in bytes")
+    p_srv.add_argument("--rate-limit-per-min", type=int, default=0,
+                       help="Optional per-client request rate limit per minute (0=off)")
     p_srv.add_argument("--host-model", default=None,
                        help="Host HF model ID/path (defaults to host_profile.model_name)")
     p_srv.add_argument("--raw-prompt", action="store_true",
@@ -270,6 +280,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_trace.add_argument("path", help="Path to trace JSONL file")
     p_trace.add_argument("--limit", type=int, default=50)
     p_trace.add_argument("--json", action="store_true", help="Emit raw JSON records")
+
+    p_replay = sub.add_parser(
+        "replay",
+        help="Replay saved onb trace JSONL against new thresholds/policy on CPU",
+    )
+    p_replay.add_argument("trace", help="Path to trace JSONL file")
+    p_replay.add_argument("--thresholds", default=None,
+                          help="JSON file with threshold/probe config")
+    p_replay.add_argument("--policy-json", default=None,
+                          help="JSON file with updated SQLite-style policy rules")
+    p_replay.add_argument("--labels", default=None,
+                          help="Optional JSON ground-truth labels by turn_id/prompt_hash")
+    p_replay.add_argument("--out", default=None, help="Write diff JSON report")
+    p_replay.add_argument("--json", action="store_true", help="Print diff JSON")
+    p_replay.add_argument("--fail-on-regression", action="store_true",
+                          help="Exit code 2 when new regressions are detected")
 
     p_port = sub.add_parser(
         "port",
@@ -518,6 +544,8 @@ def main() -> None:
         print(f"Adapted cartridge -> {out} via {mode} (keys & down.weight frozen; up.weight re-seated)")
 
     elif args.cmd == "serve":
+        import os as _os
+        api_key = args.api_key or _os.environ.get(args.api_key_env or "ONB_SERVE_API_KEY")
         if args.cartridge:
             import json as _json
             from pathlib import Path as _Path
@@ -531,6 +559,10 @@ def main() -> None:
             for sp in (args.schema or []):
                 p = _Path(sp)
                 schemas[p.stem] = _json.loads(p.read_text(encoding="utf-8"))
+            import os as _os
+            from .permissions import parse_revoked_keys
+
+            api_key = args.api_key or _os.environ.get(args.api_key_env or "ONB_SERVE_API_KEY")
             rt = ONBServeRuntime.from_bundles(
                 args.cartridge,
                 spec_paths=spec_paths or None,
@@ -539,13 +571,20 @@ def main() -> None:
                 use_chat_template=not args.raw_prompt,
                 allow_unsigned=bool(args.allow_unsigned),
                 trusted_public_keys=args.trusted_key,
+                revoked_public_keys=parse_revoked_keys(
+                    " ".join(args.revoked_key or [])
+                ) if args.revoked_key else None,
                 schemas=schemas or None,
                 trace_path=args.trace_file,
             )
+            rt.api_key = api_key
+            rt.max_body_bytes = int(args.max_body_bytes)
+            rt.rate_limit_per_min = int(args.rate_limit_per_min)
             print(f"ONB local server listening on http://{args.host}:{args.port} "
                   f"({len(rt.bundles)} cartridges, grammar_precompile="
-                  f"{rt.grammar_precompile.get('precompiled')})")
-            serve_runtime(rt, host=args.host, port=args.port)
+                  f"{rt.grammar_precompile.get('precompiled')}, "
+                  f"auth={'on' if api_key else 'off'})")
+            serve_runtime(rt, host=args.host, port=args.port, api_key=api_key)
         else:
             if not args.bundle:
                 raise SystemExit("onb serve requires --bundle or --cartridge")
@@ -562,6 +601,7 @@ def main() -> None:
                 upstream_url=args.upstream_url,
                 upstream_api_key_env=args.upstream_api_key_env,
                 upstream_model=args.upstream_model,
+                api_key=api_key if "api_key" in locals() else None,
             )
 
     elif args.cmd == "forge":
@@ -677,6 +717,26 @@ def main() -> None:
                     "latencies_ms": row.get("latencies_ms"),
                     "prompt_tokens_added": row.get("prompt_tokens_added"),
                 }, sort_keys=True))
+
+    elif args.cmd == "replay":
+        from .replay import main as replay_main
+
+        replay_argv = [args.trace]
+        if args.thresholds:
+            replay_argv += ["--thresholds", args.thresholds]
+        if args.policy_json:
+            replay_argv += ["--policy-json", args.policy_json]
+        if args.labels:
+            replay_argv += ["--labels", args.labels]
+        if args.out:
+            replay_argv += ["--out", args.out]
+        if args.json:
+            replay_argv.append("--json")
+        if args.fail_on_regression:
+            replay_argv.append("--fail-on-regression")
+        rc = replay_main(replay_argv)
+        if rc:
+            raise SystemExit(rc)
 
     elif args.cmd == "port":
         from .port import main as port_main

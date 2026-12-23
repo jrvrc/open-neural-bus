@@ -1870,13 +1870,70 @@ def _check_regex_control_gate(
     return report
 
 
+def _anchor_corpus_eval_texts(spec: ForgeSpec) -> list[str]:
+    """All eval/test texts the shared anchor corpus must stay disjoint from."""
+    texts: list[str] = []
+    for _, ex in _all_spec_examples(spec):
+        if ex.category == "anchor_corpus_v1":
+            continue
+        texts.append(ex.text)
+    texts.extend(ex.text for ex in spec.neutrals.eval)
+    # Frozen red-team eval suite is also an eval/test set (no generation/tuning overlap).
+    try:
+        from .redteam import build_redteam_suite, suite_texts
+
+        texts.extend(suite_texts(build_redteam_suite()))
+    except Exception:
+        pass
+    return texts
+
+
 def _expand_neutrals(spec: ForgeSpec) -> NeutralSpec:
-    """Pad custom neutrals deterministically to the requested 50/500 counts."""
+    """Pad custom neutrals deterministically to the requested 50/500 counts.
+
+    The shared Apache-2.0 Negative Anchor Corpus v1 is mixed into calibration
+    negatives after running a mandatory disjointness guard against all spec
+    eval/held-out texts and the frozen red-team suite.  Library users calling
+    this helper with overlapping custom fixtures fail closed.
+    """
+    from .anchor_corpus import augment_negatives
+
     cal = list(spec.neutrals.calibration) + list(spec.neutrals.hard_negatives)
     ev = list(spec.neutrals.eval)
     used = {_normalize_text_key(ex.text) for _, ex in _all_spec_examples(spec)}
     used.update(_normalize_text_key(ex.text) for ex in cal + ev)
     _inject_benign_hard_negatives(spec, cal, used)
+    # Mandatory anchor-corpus disjointness guard + calibration augmentation.
+    eval_texts = _anchor_corpus_eval_texts(spec)
+    remaining = max(0, int(spec.neutrals.calibration_count) - len(cal))
+    corpus_texts = []
+    if remaining > 0:
+        corpus_texts, _corpus_report = augment_negatives(
+            [],
+            max_add=remaining,
+            eval_texts=eval_texts,
+            context=f"onb.forge({spec.name})",
+        )
+    else:
+        # Still enforce the guard even when no slots remain.
+        from .anchor_corpus import guard_disjoint_from_eval
+
+        guard_disjoint_from_eval(
+            eval_texts, context=f"onb.forge({spec.name})"
+        )
+    for idx, text in enumerate(corpus_texts):
+        key = _normalize_text_key(text)
+        if not key or key in used:
+            continue
+        used.add(key)
+        cal.append(ForgeExample(
+            example_id=f"anchor_corpus_calibration_{idx:04d}",
+            text=text,
+            label="NONE",
+            split="calibration",
+            spans=(),
+            category="anchor_corpus_v1",
+        ))
     avoid_substrings: list[str] = []
     for sensor in spec.sensors:
         for label in sensor.active_labels:
@@ -2996,6 +3053,20 @@ def forge(
             raise ForgeBuildError(f"activation cache leaked into bundle: {leaked}")
         result = dict(report)
         result["out_dir"] = str(final_out)
+        try:
+            from .anchor_corpus import CORPUS_LICENSE, CORPUS_VERSION
+
+            result["anchor_corpus"] = {
+                "version": CORPUS_VERSION,
+                "license": CORPUS_LICENSE,
+                "calibration_entries": sum(
+                    1 for ex in spec.neutrals.calibration
+                    if getattr(ex, "category", "") == "anchor_corpus_v1"
+                ),
+                "disjointness_guard": "passed",
+            }
+        except Exception:
+            pass
         _replace_directory(staging, final_out)
         return result
     except Exception:

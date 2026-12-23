@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-neural-bus.dev/abi/v1/cartridge.schema.json",
+  "title": "ONB Cartridge Manifest v1 (onb.cartridge.v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "abi_version", "forge_schema", "controller_contract",
+    "bundle_id", "name", "hf_repo_id", "revision", "revision_tag",
+    "host", "capability_tags", "summary", "registry", "sensors",
+    "writers", "storage", "controller", "required_files", "checksums"
+  ],
+  "properties": {
+    "schema": {"const": "onb.cartridge.v1"},
+    "abi_version": {"const": "1.0"},
+    "forge_schema": {"type": "string", "enum": ["onb.forge.bundle.v1", "onb.hf.bundle.v1"]},
+    "controller_contract": {"const": "deterministic-bus-v1"},
+    "bundle_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$"},
+    "name": {"type": "string", "minLength": 1},
+    "hf_repo_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+    "revision": {"type": "string", "pattern": "^[0-9a-f]{7,64}$"},
+    "revision_tag": {"type": ["string", "null"]},
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "family", "profile_sha256", "canon_id", "d_model", "num_layers", "k_kernel", "k_bus", "n_slots", "read_layer"],
+      "properties": {
+        "model": {"type": "string", "minLength": 1},
+        "family": {"type": "string", "minLength": 1},
+        "profile_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "canon_id": {"type": "string", "minLength": 1},
+        "d_model": {"type": "integer", "minimum": 1},
+        "num_layers": {"type": "integer", "minimum": 1},
+        "k_kernel": {"type": "integer", "minimum": 1},
+        "k_bus": {"type": "integer", "minimum": 1},
+        "n_slots": {"type": "integer", "minimum": 1},
+        "read_layer": {"type": "integer", "minimum": 0}
+      }
+    },
+    "capability_tags": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "summary": {"type": "string"},
+    "registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundle_id", "status", "min_score", "verified"],
+      "properties": {
+        "bundle_id": {"type": "string"},
+        "status": {"type": "string", "enum": ["published", "planned", "deprecated"]},
+        "min_score": {"type": "number"},
+        "verified": {"type": "boolean"}
+      }
+    },
+    "sensors": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^[^/].*$"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "kind": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "writers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "path", "files"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "path": {"type": "string", "minLength": 1},
+          "files": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {"type": "string", "minLength": 1},
+        "db": {"type": ["string", "null"]},
+        "schema": {"type": ["string", "null"]},
+        "manifest": {"type": ["string", "null"]}
+      }
+    },
+    "controller": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["priority", "phase_schedule", "symbolic_hook"],
+      "properties": {
+        "priority": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "phase_schedule": {"type": "array", "items": {"type": "object"}},
+        "symbolic_hook": {"type": ["string", "null"]}
+      }
+    },
+    "required_files": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "checksums": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sqlite_read": {"type": "boolean"},
+        "sqlite_write": {"type": "boolean"},
+        "fs_read": {"type": "array", "items": {"type": "string"}},
+        "fs_write": {"type": "array", "items": {"type": "string"}},
+        "shell": {"type": "array", "items": {"type": "string"}},
+        "network": {"type": "array", "items": {"type": "string"}},
+        "max_steps": {"type": "integer", "minimum": 0}
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "public_key", "signature", "payload_sha256"],
+      "properties": {
+        "algorithm": {"const": "ed25519"},
+        "public_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "signature": {"type": "string", "pattern": "^[0-9a-f]{128}$"},
+        "payload_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "key_id": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

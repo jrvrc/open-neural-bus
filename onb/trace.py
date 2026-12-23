@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional, Sequence
 
-TRACE_SCHEMA = "onb.trace.v090"
+TRACE_SCHEMA = "onb.trace.v1"
+LEGACY_TRACE_SCHEMAS = ("onb.trace.v090",)
 TRACE_KEYS = (
     "schema",
     "event",

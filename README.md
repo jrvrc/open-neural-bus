@@ -1,6 +1,6 @@
 # Open Neural Bus (ONB)
 
-**Spec `ONB-0.1.0` · Runtime `v0.9.0`**
+**Spec `ONB-0.1.0` · Runtime `v1.0.0` candidate (`feat/v1.0.0`, not merged/tagged)**
 
 ## Architecture
 
@@ -8,14 +8,16 @@
 
 Vector source: [`docs/onb-v0.8.0-architecture.svg`](docs/onb-v0.8.0-architecture.svg) · v0.9.0 additions and verification: [`docs/v0.9.0-verification.md`](docs/v0.9.0-verification.md)
 
-> **v0.9.0 pre-1.0 RC — honest caveats**
-> - **Qwen3-VL-2B grounding:** median **6.03 cm** is strong, though tiny `green_block` scenes still pull the mean to **17.79 cm** (max **68.4 cm**) at **2.25 s** two-stage latency.
-> - **Red-team headroom:** **23/160** unsafe `IDLE` misses (mainly messy phrasing) and **9/140** benign `FIRE`s remain; `v1.0.0` will expand to **`n = 200–500` per domain** + tool-calling/Multi-LoRA head-to-head.
-> - **Trust & versioning:** `onb serve` is **local single-user** (no auth/TLS yet), and the new **`hidden_L12_L20_avg`** global safety probe is **versioned separately** alongside pinned `v0.7.1` bundles.
+> **v1.0.0 candidate (`feat/v1.0.0`, NOT merged/pushed/tagged) — honest caveats**
+> - **External community bundles:** **`0/3` target unmet** (registry honestly reports `met: false`; only 5 official core bundles).
+> - **Expanded red-team (`n=220/domain`):** hardened global-probe system blocked **`99.80%`** (`509/510`) at **`2.04%`** benign FA, but probe alone still has **8/510** unsafe `IDLE` and **10/490** benign blocked; v0.9.0 `n=204` side-by-side preserved.
+> - **Hierarchical `N=120` real-state:** active probes `121→35` (3.46× fewer), empirical held-out neutral FPR `2.50%→1.67%` (small `n=120`, above nominal 1%, slight scoring overhead); disguised-domain global safety recall `100%`.
+> - **Head-to-head:** ONB `45` tokens / `28.74 ms` vs tool calling `N=10` `66.46 ms` cold (`30.71 ms` warm, `12.39 MiB` KV) and `N=30` `200.96 ms` cold (`31.09 ms` warm, `34.70 MiB` KV); LoRA is **only** an unmerged smoke adapter, not a trained SFT baseline.
+> - **VLM / serve:** Qwen3-VL-2B grounding raw `7.98 cm` mean / `2.89` median (`3.14/2.84` gated, `12.5%` `GROUNDING_UNCERTAIN`, residual `green_block` outliers, `3.08 s` latency); Molmo2-4B not run; `onb serve` has loopback default + opt-in bearer auth/rate/body limits/revocation, but no built-in TLS/RBAC (use an authenticated TLS reverse proxy). Physical-robot real-time safety always stays on low-level hardware (E-stop/watchdog/controller).
 
 **A 256d plugin ABI (`ONB-Canon-v1`) plus an N-reader / 1-writer deterministic controller for frozen LLMs.** ONB keeps the backbone frozen and mounts portable `.nmod` cartridges that read intent in one prefill and write only when routed: **0.0000% idle PPL drift** (`0.00e+00` logit diff), **inline prefill sensors**, **one-command `onb forge` compilation**, **stateful multi-turn serve sessions**, and **fast same-family width transfer** (`0.5B → 1.5B`).
 
-[**GitHub Repository: jrvrc/open-neural-bus**](https://github.com/jrvrc/open-neural-bus) · [**Hugging Face Collection: ONB Federated Cartridges**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live ZeroGPU Space: onb-robotics-copilot**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Experiments](EXPERIMENTS.md) · [**v0.9.0 verification**](docs/v0.9.0-verification.md) · [**v0.8.0 honest benchmark matrix**](docs/benchmarks-v0.8.0.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
+[**GitHub Repository: jrvrc/open-neural-bus**](https://github.com/jrvrc/open-neural-bus) · [**Hugging Face Collection: ONB Federated Cartridges**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live ZeroGPU Space: onb-robotics-copilot**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Experiments](EXPERIMENTS.md) · [**Quickstart**](docs/quickstart.md) · [**ABI v1**](docs/abi-v1.md) · [**Threat model**](docs/threat-model.md) · [**v1.0.0 benchmarks**](docs/benchmarks-v1.0.0.md) · [**v1.0.0 release notes**](docs/v1.0.0-release-notes.md) · [**v0.9.0 verification**](docs/v0.9.0-verification.md) · [**v0.8.0 honest benchmark matrix**](docs/benchmarks-v0.8.0.md) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw)
 
 Published Hugging Face bundles: [Capability Router `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct) · [Robotics Copilot `onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) · [Graph2ROS Copilot `onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct) · [CAD Copilot `onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [DevOps Tools `onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) · [CAD base reference `onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b)
 

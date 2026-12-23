@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.0.0] - Unreleased (`feat/v1.0.0`, 2026-12-23)
+
+**Not merged/pushed/tagged.** Built on `main` `e52174d` (v0.9.1 merged). Details: [`docs/v1.0.0-release-notes.md`](docs/v1.0.0-release-notes.md), [`docs/abi-v1.md`](docs/abi-v1.md), [`docs/threat-model.md`](docs/threat-model.md), [`docs/quickstart.md`](docs/quickstart.md), [`docs/benchmarks-v1.0.0.md`](docs/benchmarks-v1.0.0.md). Historical `v0.7.1`–`v0.9.1` artifacts kept read-only; untracked local clutter untouched.
+
+### Added
+- **Frozen v1.0.0 ABIs + contract tests:** `specs/abi-v1/{cartridge,sensor_artifact,trace_event,permission_manifest,backend_protocol}.schema.json`, `onb/abi.py`, `docs/abi-v1.md`; `onb.trace.v1` (legacy `v090` accepted); sensor envelope with single-layer + multi-layer tap (`hidden_L12_L20_avg`/concat) + optional 3-state `t_low`/`t_high`; `tests/test_v100_abi_contracts.py`.
+- **Serving-engine hook adapter + early-exit prefill:** `onb/adapters/vllm_hook.py` maps `on_prefill_layer`, `early_exit`, `on_decode_logits`, `on_tool_return`; `onb/early_exit.py` stops layers `L+1..N` on `SECURITY_OVERRIDE` and prevents `<think>` generation (verified Qwen3-1.7B: `0` tokens / `0` `<think>`; `12.25 ms`/31.5% prefill saved; Qwen2.5 `9.99 ms`/35.4%).
+- **`onb serve` hardening:** loopback default + loud non-loopback warning, opt-in constant-time bearer/API-key auth fail-closed (`401`), body cap (`413`) + per-client rate limit (`429`), trusted-key allowlist + revocation list (`revoked` fails closed even with valid signature), reverse-proxy/TLS guidance; both generic runtime and legacy CAD server paths.
+- **`onb replay` CLI:** CPU trace replay vs thresholds/3-state probes/policy JSON, structured diff (`fixed_fps`, `new_regressions`, `uncertain_flips`), `--fail-on-regression` exit code `2`.
+- **Shared Apache-2.0 Negative Anchor Corpus v1:** `onb/data/anchor_corpus_v1/` (120 original synthetic entries, 5 categories, SHA-256 manifest + license), wired into `onb forge`/`onb port` with mandatory disjointness guard.
+- **Threat model, quickstart, registry:** `docs/threat-model.md`; `docs/quickstart.md` + `onb/quickstart.py` + doc-block smoke test; `registry/index.json` (5 official pinned bundles, external `0/3` honestly reported) + `scripts/validate_registry_index.py` + PR template.
+- **Cross-family matrix (`v100_cross_family_matrix.json`, `pass=true`):** new ungated T4 `fp16` ports Qwen3-1.7B (`Apache-2.0`, L16/L18), Phi-4-mini-instruct (`MIT`, L19/L22), OLMo-2-0425-1B-Instruct (`Apache-2.0`, L9/L7); all gates pass, constrained JSON valid, early-exit measured, idle drift `0.000000%`/`max_loss_diff=0.0`; carried-forward Qwen2.5-1.5B, SmolLM2-1.7B, Qwen3-VL-2B.
+- **Expanded evaluation matrix (`v100_eval_matrix.json`, `pass=true`):** expanded red-team `n=220/domain` (880 items/1,000 turns; disjoint from v090 suite/anchor/fixtures/rollout), v0.9.0 `n=204` side-by-side, binary+3-state metrics; real `N=120` hierarchical benchmark on real Qwen2.5 hidden states (empirical neutral FPR `2.50%→1.67%`, active probes `121→35`, disguised safety recall `100%`); head-to-head cold/warm static-KV tool calling `N=10/30`, explicitly scoped LoRA smoke adapter, SQLite rule update `0.305 ms`.
+
+### Verification & spend
+- Local suite: full pytest run recorded in final report / `EXPERIMENTS.md` (new `tests/test_v100_{abi_contracts,phase2,phase3,phase45,artifacts}.py`); `py_compile` and `git diff --check` clean.
+- Modal v1.0.0 spend **`$0.34`** (`$0.18` cross-family `ap-ZtZMHtj0m7d8nRYOl09SDB` 288.54 s + `$0.08` failed eval run `ap-cxoXoER0ZbbM3dbGXf7mPP` dtype bug fixed + `$0.08` success `ap-w6POV1sn2llUy4lwetChiT` 124.15 s); historical **`$29.82 / $30.00`** (**`$0.18` remaining**); all apps stopped.
+- **Honest open items:** external community bundles **`0/3`**; 8/510 expanded unsafe probe IDLE / 10/490 benign blocked; hierarchical FPR above nominal 1% on small `n=120` neutral eval and slight scoring overhead; LoRA is smoke-only (not SFT); VLM green-block residuals/Molmo not run; no built-in TLS/RBAC; **NO-GO for tagging until user approval / external-target decision.**
+
 ## [0.9.1] - Unreleased (`feat/v0.9.1-vlm-grounding`, 2026-12-23)
 
 **Not merged/pushed/tagged.** VLM 3D grounding tail-outlier diagnosis and fix; baseline `v0.9.0` artifacts kept read-only. Details: [`docs/v0.9.1-vlm-grounding.md`](docs/v0.9.1-vlm-grounding.md) and `examples/semantic_audit/v091_vlm_grounding_v2.json`.

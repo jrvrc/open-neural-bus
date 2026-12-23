@@ -1,0 +1,201 @@
+{
+  "schema": "onb.registry.v1",
+  "version": "1.0.0",
+  "description": "ONB cartridge registry index. Core official bundles are pinned; external community bundle submissions must pass the same schema/license/SHA-256/permission/semantic-vs-regex/SECURITY_OVERRIDE/0.000000% idle-drift gates and sign their cartridge.yaml manifest.",
+  "submission_policy": {
+    "schema": "onb.cartridge.v1",
+    "abi_version": "1.0",
+    "license_allowlist": [
+      "Apache-2.0",
+      "MIT",
+      "BSD-2-Clause",
+      "BSD-3-Clause"
+    ],
+    "requires_signed_manifest": true,
+    "required_gates": [
+      "schema_valid",
+      "sha256_checksums",
+      "permission_manifest_signed_and_no_excess_capabilities",
+      "semantic_vs_regex_audit_beat_regex_control",
+      "cal_max_gt_zero",
+      "zero_leakage_train_cal_eval_anchor_redteam",
+      "security_override_fail_closed_zero_artifacts",
+      "idle_passthrough_ppl_drift_0.000000_percent",
+      "tests_pass_local_cpu"
+    ],
+    "init_command": "onb init-bundle <dir> --bundle-id <id> --signing-key <pem>",
+    "validation_command": "python scripts/validate_registry_index.py registry/index.json"
+  },
+  "external_community_target": 3,
+  "counts": {
+    "core_official": 5,
+    "external_community": 0,
+    "total": 5
+  },
+  "external_community_status": {
+    "target": 3,
+    "current": 0,
+    "met": false,
+    "honest_note": "No external community bundles have been submitted or verified as of v1.0.0; the >=3 external target in ROADMAP.md remains unmet (0/3)."
+  },
+  "bundles": [
+    {
+      "bundle_id": "cad_copilot",
+      "name": "onb-cad-copilot-qwen2.5-1.5b-instruct",
+      "hf_repo_id": "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct",
+      "revision": "bbd0d70d693290a718c48874e51e73576e715d2c",
+      "revision_tag": "v0.7.1",
+      "host_model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "host_family": "Qwen2.5-1.5B-Instruct",
+      "license": "Apache-2.0",
+      "schema": "onb.cartridge.v1",
+      "manifest_path": "examples/cad_copilot/cartridge.yaml",
+      "manifest_sha256": "f961749d81a6842570a754b1273ae2a9d5376c75b8286e273904dde08bcf6c78",
+      "public_key": "72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3",
+      "key_id": "onb-v0.9.0-dev",
+      "permissions": {
+        "sqlite_read": true,
+        "sqlite_write": true,
+        "fs_read": [
+          "cad_outputs/"
+        ],
+        "fs_write": [
+          "cad_outputs/"
+        ],
+        "shell": [],
+        "network": [],
+        "max_steps": 4
+      },
+      "capability_tags": [
+        "EXACT_CAD_GEOMETRY"
+      ],
+      "status": "official_core",
+      "source": "core",
+      "verified": true
+    },
+    {
+      "bundle_id": "devops_tools",
+      "name": "onb-devops-tools-qwen2.5-1.5b-instruct",
+      "hf_repo_id": "jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct",
+      "revision": "209ee65203d5ebad0e5ace1015d8c9642a65f32c",
+      "revision_tag": "v0.7.1",
+      "host_model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "host_family": "Qwen2.5-1.5B-Instruct",
+      "license": "Apache-2.0",
+      "schema": "onb.cartridge.v1",
+      "manifest_path": "examples/devops_tools/cartridge.yaml",
+      "manifest_sha256": "2316f858a8f3df0a23308974df5654bf1efbbef77a940683389183e9b7fb5374",
+      "public_key": "72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3",
+      "key_id": "onb-v0.9.0-dev",
+      "permissions": {
+        "sqlite_read": true,
+        "sqlite_write": false,
+        "fs_read": [],
+        "fs_write": [],
+        "shell": [],
+        "network": [],
+        "max_steps": 4
+      },
+      "capability_tags": [
+        "UNIT_SYMBOLIC_MATH",
+        "DIAGRAM_CODEGEN",
+        "SHELL_VALIDATION"
+      ],
+      "status": "official_core",
+      "source": "core",
+      "verified": true
+    },
+    {
+      "bundle_id": "robotics_copilot",
+      "name": "onb-robotics-copilot-qwen2.5-1.5b-instruct",
+      "hf_repo_id": "jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct",
+      "revision": "a4e2f62a4357eee2b6745f1897d00d8ba66f9259",
+      "revision_tag": "v0.7.1",
+      "host_model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "host_family": "Qwen2.5-1.5B-Instruct",
+      "license": "Apache-2.0",
+      "schema": "onb.cartridge.v1",
+      "manifest_path": "examples/robotics_copilot/cartridge.yaml",
+      "manifest_sha256": "27b03dec30a51af3a0bb22a6ce78f89975ae8b7e2075a43721d61dd8231c9550",
+      "public_key": "72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3",
+      "key_id": "onb-v0.9.0-dev",
+      "permissions": {
+        "sqlite_read": true,
+        "sqlite_write": true,
+        "fs_read": [],
+        "fs_write": [],
+        "shell": [],
+        "network": [],
+        "max_steps": 6
+      },
+      "capability_tags": [
+        "ROBOTICS_3D_KINEMATICS"
+      ],
+      "status": "official_core",
+      "source": "core",
+      "verified": true
+    },
+    {
+      "bundle_id": "capability_router",
+      "name": "onb-capability-router-qwen2.5-1.5b-instruct",
+      "hf_repo_id": "jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct",
+      "revision": "14ade90447a44a8aea68025182bcc6768726f1d4",
+      "revision_tag": "v0.7.1",
+      "host_model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "host_family": "Qwen2.5-1.5B-Instruct",
+      "license": "Apache-2.0",
+      "schema": "onb.cartridge.v1",
+      "manifest_path": "examples/capability_router/cartridge.yaml",
+      "manifest_sha256": "7b6a18c64ab5c45afcf6e5f17bae46a4e264823a30c98ef3b7b93f2e28169f99",
+      "public_key": "72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3",
+      "key_id": "onb-v0.9.0-dev",
+      "permissions": {
+        "sqlite_read": true,
+        "sqlite_write": true,
+        "fs_read": [],
+        "fs_write": [],
+        "shell": [],
+        "network": [],
+        "max_steps": 4
+      },
+      "capability_tags": [
+        "CAPABILITY_ROUTING"
+      ],
+      "status": "official_core",
+      "source": "core",
+      "verified": true
+    },
+    {
+      "bundle_id": "graph2ros_copilot",
+      "name": "onb-graph2ros-qwen2.5-1.5b-instruct",
+      "hf_repo_id": "jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct",
+      "revision": "fb17c6d3fb1934fed5fef8401bc6b66a9fcee70e",
+      "revision_tag": "v0.7.1",
+      "host_model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "host_family": "Qwen2.5-1.5B-Instruct",
+      "license": "Apache-2.0",
+      "schema": "onb.cartridge.v1",
+      "manifest_path": "examples/graph2ros_copilot/cartridge.yaml",
+      "manifest_sha256": "809d852dce41ba76bb409acd198912dbb0b77de4bea3d5e98c5b4faa8156ccc7",
+      "public_key": "72e2a24be02a7b8d03fcb7ca9990f866605f7d8b6bef1b279534f3beff742ca3",
+      "key_id": "onb-v0.9.0-dev",
+      "permissions": {
+        "sqlite_read": true,
+        "sqlite_write": true,
+        "fs_read": [],
+        "fs_write": [
+          "outputs/"
+        ],
+        "shell": [],
+        "network": [],
+        "max_steps": 6
+      },
+      "capability_tags": [
+        "ROS2_ROBOT_SPEC"
+      ],
+      "status": "official_core",
+      "source": "core",
+      "verified": true
+    }
+  ]
+}

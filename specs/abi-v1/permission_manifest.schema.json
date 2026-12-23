@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-neural-bus.dev/abi/v1/permission_manifest.schema.json",
+  "title": "ONB Signed Permission Manifest v1",
+  "description": "Signed permission block over canonical JSON of the cartridge manifest (all top-level fields except signature), sorted keys, compact separators.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["permissions", "algorithm", "public_key", "signature", "payload_sha256"],
+  "properties": {
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sqlite_read": {"type": "boolean"},
+        "sqlite_write": {"type": "boolean"},
+        "fs_read": {"type": "array", "items": {"type": "string"}},
+        "fs_write": {"type": "array", "items": {"type": "string"}},
+        "shell": {"type": "array", "items": {"type": "string"}},
+        "network": {"type": "array", "items": {"type": "string"}},
+        "max_steps": {"type": "integer", "minimum": 0}
+      }
+    },
+    "algorithm": {"const": "ed25519"},
+    "public_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "signature": {"type": "string", "pattern": "^[0-9a-f]{128}$"},
+    "payload_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "key_id": {"type": "string", "minLength": 1},
+    "revoked_public_keys": {"type": "array", "items": {"type": "string"}},
+    "trusted_public_keys": {"type": "array", "items": {"type": "string"}}
+  }
+}

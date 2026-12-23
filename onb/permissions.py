@@ -244,8 +244,14 @@ def verify_manifest_signature(
     spec_or_dict: Any,
     *,
     trusted_public_keys: Optional[Iterable[str]] = None,
+    revoked_public_keys: Optional[Iterable[str]] = None,
 ) -> dict[str, Any]:
-    """Verify a manifest's Ed25519 signature without mutating it."""
+    """Verify a manifest's Ed25519 signature without mutating it.
+
+    ``revoked_public_keys`` is fail-closed: a revoked key is rejected even when
+    the Ed25519 signature itself is cryptographically valid and even when the
+    key is also present in ``trusted_public_keys``.
+    """
     data = spec_or_dict.to_dict() if hasattr(spec_or_dict, "to_dict") else dict(spec_or_dict)
     block_raw = data.get("signature")
     if not block_raw:
@@ -276,6 +282,19 @@ def verify_manifest_signature(
             "reason": "payload_sha256 mismatch (manifest tampered)",
             "public_key": block["public_key"],
             "payload_sha256": digest,
+        }
+    if is_key_revoked(
+        public_key=block["public_key"],
+        key_id=block.get("key_id"),
+        revoked_public_keys=revoked_public_keys,
+    ):
+        return {
+            "valid": False,
+            "signed": True,
+            "reason": "public key is revoked",
+            "public_key": block["public_key"],
+            "payload_sha256": digest,
+            "revoked": True,
         }
     if trusted_public_keys is not None:
         trusted = {str(k).strip().lower() for k in trusted_public_keys if str(k).strip()}
@@ -327,10 +346,13 @@ def require_valid_manifest(
     *,
     allow_unsigned: bool = False,
     trusted_public_keys: Optional[Iterable[str]] = None,
+    revoked_public_keys: Optional[Iterable[str]] = None,
 ) -> dict[str, Any]:
     """Fail closed unless the manifest signature is valid (or explicitly dev-unsigned)."""
     result = verify_manifest_signature(
-        spec_or_dict, trusted_public_keys=trusted_public_keys
+        spec_or_dict,
+        trusted_public_keys=trusted_public_keys,
+        revoked_public_keys=revoked_public_keys,
     )
     if result["valid"]:
         return result
@@ -397,6 +419,7 @@ class PermissionGate:
     spec: Any
     allow_unsigned: bool = False
     trusted_public_keys: Optional[Iterable[str]] = None
+    revoked_public_keys: Optional[Iterable[str]] = None
     bundle_root: Optional[str | Path] = None
 
     def __post_init__(self) -> None:
@@ -404,6 +427,7 @@ class PermissionGate:
             self.spec,
             allow_unsigned=self.allow_unsigned,
             trusted_public_keys=self.trusted_public_keys,
+            revoked_public_keys=self.revoked_public_keys,
         )
         if hasattr(self.spec, "permissions"):
             self.permissions = normalize_permissions(self.spec.permissions)
@@ -493,11 +517,58 @@ class PermissionGate:
         }
 
 
-def parse_trusted_keys(raw: Optional[str]) -> Optional[list[str]]:
+def _parse_key_tokens(raw: Optional[str], env_name: str) -> Optional[list[str]]:
     if not raw:
-        env = os.environ.get("ONB_TRUSTED_PUBLIC_KEYS")
+        env = os.environ.get(env_name)
         if env:
             raw = env
     if not raw:
         return None
-    return [part.strip() for part in str(raw).replace(",", " ").split() if part.strip()]
+    out: list[str] = []
+    for part in str(raw).replace(",", " ").split():
+        token = part.strip().lower()
+        if not token:
+            continue
+        # Accept hex public keys (or key ids prefixed with key_id:...); keep
+        # arbitrary key labels for allowlist/revocation lookups on key_id.
+        if token.startswith("file:"):
+            path = Path(part.strip()[5:])
+            if path.is_file():
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        out.append(line.lower())
+            continue
+        if token not in out:
+            out.append(token)
+    return out or None
+
+
+def parse_trusted_keys(raw: Optional[str]) -> Optional[list[str]]:
+    return _parse_key_tokens(raw, "ONB_TRUSTED_PUBLIC_KEYS")
+
+
+def parse_revoked_keys(raw: Optional[str]) -> Optional[list[str]]:
+    return _parse_key_tokens(raw, "ONB_REVOKED_PUBLIC_KEYS")
+
+
+def _key_identity_list(values: Optional[Iterable[str]]) -> set[str]:
+    return {str(v).strip().lower() for v in (values or []) if str(v).strip()}
+
+
+def is_key_revoked(
+    *,
+    public_key: Optional[str],
+    key_id: Optional[str],
+    revoked_public_keys: Optional[Iterable[str]],
+) -> bool:
+    revoked = _key_identity_list(revoked_public_keys)
+    if not revoked:
+        return False
+    if public_key and str(public_key).strip().lower() in revoked:
+        return True
+    if key_id and str(key_id).strip().lower() in revoked:
+        return True
+    if key_id and f"key_id:{str(key_id).strip().lower()}" in revoked:
+        return True
+    return False

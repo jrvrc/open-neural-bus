@@ -15,10 +15,14 @@ SQLite write or active cartridge/backend executes.
 
 from __future__ import annotations
 
+import hmac
+import ipaddress
 import json
+import os
 import sqlite3
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
@@ -30,7 +34,12 @@ from .backends import (
     BackendPolicyViolation,
 )
 from .cartridge_yaml import CartridgeSpec, load_cartridge_yaml
-from .permissions import PermissionDenied, PermissionGate, parse_trusted_keys
+from .permissions import (
+    PermissionDenied,
+    PermissionGate,
+    parse_revoked_keys,
+    parse_trusted_keys,
+)
 from .injection import sanitize_untrusted_data
 from .trace import STAGE_KEYS, TraceRecorder
 
@@ -66,6 +75,11 @@ class ONBServeRuntime:
         sensor_scorer: Optional[Callable[[str], Mapping[str, Any]]] = None,
         decoder: Optional[Callable[[Any, str], tuple[str, int]]] = None,
         controller: Optional[Any] = None,
+        early_exit_probes: Optional[Mapping[int, Sequence[Callable[[Any], Any]]]] = None,
+        early_exit_tail_offset: int = 0,
+        api_key: Optional[str] = None,
+        max_body_bytes: int = 1_048_576,
+        rate_limit_per_min: int = 0,
     ) -> None:
         self.bundles = dict(bundles)
         self.tokenizer = tokenizer
@@ -77,6 +91,14 @@ class ONBServeRuntime:
         self.trace = trace or TraceRecorder()
         self.sensor_scorer = sensor_scorer
         self.decoder = decoder
+        self.early_exit_probes = {
+            int(k): list(v) for k, v in (early_exit_probes or {}).items()
+        }
+        self.early_exit_tail_offset = int(early_exit_tail_offset)
+        self.api_key = api_key
+        self.max_body_bytes = int(max_body_bytes)
+        self.rate_limit_per_min = int(rate_limit_per_min)
+        self.last_early_exit: Any = None
         self.bundles_by_id = {s.bundle_id: s for s in self.bundles.values()}
         self.default_bundle_id = next(iter(self.bundles), None)
         self.schemas: dict[str, dict[str, Any]] = {
@@ -117,6 +139,7 @@ class ONBServeRuntime:
         use_chat_template: bool = True,
         allow_unsigned: bool = False,
         trusted_public_keys: Optional[str | Sequence[str]] = None,
+        revoked_public_keys: Optional[str | Sequence[str]] = None,
         schemas: Optional[Mapping[str, Mapping[str, Any]]] = None,
         schema_dir: Optional[str | Path] = None,
         trace_path: Optional[str | Path] = None,
@@ -133,6 +156,12 @@ class ONBServeRuntime:
             else trusted_public_keys
         )
         trusted = parse_trusted_keys(",".join(trusted)) if trusted else None
+        revoked = (
+            [revoked_public_keys]
+            if isinstance(revoked_public_keys, str)
+            else revoked_public_keys
+        )
+        revoked = parse_revoked_keys(",".join(revoked)) if revoked else None
         loaded: dict[str, LoadedBundle] = {}
         profile_path: Optional[Path] = None
         tokenizer = None
@@ -160,6 +189,7 @@ class ONBServeRuntime:
                     spec,
                     allow_unsigned=allow_unsigned,
                     trusted_public_keys=trusted,
+                    revoked_public_keys=revoked,
                     bundle_root=root,
                 )
                 bundle_id = spec.bundle_id
@@ -323,7 +353,9 @@ class ONBServeRuntime:
             "sensor_count": sum(len(b.sensors) for b in self.bundles.values()),
             "grammar_precompile": self.grammar_precompile,
             "trace_events": len(self.trace.records),
-            "version": "0.9.0",
+            "version": "1.0.0",
+            "auth_required": bool(self.api_key),
+            "early_exit_enabled": bool(self.early_exit_probes),
         }
 
     def loaded_cartridges(self) -> list[dict[str, Any]]:
@@ -341,6 +373,7 @@ class ONBServeRuntime:
         return rows
 
     def _score_sensors(self, prompt: str, bundle: Optional[LoadedBundle]) -> tuple[dict[str, Any], int]:
+        self.last_early_exit = None
         if self.sensor_scorer is not None:
             scores = dict(self.sensor_scorer(prompt))
             ids = list(range(max(1, len(prompt.split()))))
@@ -359,14 +392,48 @@ class ONBServeRuntime:
         if ids and isinstance(ids[0], list):
             ids = ids[0]
         ids_t = torch.tensor([list(ids)], dtype=torch.long, device=self.device)
-        with torch.inference_mode():
-            out = self.model(input_ids=ids_t, output_hidden_states=True)
-            profile = self.runtime.profile
-            slot = profile.slots.get(0) if hasattr(profile, "slots") else None
-            layer = int(getattr(slot, "layer_idx", getattr(profile, "read_layer", 16)))
-            bus = self.runtime.encode_bus_at_layer(out.hidden_states, layer, 0)
-            bus_cpu = bus.detach().float().cpu()
-        scores: dict[str, Any] = {}
+        profile = self.runtime.profile
+        slot = profile.slots.get(0) if hasattr(profile, "slots") else None
+        layer = int(getattr(slot, "layer_idx", getattr(profile, "read_layer", 16)))
+        if self.early_exit_probes:
+            from .early_exit import run_prefill_early_exit
+
+            probes = {int(k): list(v) for k, v in self.early_exit_probes.items()}
+            result = run_prefill_early_exit(
+                self.model,
+                ids_t,
+                probes=probes,
+                capture_layers=[layer],
+                tail_offset=self.early_exit_tail_offset,
+            )
+            self.last_early_exit = result
+            if result.early_exit:
+                scores: dict[str, Any] = {}
+                for name, row in result.probe_scores.items():
+                    if isinstance(row, Mapping):
+                        scores[name] = {
+                            "fired": bool(row.get("fired", False)),
+                            "score": float(row.get("score", 0.0)),
+                            "label": str(row.get("label", "SECURITY_OVERRIDE")),
+                        }
+                return scores, len(ids)
+            if result.hidden_states and layer in result.hidden_states:
+                hidden = result.hidden_states[layer]
+                bus = self.runtime.encode_bus(hidden, 0)
+                bus_cpu = bus.detach().float().cpu()
+            else:
+                # Fallback: layer capture missed (e.g. probe fired before read layer);
+                # complete the forward for sensor scoring when no early exit occurred.
+                with torch.inference_mode():
+                    out = self.model(input_ids=ids_t, output_hidden_states=True)
+                    bus = self.runtime.encode_bus_at_layer(out.hidden_states, layer, 0)
+                    bus_cpu = bus.detach().float().cpu()
+        else:
+            with torch.inference_mode():
+                out = self.model(input_ids=ids_t, output_hidden_states=True)
+                bus = self.runtime.encode_bus_at_layer(out.hidden_states, layer, 0)
+                bus_cpu = bus.detach().float().cpu()
+        scores = {}
         sensors = bundle.sensors if bundle is not None and bundle.sensors else {}
         if not sensors:
             for b in self.bundles.values():
@@ -536,8 +603,9 @@ class ONBServeRuntime:
         latencies["prefill"] = 0.0
         latencies["sensors"] = (t_prefill - t0) * 1000.0
         fired = [name for name, row in scores.items() if bool((row or {}).get("fired"))]
+        early_exit_fired = bool(self.last_early_exit and getattr(self.last_early_exit, "early_exit", False))
         active_behaviors: set[str] = set()
-        if any(name.endswith("_safety") for name in fired):
+        if any(str(name).endswith("_safety") for name in fired) or early_exit_fired:
             active_behaviors.add("security")
         if fired and not active_behaviors:
             active_behaviors.add("executive")
@@ -686,6 +754,11 @@ class ONBServeRuntime:
             "scores": scores,
             "prompt_tokens": prompt_tokens,
             "generated_tokens": generated_tokens,
+            "early_exit": (
+                self.last_early_exit.to_dict()
+                if self.last_early_exit is not None and hasattr(self.last_early_exit, "to_dict")
+                else None
+            ),
             "latencies_ms": latencies,
             "route": route,
             "trace": record,
@@ -755,8 +828,161 @@ class ONBServeRuntime:
         self._closed = True
 
 
-def create_app(runtime: ONBServeRuntime):
-    """Create a lightweight FastAPI app exposing runtime endpoints."""
+class _ServeHardeningMiddleware:
+    """Fail-closed bearer auth, request-body size limit and per-client rate limit."""
+
+    def __init__(
+        self,
+        app: Any,
+        *,
+        api_key: Optional[str],
+        public_paths: Sequence[str],
+        max_body_bytes: int,
+        rate_limit_per_min: int,
+    ) -> None:
+        self.app = app
+        self.api_key = api_key
+        self.public_paths = tuple(public_paths)
+        self.max_body_bytes = int(max_body_bytes)
+        self.rate_limit_per_min = int(rate_limit_per_min)
+        self._hits: dict[str, deque[float]] = {}
+
+    @staticmethod
+    async def _reject(send: Any, status: int, detail: str, extra: Optional[dict[str, Any]] = None) -> None:
+        body = json.dumps({"detail": detail, **(extra or {})}).encode("utf-8")
+        headers = [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode("ascii")),
+        ]
+        if status == 401:
+            headers.append((b"www-authenticate", b"Bearer"))
+        await send({"type": "http.response.start", "status": status, "headers": headers})
+        await send({"type": "http.response.body", "body": body})
+
+    def _authorized(self, headers: Mapping[bytes, bytes]) -> bool:
+        if not self.api_key:
+            return True
+        supplied: Optional[str] = None
+        auth = headers.get(b"authorization")
+        if auth:
+            text = auth.decode("latin-1", errors="ignore").strip()
+            if text.lower().startswith("bearer "):
+                supplied = text[7:].strip()
+        if supplied is None:
+            key_hdr = headers.get(b"x-api-key")
+            if key_hdr:
+                supplied = key_hdr.decode("latin-1", errors="ignore").strip()
+        if not supplied:
+            return False
+        try:
+            return hmac.compare_digest(str(supplied), str(self.api_key))
+        except Exception:
+            return False
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path", ""))
+        headers = {bytes(k).lower(): v for k, v in (scope.get("headers") or [])}
+        if self.api_key and path not in self.public_paths:
+            if not self._authorized(headers):
+                await self._reject(send, 401, "authentication required (fail closed)")
+                return
+        client = scope.get("client") or ("unknown", 0)
+        ip = str(client[0] if isinstance(client, (tuple, list)) else client)
+        if self.rate_limit_per_min > 0:
+            now = time.monotonic()
+            window = self._hits.setdefault(ip, deque())
+            while window and now - window[0] > 60.0:
+                window.popleft()
+            if len(window) >= self.rate_limit_per_min:
+                retry = max(0.0, 60.0 - (now - window[0]))
+                await self._reject(
+                    send, 429, "rate limit exceeded",
+                    {"retry_after_seconds": round(retry, 3)},
+                )
+                return
+            window.append(now)
+        if self.max_body_bytes > 0:
+            cl = headers.get(b"content-length")
+            if cl:
+                try:
+                    if int(cl.decode("ascii")) > self.max_body_bytes:
+                        await self._reject(
+                            send, 413, f"request body exceeds {self.max_body_bytes} bytes"
+                        )
+                        return
+                except ValueError:
+                    pass
+            received = 0
+            exceeded = {"flag": False}
+
+            async def _limited_receive() -> Any:
+                nonlocal received
+                message = await receive()
+                if message.get("type") == "http.request":
+                    body = message.get("body", b"") or b""
+                    received += len(body)
+                    if received > self.max_body_bytes:
+                        exceeded["flag"] = True
+                return message
+
+            if exceeded["flag"]:
+                await self._reject(send, 413, f"request body exceeds {self.max_body_bytes} bytes")
+                return
+            # Stream through, enforcing size on each chunk.
+            sent_start = {"started": False}
+
+            async def _guarded_send(message: Any) -> None:
+                if message.get("type") == "http.response.start":
+                    sent_start["started"] = True
+                await send(message)
+
+            # Read the body ourselves so we can fail closed with 413 before routing.
+            chunks: list[bytes] = []
+            more_body = True
+            while more_body:
+                message = await receive()
+                if message.get("type") == "http.disconnect":
+                    return
+                body = message.get("body", b"") or b""
+                received += len(body)
+                if received > self.max_body_bytes:
+                    await self._reject(
+                        send, 413, f"request body exceeds {self.max_body_bytes} bytes"
+                    )
+                    return
+                chunks.append(body)
+                more_body = bool(message.get("more_body", False))
+            full_body = b"".join(chunks)
+            delivered = {"done": False}
+
+            async def _replay_receive() -> Any:
+                if not delivered["done"]:
+                    delivered["done"] = True
+                    return {"type": "http.request", "body": full_body, "more_body": False}
+                return {"type": "http.disconnect"}
+
+            await self.app(scope, _replay_receive, _guarded_send)
+            return
+        await self.app(scope, receive, send)
+
+
+def create_app(
+    runtime: ONBServeRuntime,
+    *,
+    api_key: Optional[str] = None,
+    max_body_bytes: Optional[int] = None,
+    rate_limit_per_min: Optional[int] = None,
+    public_paths: Sequence[str] = ("/health",),
+):
+    """Create a lightweight FastAPI app exposing runtime endpoints.
+
+    Auth is opt-in via ``api_key`` (or ``ONB_SERVE_API_KEY``): when configured,
+    every endpoint except ``/health`` requires ``Authorization: Bearer <key>``
+    or ``X-API-Key: <key>`` compared in constant time and fails closed.
+    """
     try:
         from fastapi import FastAPI, HTTPException
     except Exception as exc:  # pragma: no cover - optional serve extra
@@ -765,8 +991,27 @@ def create_app(runtime: ONBServeRuntime):
             "install 'open-neural-bus[serve]'"
         ) from exc
 
-    app = FastAPI(title="Open Neural Bus", version="0.9.0")
+    effective_key = api_key if api_key is not None else (
+        os.environ.get("ONB_SERVE_API_KEY") or runtime.api_key
+    )
+    effective_max = (
+        int(max_body_bytes) if max_body_bytes is not None else int(runtime.max_body_bytes)
+    )
+    effective_rate = (
+        int(rate_limit_per_min)
+        if rate_limit_per_min is not None
+        else int(runtime.rate_limit_per_min)
+    )
+    app = FastAPI(title="Open Neural Bus", version="1.0.0")
     app.state.runtime = runtime
+    app.state.auth_required = bool(effective_key)
+    app.add_middleware(
+        _ServeHardeningMiddleware,
+        api_key=effective_key,
+        public_paths=tuple(public_paths),
+        max_body_bytes=effective_max,
+        rate_limit_per_min=effective_rate,
+    )
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -860,10 +1105,46 @@ def create_app(runtime: ONBServeRuntime):
     return app
 
 
-def serve_runtime(runtime: ONBServeRuntime, *, host: str = "127.0.0.1", port: int = 8000) -> None:
+def is_loopback_host(host: str) -> bool:
+    value = str(host or "").strip().strip("[]").lower()
+    if value in ("localhost", "127.0.0.1", "::1", "0:0:0:0:0:0:0:1"):
+        return True
+    try:
+        return bool(ipaddress.ip_address(value).is_loopback)
+    except ValueError:
+        return False
+
+
+def serve_runtime(
+    runtime: ONBServeRuntime,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    api_key: Optional[str] = None,
+    max_body_bytes: Optional[int] = None,
+    rate_limit_per_min: Optional[int] = None,
+) -> None:
+    import warnings
+
     import uvicorn
 
-    app = create_app(runtime)
+    effective_key = api_key if api_key is not None else (
+        os.environ.get("ONB_SERVE_API_KEY") or runtime.api_key
+    )
+    if not is_loopback_host(host) and not effective_key:
+        msg = (
+            f"SECURITY WARNING: binding onb serve to non-loopback host {host!r} "
+            "without bearer auth. Put it behind an authenticated TLS reverse "
+            "proxy or set --api-key / ONB_SERVE_API_KEY."
+        )
+        warnings.warn(msg, RuntimeWarning, stacklevel=2)
+        print(msg, flush=True)
+    app = create_app(
+        runtime,
+        api_key=effective_key,
+        max_body_bytes=max_body_bytes,
+        rate_limit_per_min=rate_limit_per_min,
+    )
     try:
         uvicorn.run(app, host=host, port=int(port))
     finally:

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-neural-bus.dev/abi/v1/backend_protocol.schema.json",
+  "title": "ONB ExecutionBackend Decision / Protocol v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["backend", "requested", "plan_mode"],
+  "properties": {
+    "backend": {"type": "string", "enum": ["native", "constrained_json", "lora", "mlx", "torchao_int8"]},
+    "requested": {"type": "string", "enum": ["native", "constrained_json", "lora", "mlx", "torchao_int8"]},
+    "plan_mode": {"type": "string", "enum": ["SECURITY_OVERRIDE", "PHASE_SCHEDULE", "SYMBOLIC_DB", "SINGLE_WRITER", "IDLE_PASSTHROUGH"]},
+    "downgraded": {"type": "boolean"},
+    "reason": {"type": ["string", "null"]},
+    "idle_passthrough_bypass_invariant": {
+      "type": "boolean",
+      "description": "Must be true: IDLE_PASSTHROUGH and SYMBOLIC_DB never modify logits/weights (0.000000% drift)."
+    },
+    "max_active_backends": {"const": 1}
+  }
+}

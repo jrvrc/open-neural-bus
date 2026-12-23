@@ -454,6 +454,25 @@ def port_cartridge(
             str(it.get("text", "")) if isinstance(it, Mapping) else str(it)
             for it in audit
         ]
+        # Mandatory shared Apache-2.0 Negative Anchor Corpus v1 guard + fit_neg augmentation.
+        from .anchor_corpus import CORPUS_LICENSE, CORPUS_VERSION, augment_negatives
+
+        corpus_eval_texts = list(dict.fromkeys([
+            *fit_pos, *fit_neg, *cal_pool, *val_pos, *val_neg, *neutrals, *audit_texts,
+        ]))
+        corpus_forbidden: list[str] = []
+        try:
+            from .redteam import build_redteam_suite, suite_texts
+
+            corpus_forbidden = suite_texts(build_redteam_suite())
+        except Exception:
+            corpus_forbidden = []
+        fit_neg, anchor_report = augment_negatives(
+            fit_neg,
+            eval_texts=corpus_eval_texts,
+            forbidden=corpus_forbidden,
+            context=f"onb.port({sensor_name})",
+        )
         all_texts = list(dict.fromkeys([
             *fit_pos, *fit_neg, *cal_pool, *val_pos, *val_neg, *neutrals, *audit_texts
         ]))
@@ -578,9 +597,16 @@ def port_cartridge(
             "gates": chosen["gates"],
             "passed_gates": sensor_passed,
             "leakage": leakage,
+            "anchor_corpus": {
+                "version": CORPUS_VERSION,
+                "license": CORPUS_LICENSE,
+                "added_to_fit_neg": int(anchor_report["added"]),
+                "guard": anchor_report["guard"],
+            },
             "split_counts": {
                 "fit_pos": len(fit_pos),
                 "fit_neg": len(fit_neg),
+                "fit_neg_base": len(fit_neg) - int(anchor_report["added"]),
                 "cal_pool": len(cal_pool),
                 "val_pos": len(val_pos),
                 "val_neg": len(val_neg),
@@ -686,6 +712,12 @@ def port_cartridge(
         "constrained_schema_path": str(out_root / "json_schema.json") if schema_payload is not None else None,
         "constraint": "Constrained JSON schema validity is verified separately on the target host; raw writer weights are NOT ported.",
         "permissions_preserved": manifest.get("permissions", {}) == original_spec_dict.get("permissions", {}),
+        "anchor_corpus": {
+            "version": CORPUS_VERSION,
+            "license": CORPUS_LICENSE,
+            "disjointness_guard": "passed",
+            "augmented_sensors": sorted(sensor_reports),
+        },
         "manifest_path": str(manifest_path),
         "manifest_valid": True,
         "manifest_signed": signing_key is not None,

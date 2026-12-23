@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-neural-bus"
-version = "0.9.0"
+version = "1.0.0"
 description = "Standardized Platonic Bus ABI for plug-and-play neural expert cartridges (.nmod)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -33,6 +33,8 @@ vlm = [
 lora = ["peft>=0.10.0"]
 mlx = ["mlx>=0.18.0"]
 torchao = ["torchao>=0.5.0"]
+vllm = ["vllm>=0.6.0"]
+sglang = ["sglang>=0.4.0"]
 backends = [
     "xgrammar>=0.1.10",
     "outlines>=0.1.11",
