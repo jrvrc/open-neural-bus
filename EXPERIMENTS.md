@@ -4448,7 +4448,7 @@ Only changed files (`sensors/*.pt`, `bundle_manifest.json`, `eval/candidate_v2_r
 
 ## 2026-12-23 — v0.8.0 Phase 5: honest benchmark matrix + budgeted Modal T4 N-tool verification
 
-**Branch:** `feat/v0.8.0` (parent `f843036`; commit recorded below). **Hypothesis:** publishing one reproducible matrix over committed artifacts plus a same-host T4 N-tool prompt benchmark makes every claim (and every negative result) auditable without new training. **Modal ledger:** `$28.13 -> $28.18 / $30.00` total (`$0.05` logged for the v0.8.0 run; estimate `$0.25`, 73.29 s elapsed inside function ≈ 1.3 min T4, app `onb-v080-benchmark` / `ap-EygOIp3K8OBrsBEZo0ErBJ`; v0.8.0 allocation now `$0.05 / $7.00`, `$6.95` remaining, `$5.45` before soft cap, no surviving app).
+**Branch:** `feat/v0.8.0` (parent `f843036`; Phase 5 commit `b478ad3`). **Hypothesis:** publishing one reproducible matrix over committed artifacts plus a same-host T4 N-tool prompt benchmark makes every claim (and every negative result) auditable without new training. **Modal ledger:** `$28.13 -> $28.18 / $30.00` total (`$0.05` logged for the v0.8.0 run; estimate `$0.25`, 73.29 s elapsed inside function ≈ 1.3 min T4, app `onb-v080-benchmark` / `ap-EygOIp3K8OBrsBEZo0ErBJ`; v0.8.0 allocation now `$0.05 / $7.00`, `$6.95` remaining, `$5.45` before soft cap, no surviving app).
 
 ### Phase 5 T4 verification (pinned v0.7.1 snapshots, Qwen2.5-1.5B-Instruct, fp32)
 
