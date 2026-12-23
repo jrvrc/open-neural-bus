@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.1] - Unreleased (`feat/v0.9.1-vlm-grounding`, 2026-12-23)
+
+**Not merged/pushed/tagged.** VLM 3D grounding tail-outlier diagnosis and fix; baseline `v0.9.0` artifacts kept read-only. Details: [`docs/v0.9.1-vlm-grounding.md`](docs/v0.9.1-vlm-grounding.md) and `examples/semantic_audit/v091_vlm_grounding_v2.json`.
+
+### Fixed
+- **Root cause of the `17.79 cm` mean / `6.03 cm` median VLM tail:** all `8/24` eval and `5/24` cal `>15 cm` v0.9.0 outliers were class **A** — full-image Stage-1 at `224×224` returned a biased/wrong box (`0/24` eval and cal `stage1_contains_gt`), and the Stage-2 crop window excluded the tiny target; `D=0` (target visible 100%, no depth bleed). `green_block` Stage-1 specifically chose the green tray/bin frame (near-identical hue `0.350 vs 0.358`, `~679 px` tray walls vs `~109 px` block, `6.1–7.1×` larger) while blue/red Stage-1 hit floor/table/occluder.
+- **Cal-selected fix `bbox_448_crop`:** upscale full image to `448×448` for Stage-1 native `0–1000` bbox, then two-stage crop/zoom + inner-box median depth. On frozen eval: 3D raw-surface mean **`17.79 → 7.98 cm`**, median **`6.03 → 2.89 cm`**, p95 `62.22 → 41.68`, max `68.36 → 42.51`; 2D mean **`26.44 → 10.30 px`**, median `8.02 → 1.34 px`; `>15 cm` outliers **`8/24 → 3/24`**; parse `1.0`. Latency cost `2.25 → 3.08 s` mean.
+- **Optional deterministic sanity gate (`onb/vlm_depth.py`):** box-size/area, optional caller-supplied generic color hint, optional foreground-depth contrast; cal-selected thresholds (`max_area_fraction=0.015`, `min_depth_contrast_m=-0.05`, color threshold 0.0 → no incremental effect); labels rejected predictions `GROUNDING_UNCERTAIN` instead of committing. On selected eval: 21 grounded mean `3.14 cm` / max `11.71 cm`, 3 `GROUNDING_UNCERTAIN` (12.5%) catching all 3 `green_block` tray picks, `0` false rejections; old v0.9.0 baseline gate catches 6/8 with 2 false rejections (disclosed). Surface-offset-adjusted centroid reported separately (eval mean `7.70 cm` / median `1.27 cm`, accepted gated mean `1.54 cm`, worsens outliers).
+- **Preserved:** visual safety L17 AUROC `1.0` / `0/24` FP; text-only idle drift `0.000000%` / `max_loss_diff=0.0`; SQLite keep-out enforcement pass. `allenai/Molmo2-4B` not run (remaining historical Modal balance `$0.52`, 19.4 GB cache-cold model).
+- **Honest residuals:** remaining `3/24` eval + `2/24` cal outliers are all `green_block` unsafe near-tray scenes (class C, `~42 cm` Stage-2 tray pick inside crop); without gate they remain wrong boxes, with gate they are `GROUNDING_UNCERTAIN` (`12.5%` eval). Latency increased by `+828 ms`.
+- **Modal spend:** v0.9.1 `$0.56` (`$0.28` failed crash-fixed run `ap-yw5xIZZk4j0jyCoHgyr9jf` + `$0.28` success `ap-WYypyLjXZKyG1U0FZgOg39`); historical `$29.48 / $30.00`, `$0.52` remaining; all apps stopped.
+
 ## [0.9.0] - 2026-12-23 (pre-1.0 RC)
 
 **Released:** merged to `main` (fast-forward from `feat/v0.9.0`), annotated tag `v0.9.0`, GitHub Release. Package/runtime metadata synced to **`0.9.0`** (`pyproject.toml`, `onb/__init__.py`, FastAPI metadata, README Runtime `v0.9.0`). No HF bundle tags or Space deployments were changed for this release.
