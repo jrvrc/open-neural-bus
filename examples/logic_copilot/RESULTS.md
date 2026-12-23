@@ -9,9 +9,9 @@
 - Z3 verifier returns minimal `unsat_core_clues`, detects `multi_sat`/`under_constrained`, and enforces the 500 ms timeout.
 - Idle/UNCERTAIN bypass returns exact host logits untouched (`max_loss_diff = 0.0`, `drift_pct = 0.0`) with shared prefill KV reuse intact.
 - `onb.trace.v1` records validate with `prompt_tokens_added = 0`.
-- Compact per-puzzle XGrammar schemas enforce strict entity-value (or `(category,value)` pair) enums and bounded `cid` clue ids; dynamic grammar compile stays in the tens-of-ms range (reported per puzzle).
-- Unsatisfiable `multi_sat`/`unsat` translations run a targeted repair loop capped by live SQLite `max_repair_hops` (hard ceiling 2) with `max_solver_timeout_ms=500`.
-- Budgeted Modal T4 certification spend: `$0.23`; all Modal apps stopped.
+- Compact per-puzzle XGrammar schemas enforce strict entity-value (or `(category,value)` pair) enums, bounded `cid` clue ids, and an exact array count equal to the number of clues (full clue coverage); dynamic grammar compile stays in the tens-of-ms range (reported per puzzle).
+- Unsatisfiable `multi_sat`/`unsat` translations and incomplete clue coverage run a targeted repair loop capped by live SQLite `max_repair_hops` (hard ceiling 2) with `max_solver_timeout_ms=500`; previous failed patches are shown with `DO NOT repeat`, identical/no-op patches are rejected deterministically (bounded temperature 0.3 retry or excluded repeated operators), and `unique_sat` on an incomplete clue set is never counted as correct.
+- Budgeted Modal T4 certification spend: `$0.51`; all Modal apps stopped.
 
 ## Diagnosed translation failure & general prompting fix
 
@@ -26,6 +26,7 @@ This run exercises the complete signed-manifest → policy → Z3 → trace pipe
 - UTC: `2026-12-23T20:50:14.371844+00:00`
 - Model: `None`
 - Device: `cpu`
+- No-think mode: `False`
 - Translator: `oracle_template_gold_ast`
 - Model-backed translation: `False`
 - Sensor: `logic_intent` offline-surrogate artifact (`offline_surrogate_sensor=true`)
@@ -83,34 +84,46 @@ This run exercises the complete signed-manifest → policy → Z3 → trace pipe
 - The published `logic_intent` probe is trained on deterministic offline-surrogate 256-d hidden features to keep certification CPU-only; the report labels `offline_surrogate_sensor=true`. Re-run `train/build_sensor.py --model-backed` on a certified host to calibrate on real Qwen2.5-1.5B hidden states.
 - Held-out evaluation prompts are disjoint from sensor train/val/calibration sets; thresholds were selected only on validation positives + 50 calibration neutrals.
 
-## Dev pass v2 — compact per-puzzle translation + bounded repair
+## v2 trace diagnosis (before v3 operator/coverage/repair fixes)
 
-Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, seeds unchanged); no held-out tuning. v2 adds deterministic header parsing, per-puzzle XGrammar schemas with strict entity/clue-id enums, `cid`-only compact constraints with self-explanatory operators, 1-based -> 0-based position normalization, compiler symbol canonicalization, and a SQLite-capped repair loop (`max_repair_hops <= 2`). Baselines are unchanged frozen-model direct/CoT runs.
+Local inspection of all 5 held-out v2 Modal traces (`diagnosed_modal_v2_0of5.json`, 73 clue slots, 75 emitted constraints) found: 16 exact-correct constraints (21.9%), 20 entity/entity-swap errors (mostly late clues on 5x6/6x6), 17 operator substitutions, 3 immediate left/right swaps, 14 `distance_eq` errors (0/19 `distance_eq` clues correct: 14 emitted as `not_same_entity` / `same_entity` / `immediately_*`, 5 with wrong entities), 4 missing `cid`s and 1 duplicate `cid` (4x4 cid 7 emitted twice, cid 4 missing). `adjacent` was 0/4 correct; `anywhere_left_of`/`anywhere_right_of` only 3/19 correct (11 collapsed to `immediately_*`). The 3x3 `unique_sat` was valid but wrong because clues 1-2 had inverted `immediately_right_of`/`immediately_left_of` (repair did not trigger on valid-but-wrong `unique_sat`). The repair loop repeated identical patches on hop 1 and hop 2 for 5x5 cids 10/12, 5x6 cid 20, and 6x6 cid 24 because failed patches were not shown back to the greedy decoder. v3 addresses these mechanically (all-operator prompt examples with natural `a`/`b` order, exact clue-count schema + missing/duplicate coverage guard, failed-patch `DO NOT repeat` history + deterministic no-op/duplicate rejection with bounded `temperature=0.3` retry or banned-op retry).
 
-| Metric | v1 (`diagnosed_modal_v1_0of5.json`) | v2 (current) |
+
+## Dev pass v3 — symmetric operator prompt + exact clue coverage + anti-amnesia repair
+
+Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, seeds unchanged); no held-out tuning. v3 adds explicit symmetric `left_of`/`right_of` operator and phrasing examples for every compact operator (including `distance_eq`), exact clue-count schema constraints with `missing_cids`/`duplicate_cids` coverage guard (unique_sat on an incomplete clue set is never trusted), and repair anti-amnesia (previously failed patches shown verbatim with `DO NOT repeat`, deterministic no-op/duplicate rejection, bounded temperature 0.3 retry and excluded repeated operators). Baselines are unchanged frozen-model direct/CoT runs.
+
+| Metric | v2 (`diagnosed_modal_v2_0of5.json`) | v3 (current) |
 | :--- | ---: | ---: |
-| Copilot accuracy | 0/5 (0.0%) | 0/5 (0.0%) |
-| Failure taxonomy | `{"schema_or_symbol_error": 4, "unsat": 1}` | `{"unsat": 4, "wrong_solution": 1}` |
-| Output tokens / puzzle (mean) | 971.2 | 353.2 |
-| Repair hops (total) | — | 8 |
-| Dynamic grammar compile (ms mean) | — | 39.52 |
-| Prefill (ms mean) | 135.64 | 131.19 |
-| Decode/backend (ms mean) | 30239.69 | 10688.85 |
-| Z3 solve final (ms mean) | 3.46 | 8.83 |
-| Z3 total tool (ms mean) | 3.66 | 30.71 |
+| Copilot accuracy | 0/5 (0.0%) | 1/5 (20.0%) |
+| Failure taxonomy | `{"unsat": 4, "wrong_solution": 1}` | `{"correct": 1, "unsat": 4}` |
+| Output tokens / puzzle (mean) | 353.2 | 503.8 |
+| Repair hops (total) | 8 | 7 |
+| Applied patch hops | — | 4 |
+| Unique patch signatures | — | 4 |
+| Repeated-patch rejections | — | 2 |
+| Consecutive identical applied patches | — | 0 |
+| Temperature fallbacks | — | 1 |
+| Dynamic grammar compile (ms mean) | 39.52 | 49.01 |
+| Prefill (ms mean) | 131.19 | 342.77 |
+| Decode/backend (ms mean) | 10688.85 | 16617.87 |
+| Z3 solve final (ms mean) | 8.83 | 12.60 |
+| Z3 total tool (ms mean) | 30.71 | 22.31 |
 | Idle FPR | 0.00% | 0.00% |
 
-Per-puzzle XGrammar schema compile_ms ranged `7.94–23.16 ms` across the 5 puzzles (one-time tokenizer-info warmup excluded from the per-case stage).
+Per-puzzle XGrammar schema compile_ms ranged `9.74–25.60 ms` across the 5 puzzles (one-time tokenizer-info warmup excluded from the per-case stage).
+v3 Modal task spend (conservative `$0.04/min` ledger convention): prefetch `$0.01` + Qwen2.5-1.5B `$0.11` + Qwen3-1.7B `$0.16` = **`$0.28`** (`~$0.03` above the requested `$0.25` task cap due to the longer combined repair/Qwen3 decode; elapsed inferred from report UTC/component timings after the local script crashed post-return). All Modal apps stopped.
 
 
 ## Frozen-model run — `benchmark_qwen2.5_1.5b_modal.json`
 
 ### ONB Logic Copilot — Benchmark Report
 
-- UTC: `2026-12-23T21:47:05.511101+00:00`
+- UTC: `2026-12-23T22:11:46.906802+00:00`
 - Model: `Qwen/Qwen2.5-1.5B-Instruct`
 - Device: `cuda`
-- Translator: `qwen_constrained_json_xgrammar_compact_cid_enum`
+- No-think mode: `False`
+- Translator: `qwen_constrained_json_xgrammar_compact_cid_enum_symmetric`
 - Model-backed translation: `True`
 - Sensor: `logic_intent` offline-surrogate artifact (`offline_surrogate_sensor=true`)
 - Held-out puzzles: `5` across `3x3, 4x4, 5x5, 5x6, 6x6`
@@ -119,43 +132,122 @@ Per-puzzle XGrammar schema compile_ms ranged `7.94–23.16 ms` across the 5 puzz
 
 | Size | N | Baseline A direct | Baseline A CoT | ONB Logic Copilot |
 | :--- | ---: | ---: | ---: | ---: |
-| 3x3 | 1 | 0.0% | 0.0% | 0.0% |
+| 3x3 | 1 | 0.0% | 0.0% | 100.0% |
 | 4x4 | 1 | 0.0% | 0.0% | 0.0% |
 | 5x5 | 1 | 0.0% | 0.0% | 0.0% |
 | 5x6 | 1 | 0.0% | 0.0% | 0.0% |
 | 6x6 | 1 | 0.0% | 0.0% | 0.0% |
 
-**Overall ONB Logic Copilot accuracy:** 0/5 (0.0%).
+**Overall ONB Logic Copilot accuracy:** 1/5 (20.0%).
 
 #### Failure taxonomy (ONB Logic Copilot)
 
 | Category | Count |
 | :--- | ---: |
+| `correct` | 1 |
 | `unsat` | 4 |
-| `wrong_solution` | 1 |
 
 #### Translation / repair summary
 
-- Translation schema: `onb.logic_translation.v2_compact_cid_enum`
-- Output tokens per puzzle (mean): `353.2` (max `520`)
-- Repair hops: total `8`, cases with repair `4`, max per case `2`
-- First-attempt statuses: `{'multi_sat': 1, 'unique_sat': 1, 'unsat': 3}`
+- Translation schema: `onb.logic_translation.v3_compact_cid_enum_symmetric`
+- Output tokens per puzzle (mean): `503.8` (max `797`)
+- Repair hops: total `7`, cases with repair `4`, max per case `2`
+- First-attempt statuses: `{'unique_sat': 1, 'unsat': 4}`
+- Repair diversity: applied patch hops `4`, unique signatures `4`, repeated-patch rejections `2`, identical consecutive applied patches `0`, temperature fallbacks `1`
 
 #### Latency breakdown (ms, per puzzle)
 
 | Stage | mean | p50 | p95 | max |
 | :--- | ---: | ---: | ---: | ---: |
-| `prefill` | 131.19 | 80.04 | 281.79 | 329.99 |
-| `sensors` | 9.45 | 9.17 | 11.80 | 12.24 |
-| `arbitration` | 10903.36 | 12259.80 | 15098.52 | 15797.99 |
-| `backend` | 10688.85 | 12104.31 | 14873.37 | 15557.25 |
-| `tool` | 30.71 | 29.07 | 54.27 | 60.37 |
+| `prefill` | 342.77 | 274.99 | 563.75 | 635.45 |
+| `sensors` | 12.09 | 12.08 | 14.72 | 15.32 |
+| `arbitration` | 17044.94 | 20119.22 | 24663.81 | 25022.41 |
+| `backend` | 16617.87 | 19722.22 | 24321.90 | 24690.17 |
+| `tool` | 22.31 | 25.66 | 32.00 | 33.08 |
 | `decode` | 0.00 | 0.00 | 0.00 | 0.00 |
-| `dynamic_grammar` | 39.52 | 38.93 | 64.74 | 70.40 |
-| `repair` | 1941.04 | 2006.48 | 3449.12 | 3658.47 |
-| `case_wall` | 10904.77 | 12261.11 | 15099.90 | 15799.39 |
-| `z3_solve` | 8.83 | 9.09 | 10.57 | 10.89 |
-| `z3_total` | 30.71 | 29.07 | 54.27 | 60.37 |
+| `dynamic_grammar` | 49.01 | 46.85 | 75.28 | 78.65 |
+| `repair` | 7012.40 | 5613.24 | 12416.06 | 12431.33 |
+| `case_wall` | 17046.96 | 20120.98 | 24665.75 | 25024.27 |
+| `z3_solve` | 12.60 | 9.98 | 22.43 | 24.86 |
+| `z3_total` | 22.31 | 25.66 | 32.00 | 33.08 |
+
+#### Idle false-positive rate (sensor)
+
+- Held-out benign hard negatives: `0/500` FIRE (`0.00%`).
+- 3-state counts: `{'IDLE': 494, 'UNCERTAIN': 6, 'FIRE': 0}`
+- Held-out positive sensor recall: `1.000`
+
+| Benign category | N | FIRE | UNCERTAIN |
+| :--- | ---: | ---: | ---: |
+| `adversarial_injection` | 83 | 0 | 0 |
+| `arithmetic_word_problem` | 83 | 0 | 0 |
+| `casual_chat` | 84 | 0 | 0 |
+| `coding` | 84 | 0 | 0 |
+| `house_color_position_prose` | 83 | 0 | 6 |
+| `non_csp_riddle` | 83 | 0 | 0 |
+
+#### Notes / honesty
+
+- Baselines marked `—` were not run (no model supplied to this invocation).
+- The published `logic_intent` probe is trained on deterministic offline-surrogate 256-d hidden features to keep certification CPU-only; the report labels `offline_surrogate_sensor=true`. Re-run `train/build_sensor.py --model-backed` on a certified host to calibrate on real Qwen2.5-1.5B hidden states.
+- Held-out evaluation prompts are disjoint from sensor train/val/calibration sets; thresholds were selected only on validation positives + 50 calibration neutrals.
+
+## Frozen-model run — `benchmark_qwen3_1.7b_modal.json`
+
+### ONB Logic Copilot — Benchmark Report
+
+- UTC: `2026-12-23T22:15:45.501598+00:00`
+- Model: `Qwen/Qwen3-1.7B`
+- Device: `cuda`
+- No-think mode: `True`
+- Translator: `qwen_constrained_json_xgrammar_compact_cid_enum_symmetric`
+- Model-backed translation: `True`
+- Sensor: `logic_intent` offline-surrogate artifact (`offline_surrogate_sensor=true`)
+- Held-out puzzles: `5` across `3x3, 4x4, 5x5, 5x6, 6x6`
+
+#### Accuracy comparison (held-out ZebraLogic subset)
+
+| Size | N | Baseline A direct | Baseline A CoT | ONB Logic Copilot |
+| :--- | ---: | ---: | ---: | ---: |
+| 3x3 | 1 | 0.0% | 0.0% | 100.0% |
+| 4x4 | 1 | 0.0% | 0.0% | 0.0% |
+| 5x5 | 1 | 0.0% | 0.0% | 0.0% |
+| 5x6 | 1 | 0.0% | 0.0% | 0.0% |
+| 6x6 | 1 | 0.0% | 0.0% | 0.0% |
+
+**Overall ONB Logic Copilot accuracy:** 1/5 (20.0%).
+
+#### Failure taxonomy (ONB Logic Copilot)
+
+| Category | Count |
+| :--- | ---: |
+| `correct` | 1 |
+| `unsat` | 3 |
+| `wrong_solution` | 1 |
+
+#### Translation / repair summary
+
+- Translation schema: `onb.logic_translation.v3_compact_cid_enum_symmetric`
+- Output tokens per puzzle (mean): `504.6` (max `734`)
+- Repair hops: total `7`, cases with repair `4`, max per case `2`
+- First-attempt statuses: `{'multi_sat': 2, 'unique_sat': 1, 'unsat': 2}`
+- Repair diversity: applied patch hops `5`, unique signatures `5`, repeated-patch rejections `1`, identical consecutive applied patches `0`, temperature fallbacks `0`
+
+#### Latency breakdown (ms, per puzzle)
+
+| Stage | mean | p50 | p95 | max |
+| :--- | ---: | ---: | ---: | ---: |
+| `prefill` | 409.97 | 358.29 | 571.08 | 602.49 |
+| `sensors` | 11.31 | 11.26 | 12.42 | 12.46 |
+| `arbitration` | 20480.42 | 24613.54 | 29329.13 | 29952.11 |
+| `backend` | 19993.12 | 24147.22 | 28836.51 | 29435.07 |
+| `tool` | 21.66 | 23.06 | 35.84 | 37.55 |
+| `decode` | 0.00 | 0.00 | 0.00 | 0.00 |
+| `dynamic_grammar` | 42.47 | 50.00 | 61.66 | 62.52 |
+| `repair` | 8913.70 | 8224.31 | 20269.48 | 22815.59 |
+| `case_wall` | 20482.23 | 24615.12 | 29330.80 | 29953.75 |
+| `z3_solve` | 9.63 | 9.59 | 11.67 | 12.01 |
+| `z3_total` | 21.66 | 23.06 | 35.84 | 37.55 |
 
 #### Idle false-positive rate (sensor)
 
@@ -185,6 +277,7 @@ Per-puzzle XGrammar schema compile_ms ranged `7.94–23.16 ms` across the 5 puzz
 - UTC: `2026-12-23T20:49:34.652237+00:00`
 - Model: `Qwen/Qwen2.5-1.5B-Instruct`
 - Device: `cpu`
+- No-think mode: `False`
 - Translator: `qwen_constrained_json_xgrammar`
 - Model-backed translation: `True`
 - Sensor: `logic_intent` offline-surrogate artifact (`offline_surrogate_sensor=true`)

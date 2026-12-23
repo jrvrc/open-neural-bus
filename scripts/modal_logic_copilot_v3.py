@@ -256,7 +256,8 @@ def main() -> None:
             "result": f"prefetched {sorted(prefetch.get('models', {}).keys())}",
         })
     summaries = []
-    for key, entry in MODEL_RUNS.items():
+    for entry in MODEL_RUNS:
+        key = entry["key"]
         run = result["runs"][key]
         rep = run["report"]
         usd = _spend_usd(run["elapsed_sec"])

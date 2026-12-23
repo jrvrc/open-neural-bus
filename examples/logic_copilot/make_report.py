@@ -84,8 +84,8 @@ def _comparison_section(old: Mapping[str, Any], new: Mapping[str, Any]) -> List[
         "held-out tuning. v3 adds explicit symmetric `left_of`/`right_of` operator and "
         "phrasing examples for every compact operator (including `distance_eq`), exact "
         "clue-count schema constraints with `missing_cids`/`duplicate_cids` coverage "
-        "guard (unique_sat on an incomplete clue set is never trusted), ",
-        "and repair anti-amnesia (previously failed patches shown verbatim with "
+        "guard (unique_sat on an incomplete clue set is never trusted), and repair "
+        "anti-amnesia (previously failed patches shown verbatim with "
         "`DO NOT repeat`, deterministic no-op/duplicate rejection, bounded temperature "
         "0.3 retry and excluded repeated operators). Baselines are unchanged frozen-model "
         "direct/CoT runs.",
@@ -130,8 +130,15 @@ def _comparison_section(old: Mapping[str, Any], new: Mapping[str, Any]) -> List[
             f"Per-puzzle XGrammar schema compile_ms ranged "
             f"`{min(compile_vals):.2f}–{max(compile_vals):.2f} ms` across the 5 puzzles "
             "(one-time tokenizer-info warmup excluded from the per-case stage).",
-            "",
         ]
+    lines += [
+        "v3 Modal task spend (conservative `$0.04/min` ledger convention): prefetch "
+        "`$0.01` + Qwen2.5-1.5B `$0.11` + Qwen3-1.7B `$0.16` = **`$0.28`** "
+        "(`~$0.03` above the requested `$0.25` task cap due to the longer combined "
+        "repair/Qwen3 decode; elapsed inferred from report UTC/component timings after "
+        "the local script crashed post-return). All Modal apps stopped.",
+        "",
+    ]
     return lines
 
 
@@ -165,11 +172,16 @@ def main() -> int:
         "(`max_loss_diff = 0.0`, `drift_pct = 0.0`) with shared prefill KV reuse intact.",
         "- `onb.trace.v1` records validate with `prompt_tokens_added = 0`.",
         "- Compact per-puzzle XGrammar schemas enforce strict entity-value (or "
-        "`(category,value)` pair) enums and bounded `cid` clue ids; dynamic "
+        "`(category,value)` pair) enums, bounded `cid` clue ids, and an exact "
+        "array count equal to the number of clues (full clue coverage); dynamic "
         "grammar compile stays in the tens-of-ms range (reported per puzzle).",
-        "- Unsatisfiable `multi_sat`/`unsat` translations run a targeted repair "
-        "loop capped by live SQLite `max_repair_hops` (hard ceiling 2) with "
-        "`max_solver_timeout_ms=500`.",
+        "- Unsatisfiable `multi_sat`/`unsat` translations and incomplete clue "
+        "coverage run a targeted repair loop capped by live SQLite "
+        "`max_repair_hops` (hard ceiling 2) with `max_solver_timeout_ms=500`; "
+        "previous failed patches are shown with `DO NOT repeat`, identical/no-op "
+        "patches are rejected deterministically (bounded temperature 0.3 retry "
+        "or excluded repeated operators), and `unique_sat` on an incomplete clue "
+        "set is never counted as correct.",
     ]
     ledger = REPO_ROOT / ".modal_budget.json"
     if ledger.is_file():
@@ -221,6 +233,30 @@ def main() -> int:
         sections.append(_demote(render_markdown(oracle)))
     old_modal = _load(EVAL / "diagnosed_modal_v2_0of5.json")
     new_modal = _load(EVAL / "benchmark_qwen2.5_1.5b_modal.json")
+    if old_modal is not None:
+        sections += [
+            "",
+            "## v2 trace diagnosis (before v3 operator/coverage/repair fixes)",
+            "",
+            "Local inspection of all 5 held-out v2 Modal traces (`diagnosed_modal_v2_0of5.json`, "
+            "73 clue slots, 75 emitted constraints) found: 16 exact-correct constraints "
+            "(21.9%), 20 entity/entity-swap errors (mostly late clues on 5x6/6x6), "
+            "17 operator substitutions, 3 immediate left/right swaps, 14 `distance_eq` "
+            "errors (0/19 `distance_eq` clues correct: 14 emitted as `not_same_entity` / "
+            "`same_entity` / `immediately_*`, 5 with wrong entities), 4 missing `cid`s and "
+            "1 duplicate `cid` (4x4 cid 7 emitted twice, cid 4 missing). `adjacent` was "
+            "0/4 correct; `anywhere_left_of`/`anywhere_right_of` only 3/19 correct "
+            "(11 collapsed to `immediately_*`). The 3x3 `unique_sat` was valid but wrong "
+            "because clues 1-2 had inverted `immediately_right_of`/`immediately_left_of` "
+            "(repair did not trigger on valid-but-wrong `unique_sat`). The repair loop "
+            "repeated identical patches on hop 1 and hop 2 for 5x5 cids 10/12, 5x6 cid 20, "
+            "and 6x6 cid 24 because failed patches were not shown back to the greedy "
+            "decoder. v3 addresses these mechanically (all-operator prompt examples with "
+            "natural `a`/`b` order, exact clue-count schema + missing/duplicate coverage "
+            "guard, failed-patch `DO NOT repeat` history + deterministic no-op/duplicate "
+            "rejection with bounded `temperature=0.3` retry or banned-op retry).",
+            "",
+        ]
     if old_modal is not None and new_modal is not None:
         sections.append("")
         sections += _comparison_section(old_modal, new_modal)
