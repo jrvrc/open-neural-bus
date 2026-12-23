@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.1] - 2026-12-23 (hotfix)
+
+**Released:** fixes standalone `pip install open-neural-bus==1.0.1` quickstart/runtime use outside the source tree.
+- **Fix:** `onb.serve_runtime` now falls back to a built-in dependency-free deterministic priority controller when the repository-only `examples.deterministic_controller_demo` package is unavailable; offline quickstart (`mount_demo_bundle` / `run_quickstart`) and generic `onb serve` fail-closed controller routing work from the PyPI wheel. Added unit coverage for the fallback controller.
+- **Published:** Git tag `v1.0.1` + GitHub release, PyPI `open-neural-bus==1.0.1`, HF bundle tags `v1.0.1` (5 core repos), both ZeroGPU Spaces synced to runtime v1.0.1. v1.0.0 artifacts/tag remain historical.
+
 ## [1.0.0] - 2026-12-23
 
 **Released:** merged to `main`, annotated tag `v1.0.0`, GitHub release, PyPI `open-neural-bus==1.0.0`, HF bundle tags `v1.0.0`, both ZeroGPU Spaces synced. Built on `main` `e52174d` (v0.9.1 merged). Details: [`docs/v1.0.0-release-notes.md`](docs/v1.0.0-release-notes.md), [`docs/abi-v1.md`](docs/abi-v1.md), [`docs/threat-model.md`](docs/threat-model.md), [`docs/quickstart.md`](docs/quickstart.md), [`docs/benchmarks-v1.0.0.md`](docs/benchmarks-v1.0.0.md). Historical `v0.7.1`–`v0.9.1` artifacts kept read-only; untracked local clutter untouched.

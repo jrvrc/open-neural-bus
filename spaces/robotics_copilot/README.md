@@ -23,7 +23,7 @@ suggested_hardware: zero-a10g
 startup_duration_timeout: 1h
 ---
 
-**Runtime:** ONB v1.0.0 (`open-neural-bus==1.0.0`, mirrored from release tag `v1.0.0`).
+**Runtime:** ONB v1.0.1 (`open-neural-bus==1.0.1`, mirrored from release tag `v1.0.1`; v1.0.0 tag preserved).
 
 
 # ONB Robotics Copilot (3D MuJoCo + mink + ruckig)

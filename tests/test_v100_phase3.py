@@ -101,3 +101,14 @@ def test_threat_model_and_abi_docs_cover_required_boundaries():
         "on_decode_logits", "on_tool_return", "deprecation",
     ):
         assert token in abi, token
+
+
+def test_builtin_controller_fallback_for_standalone_pip_install():
+    from onb.serve_runtime import _BuiltinBusController
+    ctrl = _BuiltinBusController()
+    sec = ctrl.plan({"security"}, "CLEAN", "NONE")
+    assert sec.mode == "SECURITY_OVERRIDE" and sec.backend == "native"
+    act = ctrl.plan({"executive"}, "CLEAN", "NONE", backend="constrained_json")
+    assert act.mode == "SINGLE_WRITER" and act.backend == "constrained_json"
+    idle = ctrl.plan(set(), "CLEAN", "NONE")
+    assert idle.mode == "IDLE_PASSTHROUGH" and idle.backend == "native"

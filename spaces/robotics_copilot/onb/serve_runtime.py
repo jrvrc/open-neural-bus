@@ -32,6 +32,7 @@ from .backends import (
     NATIVE,
     ConstrainedJSONBackend,
     BackendPolicyViolation,
+    resolve_turn_backend,
 )
 from .cartridge_yaml import CartridgeSpec, load_cartridge_yaml
 from .permissions import (
@@ -42,6 +43,70 @@ from .permissions import (
 )
 from .injection import sanitize_untrusted_data
 from .trace import STAGE_KEYS, TraceRecorder
+
+
+
+
+@dataclass
+class _BuiltinControllerPlan:
+    mode: str
+    phases: list[Any]
+    backend: str = NATIVE
+    backend_requested: str = NATIVE
+    backend_downgraded: bool = False
+    backend_reason: Optional[str] = None
+    lora_adapter: Optional[str] = None
+    allow_db: bool = False
+
+
+class _BuiltinBusController:
+    """Dependency-free deterministic priority controller fallback for pip installs."""
+
+    PRIORITY = ("security", "verification", "executive")
+
+    def __init__(self, backend: str = NATIVE) -> None:
+        self.requested_backend = str(backend)
+
+    def _finish(self, plan: _BuiltinControllerPlan, requested: Optional[str] = None) -> _BuiltinControllerPlan:
+        decision = resolve_turn_backend(
+            self.requested_backend if requested is None else requested,
+            plan_mode=plan.mode,
+        )
+        plan.backend = decision.backend
+        plan.backend_requested = decision.requested
+        plan.backend_downgraded = decision.downgraded
+        plan.backend_reason = decision.reason
+        return plan
+
+    def plan(
+        self,
+        active_behaviors: Any,
+        policy_flag: str,
+        ops_intent: str,
+        *,
+        backend: Optional[str] = None,
+        lora_adapter: Optional[str] = None,
+    ) -> _BuiltinControllerPlan:
+        behaviors = set(active_behaviors or ())
+        if ({"security", "compliance_pii"} & behaviors) or str(policy_flag) != "CLEAN":
+            return self._finish(_BuiltinControllerPlan(mode="SECURITY_OVERRIDE", phases=[("security", 32)]), backend)
+        if {"verification", "executive"}.issubset(behaviors):
+            return self._finish(_BuiltinControllerPlan(mode="PHASE_SCHEDULE", phases=[("verification", 32), ("executive", 48)]), backend)
+        ordered = [name for name in self.PRIORITY if name in behaviors]
+        if ordered:
+            return self._finish(_BuiltinControllerPlan(mode="SINGLE_WRITER", phases=[(ordered[0], 96)]), backend)
+        if str(ops_intent) != "NONE":
+            return self._finish(_BuiltinControllerPlan(mode="SYMBOLIC_DB", phases=[(None, 64)], allow_db=True), backend)
+        return self._finish(_BuiltinControllerPlan(mode="IDLE_PASSTHROUGH", phases=[(None, 96)]), backend)
+
+
+def _default_controller(backend: str = NATIVE) -> Any:
+    try:
+        from examples.deterministic_controller_demo import DeterministicBusController
+
+        return DeterministicBusController(backend=backend)
+    except Exception:
+        return _BuiltinBusController(backend=backend)
 
 
 @dataclass
@@ -111,9 +176,9 @@ class ONBServeRuntime:
                 base_schema=next(iter(self.schemas.values()), None),
             )
         if controller is None:
-            from examples.deterministic_controller_demo import DeterministicBusController
-
-            controller = DeterministicBusController(backend=CONSTRAINED_JSON if self.constrained_backend else NATIVE)
+            controller = _default_controller(
+                CONSTRAINED_JSON if self.constrained_backend else NATIVE
+            )
         self.controller = controller
         self.grammar_precompile: dict[str, Any] = {}
         self.max_new_tokens = 96
@@ -353,7 +418,7 @@ class ONBServeRuntime:
             "sensor_count": sum(len(b.sensors) for b in self.bundles.values()),
             "grammar_precompile": self.grammar_precompile,
             "trace_events": len(self.trace.records),
-            "version": "1.0.0",
+            "version": "1.0.1",
             "auth_required": bool(self.api_key),
             "early_exit_enabled": bool(self.early_exit_probes),
         }
@@ -629,9 +694,7 @@ class ONBServeRuntime:
                 backend=backend if active_schema and backend == CONSTRAINED_JSON else NATIVE,
             )
         except Exception:
-            from examples.deterministic_controller_demo import DeterministicBusController
-
-            plan = DeterministicBusController().plan(ctrl_behaviors, policy_flag, "NONE")
+            plan = _BuiltinBusController().plan(ctrl_behaviors, policy_flag, "NONE")
         permission_check: Optional[dict[str, Any]] = None
         tool_info: dict[str, Any] = {"executed": False, "name": None, "result": None}
         blocked = False
@@ -1002,7 +1065,7 @@ def create_app(
         if rate_limit_per_min is not None
         else int(runtime.rate_limit_per_min)
     )
-    app = FastAPI(title="Open Neural Bus", version="1.0.0")
+    app = FastAPI(title="Open Neural Bus", version="1.0.1")
     app.state.runtime = runtime
     app.state.auth_required = bool(effective_key)
     app.add_middleware(
