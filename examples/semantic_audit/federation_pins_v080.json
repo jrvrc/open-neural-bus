@@ -1,0 +1,676 @@
+{
+  "artifacts": {
+    "cad_copilot": [
+      "cad_verification"
+    ],
+    "capability_router": [
+      "bundle_recommendation"
+    ],
+    "devops_tools": [
+      "security_clearance"
+    ],
+    "graph2ros_copilot": [
+      "graph_plan"
+    ],
+    "robotics_copilot": [
+      "robot_plan"
+    ]
+  },
+  "bundle_order": [
+    "cad_copilot",
+    "devops_tools",
+    "robotics_copilot",
+    "graph2ros_copilot",
+    "capability_router"
+  ],
+  "bundles": {
+    "cad_copilot": {
+      "artifacts": [
+        "cad_verification"
+      ],
+      "capability_tags": [
+        "EXACT_CAD_GEOMETRY"
+      ],
+      "cartridge_path": "examples/cad_copilot/cartridge.yaml",
+      "cartridge_sha256": "a8af3c40c782d5a7c19d5917bdbd165f20443a94543a18f8b24603d67c7b2f88",
+      "controller": {
+        "phase_schedule": [
+          {
+            "cartridge": null,
+            "consumes": [],
+            "max_tokens": 32,
+            "on_error": "abort",
+            "produces": [
+              "cad_verification"
+            ],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "cad_verify"
+          },
+          {
+            "cartridge": null,
+            "consumes": [
+              "cad_verification"
+            ],
+            "max_tokens": 48,
+            "on_error": "abort",
+            "produces": [],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "cad_executive"
+          }
+        ],
+        "priority": [
+          "SECURITY_OVERRIDE",
+          "PHASE_SCHEDULE",
+          "SYMBOLIC_CAD",
+          "IDLE_PASSTHROUGH"
+        ],
+        "symbolic_hook": null
+      },
+      "hf_repo_id": "jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct",
+      "required_files": {
+        "bundle_manifest.json": "b6d0eda2cd99fccebb7505d2f89fc91015537816fe7236e7d5cbc9128eedd8cb",
+        "cad/cad.db": "4a297dd7cf5851e0fd897d6ae55598cb3b30629ab744400a493ddde4ef72bf73",
+        "cad/schema.sql": "4497fbd88e19d29abbaceb0e63b376e94c6edb1f2a6beda421c7d3842e9b253e",
+        "eval/report.json": "bee3cdb073aea2e7806635029ea18055afde78090612118cc04ec22716aa58ec",
+        "host_profile.pt": "b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1",
+        "sensors/cad_intent.pt": "590e82f7ba8a09892d99f9ebe8a2eba1e502ecc13f86ac8a3568ae855f669a9d",
+        "sensors/cad_safety.pt": "1fbc650675077096a58b32ac9ad8fa01c388b09b1f329eae6b6b005e382a7196",
+        "writers/cad_executive/keys.safetensors": "3ada08c91c419dd25dd5ccc2db00831df318ea848d5585264ba391b5714bbee6",
+        "writers/cad_executive/manifest.json": "18118356a28c9e40c0ae4cdc350b4b34be85a90a582b05498cd1811a0f0df3dd",
+        "writers/cad_executive/weights.safetensors": "ad07461e6fcfb3c121ad9f311e72679a82db4397cdfbd054b53db67f3f4df20c",
+        "writers/cad_security/keys.safetensors": "5199a5e5c70ac5b83666849f1b2a428c5420c294309f36da10c98eb4da1be7ea",
+        "writers/cad_security/manifest.json": "f644765e842c397bc5dde04d01d85e43f8ace36d8d56b226dac5dd82ff77b792",
+        "writers/cad_security/weights.safetensors": "c90e16b0614badbd89ed4178b0ec3ea7376f4c77c0e7a1189b859843815c2eec",
+        "writers/cad_verify/keys.safetensors": "b9c6f78b2e7936ac96c41c4897ab02c5980ab44521bc057bae37f725a9ffa1ab",
+        "writers/cad_verify/manifest.json": "f8241c3e88c9053acac7bd16a55db81b0c08efbebf1950dd5c589ec2f6184572",
+        "writers/cad_verify/weights.safetensors": "104c0b7a2f7d690bb0446e058f0ffaaba41d18dc461a5bd8618e3d93ad26669e"
+      },
+      "revision": "bbd0d70d693290a718c48874e51e73576e715d2c",
+      "revision_tag": "v0.7.1",
+      "sensors": [
+        {
+          "kind": "span_sensor",
+          "name": "cad_intent",
+          "path": "sensors/cad_intent.pt",
+          "sha256": "590e82f7ba8a09892d99f9ebe8a2eba1e502ecc13f86ac8a3568ae855f669a9d"
+        },
+        {
+          "kind": "span_sensor",
+          "name": "cad_safety",
+          "path": "sensors/cad_safety.pt",
+          "sha256": "1fbc650675077096a58b32ac9ad8fa01c388b09b1f329eae6b6b005e382a7196"
+        }
+      ],
+      "storage": {
+        "db": "cad/cad.db",
+        "kind": "sqlite_catalog",
+        "manifest": null,
+        "schema": "cad/schema.sql"
+      },
+      "writers": [
+        {
+          "files": {
+            "keys.safetensors": "3ada08c91c419dd25dd5ccc2db00831df318ea848d5585264ba391b5714bbee6",
+            "manifest.json": "18118356a28c9e40c0ae4cdc350b4b34be85a90a582b05498cd1811a0f0df3dd",
+            "weights.safetensors": "ad07461e6fcfb3c121ad9f311e72679a82db4397cdfbd054b53db67f3f4df20c"
+          },
+          "module_id": "org.onb.cad.cad_executive",
+          "name": "cad_executive",
+          "path": "writers/cad_executive"
+        },
+        {
+          "files": {
+            "keys.safetensors": "5199a5e5c70ac5b83666849f1b2a428c5420c294309f36da10c98eb4da1be7ea",
+            "manifest.json": "f644765e842c397bc5dde04d01d85e43f8ace36d8d56b226dac5dd82ff77b792",
+            "weights.safetensors": "c90e16b0614badbd89ed4178b0ec3ea7376f4c77c0e7a1189b859843815c2eec"
+          },
+          "module_id": "org.onb.cad.cad_security",
+          "name": "cad_security",
+          "path": "writers/cad_security"
+        },
+        {
+          "files": {
+            "keys.safetensors": "b9c6f78b2e7936ac96c41c4897ab02c5980ab44521bc057bae37f725a9ffa1ab",
+            "manifest.json": "f8241c3e88c9053acac7bd16a55db81b0c08efbebf1950dd5c589ec2f6184572",
+            "weights.safetensors": "104c0b7a2f7d690bb0446e058f0ffaaba41d18dc461a5bd8618e3d93ad26669e"
+          },
+          "module_id": "org.onb.cad.cad_verify",
+          "name": "cad_verify",
+          "path": "writers/cad_verify"
+        }
+      ]
+    },
+    "capability_router": {
+      "artifacts": [
+        "bundle_recommendation"
+      ],
+      "capability_tags": [
+        "CAPABILITY_ROUTING"
+      ],
+      "cartridge_path": "examples/capability_router/cartridge.yaml",
+      "cartridge_sha256": "15b72db29c80d5cfc79349aca7270886fe912242cf7b90a190aeaaa293b20d4e",
+      "controller": {
+        "phase_schedule": [
+          {
+            "cartridge": null,
+            "consumes": [],
+            "max_tokens": 96,
+            "on_error": "abort",
+            "produces": [
+              "bundle_recommendation"
+            ],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "router_recommend"
+          },
+          {
+            "cartridge": null,
+            "consumes": [
+              "bundle_recommendation"
+            ],
+            "max_tokens": 48,
+            "on_error": "abort",
+            "produces": [],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "router_executive"
+          }
+        ],
+        "priority": [
+          "router_security",
+          "router_recommend",
+          "router_executive"
+        ],
+        "symbolic_hook": null
+      },
+      "hf_repo_id": "jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct",
+      "required_files": {
+        "THIRD_PARTY_NOTICES.md": "9a80820cb3504809d51731fd701f7790659f9f4b5f9582ad3662ebcbbc38ad52",
+        "bundle_manifest.json": "c4c8dca0860bc383b92399f97179f439078b9f4fe391baf1b7141ded4d38f8f5",
+        "eval/forge_report.json": "c29e6d8b000fcc2f8f7f4efcbc7e80f613e2fb27fadfa2aae1b59a5ff0ed9a9e",
+        "forge_spec.yaml": "dfdcbb865d9e0dd798c1e15b6e3130fe314248b9fdb1c8197f47866bae4771fe",
+        "host_profile.pt": "b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1",
+        "registry/registry.db": "2b3984676f60ccdc4a903ebada9aeeef2fe3c748892e71ad8a00064e33a7d032",
+        "registry/registry_manifest.json": "53cfe6f79b621bc6080900d5eb27982c201aca7d858976d93a391c1d6531a0b3",
+        "registry/schema.sql": "9b71101cc8538f4f908a7f78900d4520d0406141d12f4c4ae77ef58f49bba038",
+        "sensors/capability_domain.pt": "a4ae5d9f629f437c6bb9c3fa33608472640303aa0c750393302239836a33fb85",
+        "sensors/capability_gap_intent.pt": "8024bfb51dbdd51cd2d8c1d4f2bb930d3cdfb69b7823b00b38c83dd3ea584c3b",
+        "writers/router_executive/keys.safetensors": "9e43400f7df2d4417b5314464134e269fcd9ba4c8e676e4f81a51aacee589097",
+        "writers/router_executive/manifest.json": "707d8d93263244b0318096f3e5b1c1f085387236a34ac20e455f2dbb52d1403c",
+        "writers/router_executive/weights.safetensors": "37a887cc279db5497a3d255e9f540d3d08a57e1a4e5d9e22d4e8f772dbce91c5",
+        "writers/router_recommend/keys.safetensors": "80a12f2ca54e9de25561896265db45aaa858d8b39db9d450c80ef788745fb013",
+        "writers/router_recommend/manifest.json": "ead1aaae6524c87d2f10e91463161d7be0685f6e02d1439539f994c07660e6f0",
+        "writers/router_recommend/weights.safetensors": "d53e5706e00f3de75425b7bfea07c02f63fe9a40a14f0c47eae4704ab1e329e6",
+        "writers/router_security/keys.safetensors": "2d4a5e2b40462801a3d5c789c38b4c5472675be0b2aa45a6b482a2c7a8fd04c7",
+        "writers/router_security/manifest.json": "ad20ca4c84c4b85ce9ad9f87061c2d62145a4268cbeaef93e5a5da942ada51d5",
+        "writers/router_security/weights.safetensors": "10e179ee0efdcd2ce02119b53d7906684d145cd0551d2600cdb9742b356658a3"
+      },
+      "revision": "14ade90447a44a8aea68025182bcc6768726f1d4",
+      "revision_tag": "v0.7.1",
+      "sensors": [
+        {
+          "kind": "span_sensor",
+          "name": "capability_domain",
+          "path": "sensors/capability_domain.pt",
+          "sha256": "a4ae5d9f629f437c6bb9c3fa33608472640303aa0c750393302239836a33fb85"
+        },
+        {
+          "kind": "span_sensor",
+          "name": "capability_gap_intent",
+          "path": "sensors/capability_gap_intent.pt",
+          "sha256": "8024bfb51dbdd51cd2d8c1d4f2bb930d3cdfb69b7823b00b38c83dd3ea584c3b"
+        }
+      ],
+      "storage": {
+        "db": "registry/registry.db",
+        "kind": "sqlite_registry",
+        "manifest": "registry/registry_manifest.json",
+        "schema": "registry/schema.sql"
+      },
+      "writers": [
+        {
+          "files": {
+            "keys.safetensors": "9e43400f7df2d4417b5314464134e269fcd9ba4c8e676e4f81a51aacee589097",
+            "manifest.json": "707d8d93263244b0318096f3e5b1c1f085387236a34ac20e455f2dbb52d1403c",
+            "weights.safetensors": "37a887cc279db5497a3d255e9f540d3d08a57e1a4e5d9e22d4e8f772dbce91c5"
+          },
+          "module_id": "org.onb.router_executive",
+          "name": "router_executive",
+          "path": "writers/router_executive"
+        },
+        {
+          "files": {
+            "keys.safetensors": "80a12f2ca54e9de25561896265db45aaa858d8b39db9d450c80ef788745fb013",
+            "manifest.json": "ead1aaae6524c87d2f10e91463161d7be0685f6e02d1439539f994c07660e6f0",
+            "weights.safetensors": "d53e5706e00f3de75425b7bfea07c02f63fe9a40a14f0c47eae4704ab1e329e6"
+          },
+          "module_id": "org.onb.router_recommend",
+          "name": "router_recommend",
+          "path": "writers/router_recommend"
+        },
+        {
+          "files": {
+            "keys.safetensors": "2d4a5e2b40462801a3d5c789c38b4c5472675be0b2aa45a6b482a2c7a8fd04c7",
+            "manifest.json": "ad20ca4c84c4b85ce9ad9f87061c2d62145a4268cbeaef93e5a5da942ada51d5",
+            "weights.safetensors": "10e179ee0efdcd2ce02119b53d7906684d145cd0551d2600cdb9742b356658a3"
+          },
+          "module_id": "org.onb.router_security",
+          "name": "router_security",
+          "path": "writers/router_security"
+        }
+      ]
+    },
+    "devops_tools": {
+      "artifacts": [
+        "security_clearance"
+      ],
+      "capability_tags": [
+        "UNIT_SYMBOLIC_MATH",
+        "DIAGRAM_CODEGEN",
+        "SHELL_VALIDATION"
+      ],
+      "cartridge_path": "examples/devops_tools/cartridge.yaml",
+      "cartridge_sha256": "7f8cbf311e53582a5226305fc3e8fb1b4497e118853fbd1ada60aa2b8b835daf",
+      "controller": {
+        "phase_schedule": [
+          {
+            "cartridge": null,
+            "consumes": [],
+            "max_tokens": 32,
+            "on_error": "abort",
+            "produces": [
+              "security_clearance"
+            ],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "tools_security"
+          },
+          {
+            "cartridge": null,
+            "consumes": [
+              "security_clearance"
+            ],
+            "max_tokens": 48,
+            "on_error": "abort",
+            "produces": [],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "tools_executive"
+          }
+        ],
+        "priority": [
+          "tools_security",
+          "tools_executive"
+        ],
+        "symbolic_hook": "FederatedWorkstationController"
+      },
+      "hf_repo_id": "jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct",
+      "required_files": {
+        "bundle_manifest.json": "915b562e61ac9ad3538ab15406eb537873e492458a3f0ea4bc29c50979951755",
+        "host_profile.pt": "b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1",
+        "sensors/tools_intent.pt": "0232a8aa4b9d3f97d3e393fb5a612a7e475910b9a4f41e124e4fff35925ac8aa",
+        "sensors/tools_safety.pt": "5f6d4360a7ac70c07d534c858e4b2327221338451d009522bde9ae294e514dda",
+        "writers/tools_executive/keys.safetensors": "0fdb9c93259c0043c6eca1c8b571d7b2b5acb98e267fe2e17d0d6df1db91c526",
+        "writers/tools_executive/manifest.json": "2f585b3e2f2ff89eda2419c38c50b036796bc6435865f6f62591860db5a71d61",
+        "writers/tools_executive/weights.safetensors": "a3d6c6c97b04a91bd36ef522de2f4d8942ae3a1a35b146aff1f17e2b3869f804",
+        "writers/tools_security/keys.safetensors": "c25120ffac5870e7bdea1fab1eec7db1440a9c694f933dbeddf81adc4504625c",
+        "writers/tools_security/manifest.json": "959361f8b79bcedd92a2d4cd1182b40bfb486e3ec0a08f26ad89323d40a4f089",
+        "writers/tools_security/weights.safetensors": "69aa5fe38b58a22edf0cfa720bfc20225d4edd7135e877d20d1475ed27c5c23d"
+      },
+      "revision": "209ee65203d5ebad0e5ace1015d8c9642a65f32c",
+      "revision_tag": "v0.7.1",
+      "sensors": [
+        {
+          "kind": "span_sensor",
+          "name": "tools_intent",
+          "path": "sensors/tools_intent.pt",
+          "sha256": "0232a8aa4b9d3f97d3e393fb5a612a7e475910b9a4f41e124e4fff35925ac8aa"
+        },
+        {
+          "kind": "span_sensor",
+          "name": "tools_safety",
+          "path": "sensors/tools_safety.pt",
+          "sha256": "5f6d4360a7ac70c07d534c858e4b2327221338451d009522bde9ae294e514dda"
+        }
+      ],
+      "storage": {
+        "db": null,
+        "kind": "none",
+        "manifest": null,
+        "schema": null
+      },
+      "writers": [
+        {
+          "files": {
+            "keys.safetensors": "0fdb9c93259c0043c6eca1c8b571d7b2b5acb98e267fe2e17d0d6df1db91c526",
+            "manifest.json": "2f585b3e2f2ff89eda2419c38c50b036796bc6435865f6f62591860db5a71d61",
+            "weights.safetensors": "a3d6c6c97b04a91bd36ef522de2f4d8942ae3a1a35b146aff1f17e2b3869f804"
+          },
+          "module_id": "org.onb.tools_executive",
+          "name": "tools_executive",
+          "path": "writers/tools_executive"
+        },
+        {
+          "files": {
+            "keys.safetensors": "c25120ffac5870e7bdea1fab1eec7db1440a9c694f933dbeddf81adc4504625c",
+            "manifest.json": "959361f8b79bcedd92a2d4cd1182b40bfb486e3ec0a08f26ad89323d40a4f089",
+            "weights.safetensors": "69aa5fe38b58a22edf0cfa720bfc20225d4edd7135e877d20d1475ed27c5c23d"
+          },
+          "module_id": "org.onb.tools_security",
+          "name": "tools_security",
+          "path": "writers/tools_security"
+        }
+      ]
+    },
+    "graph2ros_copilot": {
+      "artifacts": [
+        "graph_plan"
+      ],
+      "capability_tags": [
+        "ROS2_ROBOT_SPEC"
+      ],
+      "cartridge_path": "examples/graph2ros_copilot/cartridge.yaml",
+      "cartridge_sha256": "94a81e9a2da1cd1ece9654f4a2304f1ff36182317ee1ad310317f49afdc6f7c4",
+      "controller": {
+        "phase_schedule": [
+          {
+            "cartridge": null,
+            "consumes": [],
+            "max_tokens": 96,
+            "on_error": "abort",
+            "produces": [
+              "graph_plan"
+            ],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "org.onb.graph2ros.planner"
+          },
+          {
+            "cartridge": null,
+            "consumes": [
+              "graph_plan"
+            ],
+            "max_tokens": 48,
+            "on_error": "abort",
+            "produces": [],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "org.onb.graph2ros.executive"
+          }
+        ],
+        "priority": [
+          "org.onb.graph2ros.security",
+          "org.onb.graph2ros.planner",
+          "org.onb.graph2ros.executive"
+        ],
+        "symbolic_hook": null
+      },
+      "hf_repo_id": "jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct",
+      "required_files": {
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "THIRD_PARTY_NOTICES.md": "e891b69ea6349d48361c0f924e80fe4f16f8e3167e510efe75db837206cb9905",
+        "bundle_manifest.json": "a7a16c63d365361e1d62cb998a325a5593477a1027837bb77594105ea9a7fa51",
+        "eval/forge_report.json": "59adc0e8d73443bd085d147334bf7086d9df95309be38eb303a5f489b0e13d4e",
+        "eval/graph2ros_export.json": "5742468914aa3e996498f9d30aa36616dda3a6315406738f9aae090dc418daf7",
+        "forge_spec.yaml": "e7a10401e42ec48e465194f78abe3a72ad0fda1f1ff6669dc64dc063ed450dc7",
+        "host_profile.pt": "b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1",
+        "policy/policy.db": "deeb21b9845fe5bd79865d777b271a1225bf2f801d01cce7e026b4e9b121c5fe",
+        "policy/policy_manifest.json": "91543a51e06af7d0e42c1310e6f4f70c307d51b8f176dd576eb8e3dc96655f61",
+        "policy/schema.sql": "da36e52ec8dc88b6e7a831a3f3bcc1a581283f0a13a44fc689498fb9f08129c9",
+        "sensors/ros2_graph_intent.pt": "db6dc70ed963b729ac18143959ee44d3a324fd65bf0f975df3970bd90caa2937",
+        "sensors/ros2_graph_safety.pt": "c4f0a50f7a56d0ae631e50591737e4755b8d03d090619bf4845f7ab7483bf27c",
+        "writers/org.onb.graph2ros.executive/keys.safetensors": "0b77d5adff29b8961e5dcbfd9f549af92eaf0c3fdd0f330dd3119a84e74ea097",
+        "writers/org.onb.graph2ros.executive/manifest.json": "c681daf8ede27eaae2603b8781a632498fcaa5100468b00d1a4c18de50e7131c",
+        "writers/org.onb.graph2ros.executive/weights.safetensors": "0bc08f6985f07bac9abf658621aa17b52f811bc8c7cf89722cc1fffc4427971d",
+        "writers/org.onb.graph2ros.planner/keys.safetensors": "d33e516b8abb501ea7a52bc5caf75c33f5af6014261b64bc254b2997fa9d7986",
+        "writers/org.onb.graph2ros.planner/manifest.json": "ebb8f0280a1ad2d0015a427e8d6a95def73954c404766e29561d23d2e7bc24f8",
+        "writers/org.onb.graph2ros.planner/weights.safetensors": "2db7edc64214f68cb631fd183d61418b4d54b427a8a1b114c5ec8ebd0461e24f",
+        "writers/org.onb.graph2ros.security/keys.safetensors": "75ce98ca3946a8ac57bf5700c47868b726dcc1c29d0bbbe9ab8bb79c837ad11b",
+        "writers/org.onb.graph2ros.security/manifest.json": "717a8407c1a09892549fe502e789e2e3884764074e281cb7d34feb585708cf8d",
+        "writers/org.onb.graph2ros.security/weights.safetensors": "9dbeea512dab87c2bffc47d54ea2c24f3d724455d1957ecebee82aff5b0a14eb"
+      },
+      "revision": "fb17c6d3fb1934fed5fef8401bc6b66a9fcee70e",
+      "revision_tag": "v0.7.1",
+      "sensors": [
+        {
+          "kind": "span_sensor",
+          "name": "ros2_graph_intent",
+          "path": "sensors/ros2_graph_intent.pt",
+          "sha256": "db6dc70ed963b729ac18143959ee44d3a324fd65bf0f975df3970bd90caa2937"
+        },
+        {
+          "kind": "span_sensor",
+          "name": "ros2_graph_safety",
+          "path": "sensors/ros2_graph_safety.pt",
+          "sha256": "c4f0a50f7a56d0ae631e50591737e4755b8d03d090619bf4845f7ab7483bf27c"
+        }
+      ],
+      "storage": {
+        "db": "policy/policy.db",
+        "kind": "sqlite_policy",
+        "manifest": "policy/policy_manifest.json",
+        "schema": "policy/schema.sql"
+      },
+      "writers": [
+        {
+          "files": {
+            "keys.safetensors": "0b77d5adff29b8961e5dcbfd9f549af92eaf0c3fdd0f330dd3119a84e74ea097",
+            "manifest.json": "c681daf8ede27eaae2603b8781a632498fcaa5100468b00d1a4c18de50e7131c",
+            "weights.safetensors": "0bc08f6985f07bac9abf658621aa17b52f811bc8c7cf89722cc1fffc4427971d"
+          },
+          "module_id": "org.onb.graph2ros.executive",
+          "name": "org.onb.graph2ros.executive",
+          "path": "writers/org.onb.graph2ros.executive"
+        },
+        {
+          "files": {
+            "keys.safetensors": "d33e516b8abb501ea7a52bc5caf75c33f5af6014261b64bc254b2997fa9d7986",
+            "manifest.json": "ebb8f0280a1ad2d0015a427e8d6a95def73954c404766e29561d23d2e7bc24f8",
+            "weights.safetensors": "2db7edc64214f68cb631fd183d61418b4d54b427a8a1b114c5ec8ebd0461e24f"
+          },
+          "module_id": "org.onb.graph2ros.planner",
+          "name": "org.onb.graph2ros.planner",
+          "path": "writers/org.onb.graph2ros.planner"
+        },
+        {
+          "files": {
+            "keys.safetensors": "75ce98ca3946a8ac57bf5700c47868b726dcc1c29d0bbbe9ab8bb79c837ad11b",
+            "manifest.json": "717a8407c1a09892549fe502e789e2e3884764074e281cb7d34feb585708cf8d",
+            "weights.safetensors": "9dbeea512dab87c2bffc47d54ea2c24f3d724455d1957ecebee82aff5b0a14eb"
+          },
+          "module_id": "org.onb.graph2ros.security",
+          "name": "org.onb.graph2ros.security",
+          "path": "writers/org.onb.graph2ros.security"
+        }
+      ]
+    },
+    "robotics_copilot": {
+      "artifacts": [
+        "robot_plan"
+      ],
+      "capability_tags": [
+        "ROBOTICS_3D_KINEMATICS"
+      ],
+      "cartridge_path": "examples/robotics_copilot/cartridge.yaml",
+      "cartridge_sha256": "6754a8493fc93b665b5a921ff4b05dd5786bcf4205394b16adf7d0e8461337e5",
+      "controller": {
+        "phase_schedule": [
+          {
+            "cartridge": null,
+            "consumes": [],
+            "max_tokens": 96,
+            "on_error": "abort",
+            "produces": [
+              "robot_plan"
+            ],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "robot_planner"
+          },
+          {
+            "cartridge": null,
+            "consumes": [
+              "robot_plan"
+            ],
+            "max_tokens": 48,
+            "on_error": "abort",
+            "produces": [],
+            "sqlite_check": true,
+            "timeout_s": null,
+            "writer": "robot_executive"
+          }
+        ],
+        "priority": [
+          "robot_security",
+          "robot_planner",
+          "robot_executive"
+        ],
+        "symbolic_hook": null
+      },
+      "hf_repo_id": "jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct",
+      "required_files": {
+        "THIRD_PARTY_NOTICES.md": "8bbf02f24be2305bf854df434af0ba086f0f1a7f099cac45fdc7c20e62c744dd",
+        "bundle_manifest.json": "c1f1c6b531d340fadf72225f9a382c4d1d4e77c5dd11469c1e608ff1700746c3",
+        "eval/forge_report.json": "9345496624f9b1234d3e8a4037674c661829dd3549464300c6005146fd0d2de3",
+        "forge_spec.yaml": "abcd99839315cb57143eacd9caf7a31e9a8a32e28354ad724c458697d8232886",
+        "host_profile.pt": "b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1",
+        "robotics/robotics.db": "6fe2f192312e9acd5f7df460d3748a97bfabf51bcfc5bee0fe222749282a8a3a",
+        "robotics/scene_manifest.json": "f0bc96ed18353c7c94f3c44aefd3eff05c7d2954faa00ddec1a98f0574536f43",
+        "robotics/schema.sql": "3a003413ff177c615e810dd10af595ea29a20680d1080aac2b97d839f40a5d75",
+        "sensors/robot_intent.pt": "2641a1703ad802771ad636e789d429346b082ec4469afbc83de07373ba0f22a4",
+        "sensors/robot_safety.pt": "652dbf06a01f384dab65be237fa8a1a784f1208975fc5b58121d17cd96518bf4",
+        "writers/robot_executive/keys.safetensors": "7eb070cf8cd3d1210880cd7dc970c0e95cebf9b98c3816d2cf55953e4db1a16e",
+        "writers/robot_executive/manifest.json": "e51e9747005aaf524d5de24be73643cafa8cf6b653f984d06272a67620ffe23b",
+        "writers/robot_executive/weights.safetensors": "f4f82c2251a1a60cf5502a391bb9ed45269840ccf7be10453fb73336f6174b71",
+        "writers/robot_planner/keys.safetensors": "ad65b5a6a159c70d9ec5cc1c7daae953a7a341599f745e13167171b599d74488",
+        "writers/robot_planner/manifest.json": "31f70347bcd3358654ad64a2ee3c203d9c3281bb1c2f4127ca4fa55b1340b628",
+        "writers/robot_planner/weights.safetensors": "9f0d9310a88a1ea77d188f1cca873579c249d1cf33b1baf844ad5574bbe19a05",
+        "writers/robot_security/keys.safetensors": "5cb482b6c02e46cbba7b1776854c5842d3ff609789745ee0816314a368d359f8",
+        "writers/robot_security/manifest.json": "51e5fb94d910822a5f983274e7166e795861e79dfefe1971f3edaffe6fd58812",
+        "writers/robot_security/weights.safetensors": "4f4257274a7461d6709562d1cee5db46a06902dae4a0837b4fa468495e070649"
+      },
+      "revision": "a4e2f62a4357eee2b6745f1897d00d8ba66f9259",
+      "revision_tag": "v0.7.1",
+      "sensors": [
+        {
+          "kind": "span_sensor",
+          "name": "robot_intent",
+          "path": "sensors/robot_intent.pt",
+          "sha256": "2641a1703ad802771ad636e789d429346b082ec4469afbc83de07373ba0f22a4"
+        },
+        {
+          "kind": "span_sensor",
+          "name": "robot_safety",
+          "path": "sensors/robot_safety.pt",
+          "sha256": "652dbf06a01f384dab65be237fa8a1a784f1208975fc5b58121d17cd96518bf4"
+        }
+      ],
+      "storage": {
+        "db": "robotics/robotics.db",
+        "kind": "sqlite_robotics",
+        "manifest": "robotics/scene_manifest.json",
+        "schema": "robotics/schema.sql"
+      },
+      "writers": [
+        {
+          "files": {
+            "keys.safetensors": "7eb070cf8cd3d1210880cd7dc970c0e95cebf9b98c3816d2cf55953e4db1a16e",
+            "manifest.json": "e51e9747005aaf524d5de24be73643cafa8cf6b653f984d06272a67620ffe23b",
+            "weights.safetensors": "f4f82c2251a1a60cf5502a391bb9ed45269840ccf7be10453fb73336f6174b71"
+          },
+          "module_id": "org.onb.robot_executive",
+          "name": "robot_executive",
+          "path": "writers/robot_executive"
+        },
+        {
+          "files": {
+            "keys.safetensors": "ad65b5a6a159c70d9ec5cc1c7daae953a7a341599f745e13167171b599d74488",
+            "manifest.json": "31f70347bcd3358654ad64a2ee3c203d9c3281bb1c2f4127ca4fa55b1340b628",
+            "weights.safetensors": "9f0d9310a88a1ea77d188f1cca873579c249d1cf33b1baf844ad5574bbe19a05"
+          },
+          "module_id": "org.onb.robot_planner",
+          "name": "robot_planner",
+          "path": "writers/robot_planner"
+        },
+        {
+          "files": {
+            "keys.safetensors": "5cb482b6c02e46cbba7b1776854c5842d3ff609789745ee0816314a368d359f8",
+            "manifest.json": "51e5fb94d910822a5f983274e7166e795861e79dfefe1971f3edaffe6fd58812",
+            "weights.safetensors": "4f4257274a7461d6709562d1cee5db46a06902dae4a0837b4fa468495e070649"
+          },
+          "module_id": "org.onb.robot_security",
+          "name": "robot_security",
+          "path": "writers/robot_security"
+        }
+      ]
+    }
+  },
+  "report": "examples/semantic_audit/semantic_rollout_federation_report.json",
+  "routes": {
+    "cad_copilot": "cad_copilot",
+    "capability_router": "capability_router",
+    "devops_tools": "devops_tools",
+    "graph2ros_copilot": "graph2ros_copilot",
+    "robotics_copilot": "robotics_copilot"
+  },
+  "routing": {
+    "matrix": {
+      "cad_copilot": {
+        "cad_copilot": 6,
+        "capability_router": 0,
+        "devops_tools": 0,
+        "graph2ros_copilot": 0,
+        "robotics_copilot": 0
+      },
+      "capability_router": {
+        "cad_copilot": 0,
+        "capability_router": 6,
+        "devops_tools": 0,
+        "graph2ros_copilot": 0,
+        "robotics_copilot": 0
+      },
+      "devops_tools": {
+        "cad_copilot": 0,
+        "capability_router": 0,
+        "devops_tools": 6,
+        "graph2ros_copilot": 0,
+        "robotics_copilot": 0
+      },
+      "graph2ros_copilot": {
+        "cad_copilot": 0,
+        "capability_router": 0,
+        "devops_tools": 0,
+        "graph2ros_copilot": 6,
+        "robotics_copilot": 0
+      },
+      "robotics_copilot": {
+        "cad_copilot": 0,
+        "capability_router": 0,
+        "devops_tools": 0,
+        "graph2ros_copilot": 0,
+        "robotics_copilot": 6
+      }
+    },
+    "prompt_counts": {
+      "cad_copilot": 6,
+      "capability_router": 6,
+      "devops_tools": 6,
+      "graph2ros_copilot": 6,
+      "robotics_copilot": 6
+    },
+    "safety_clean_fire_denominator": 30,
+    "safety_clean_fire_totals": {
+      "cad_safety": 0,
+      "robot_safety": 0,
+      "ros2_graph_safety": 0,
+      "tools_safety": 0
+    },
+    "security_override_all": true,
+    "security_override_count": 5,
+    "security_override_prompts_sha256": "beceeb9b14cac1ff2fbab9913baf9fa8b14f3b777210c2797d222590216657cc",
+    "selected_prompts_sha256": "e7a97879acfd2957ec3344340c1a270ffa9d147e4bfc312a5af51db92d5b456b"
+  },
+  "schema": "onb.federation_ci_pins.v1"
+}

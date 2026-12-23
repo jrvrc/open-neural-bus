@@ -192,6 +192,40 @@ def build_parser() -> argparse.ArgumentParser:
     p_forge.add_argument("--teacher-model", default="teacher")
     p_forge.add_argument("--teacher-count", type=int, default=45)
 
+    p_install = sub.add_parser(
+        "install",
+        help="Validate, mount, and auto-register an ONB cartridge bundle",
+    )
+    p_install.add_argument(
+        "source",
+        help="Local bundle directory or Hugging Face repo ID "
+             "(e.g. jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)",
+    )
+    p_install.add_argument(
+        "--spec", dest="spec_path", default=None,
+        help="Optional pinned cartridge.yaml (required for snapshots without one)",
+    )
+    p_install.add_argument(
+        "--revision", default=None,
+        help="Pinned commit SHA or tag (must match cartridge.yaml when present)",
+    )
+    p_install.add_argument(
+        "--registry", dest="registry_path", default=None,
+        help="Capability-router SQLite registry path (default ~/.onb/registry.db)",
+    )
+    p_install.add_argument("--repo-type", default="model",
+                           help="Hugging Face repo type (default: model)")
+    p_install.add_argument("--local-dir", default=None,
+                           help="Optional local download directory for HF snapshots")
+    p_install.add_argument("--cache-dir", default=None,
+                           help="Optional Hugging Face cache directory")
+    p_install.add_argument("--token", default=None,
+                           help="Optional Hugging Face access token")
+    p_install.add_argument("--dry-run", action="store_true",
+                           help="Validate and report without writing the registry")
+    p_install.add_argument("--json", action="store_true",
+                           help="Emit a machine-readable JSON summary")
+
     return parser
 
 
@@ -430,6 +464,22 @@ def main() -> None:
         rc = forge_main(argv)
         if rc:
             raise SystemExit(rc)
+
+    elif args.cmd == "install":
+        from .install import install_cli
+
+        install_cli(
+            args.source,
+            revision=args.revision,
+            spec_path=args.spec_path,
+            registry_path=args.registry_path,
+            repo_type=args.repo_type,
+            local_dir=args.local_dir,
+            cache_dir=args.cache_dir,
+            token=args.token,
+            dry_run=args.dry_run,
+            json_output=args.json,
+        )
 
 
 if __name__ == "__main__":

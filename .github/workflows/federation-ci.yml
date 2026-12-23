@@ -1,0 +1,75 @@
+name: federation-ci
+
+# SHA-pinned automated 5x5 / NxN federation gate.
+#
+# Downloads each pinned bundle snapshot at its exact Hugging Face commit SHA,
+# verifies every required file checksum (a partial snapshot fails closed instead
+# of being skipped), then checks the committed 5x5 routing matrix, selected
+# prompts, safety totals, SECURITY_OVERRIDE probes, and per-bundle producer
+# artifacts against `examples/semantic_audit/federation_pins_v080.json`.
+# Any route/artifact/cartridge change requires an explicit pin update.
+
+on:
+  push:
+    paths:
+      - "onb/cartridge_yaml.py"
+      - "onb/install.py"
+      - "examples/*/cartridge.yaml"
+      - "examples/semantic_audit/federation_pins_v080.json"
+      - "examples/semantic_audit/semantic_rollout_federation_report.json"
+      - "scripts/federation_ci.py"
+      - "tests/test_federation_ci_pins.py"
+      - "tests/test_v080_phase4.py"
+      - ".github/workflows/federation-ci.yml"
+  pull_request:
+    paths:
+      - "onb/cartridge_yaml.py"
+      - "onb/install.py"
+      - "examples/*/cartridge.yaml"
+      - "examples/semantic_audit/federation_pins_v080.json"
+      - "examples/semantic_audit/semantic_rollout_federation_report.json"
+      - "scripts/federation_ci.py"
+      - "tests/test_federation_ci_pins.py"
+      - "tests/test_v080_phase4.py"
+      - ".github/workflows/federation-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onb-federation-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  federation-pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lightweight CI dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pyyaml>=6.0.0" "huggingface_hub>=0.23.0" "pytest>=7.4.0"
+
+      - name: Cache pinned HF snapshots
+        uses: actions/cache@v4
+        with:
+          path: .hf-cache
+          key: onb-v080-federation-pins-${{ hashFiles('examples/semantic_audit/federation_pins_v080.json') }}
+          restore-keys: onb-v080-federation-pins-
+
+      - name: Verify SHA-pinned 5x5 federation snapshots, routes and artifacts
+        run: python scripts/federation_ci.py --download --cache-dir .hf-cache
+
+      - name: Verify NxN pin / drift unit tests
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: python -m pytest -q tests/test_federation_ci_pins.py

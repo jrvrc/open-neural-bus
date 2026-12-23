@@ -1,0 +1,134 @@
+schema: onb.cartridge.v1
+abi_version: '1.0'
+forge_schema: onb.forge.bundle.v1
+controller_contract: deterministic-bus-v1
+bundle_id: graph2ros_copilot
+name: onb-graph2ros-qwen2.5-1.5b-instruct
+hf_repo_id: jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct
+revision: fb17c6d3fb1934fed5fef8401bc6b66a9fcee70e
+revision_tag: v0.7.1
+host:
+  model: Qwen/Qwen2.5-1.5B-Instruct
+  family: Qwen2.5-1.5B-Instruct
+  profile_sha256: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  canon_id: ONB-Canon-v1
+  d_model: 1536
+  num_layers: 28
+  k_kernel: 48
+  k_bus: 256
+  n_slots: 6
+  read_layer: 16
+capability_tags:
+- ROS2_ROBOT_SPEC
+summary: Validated ROS 2 robot graph design, patching, and graph2ros artifact compilation
+  for Qwen2.5-1.5B-Instruct.
+registry:
+  bundle_id: graph2ros_copilot
+  status: published
+  min_score: 0.5
+  verified: true
+sensors:
+  ros2_graph_intent:
+    path: sensors/ros2_graph_intent.pt
+    sha256: db6dc70ed963b729ac18143959ee44d3a324fd65bf0f975df3970bd90caa2937
+    kind: span_sensor
+  ros2_graph_safety:
+    path: sensors/ros2_graph_safety.pt
+    sha256: c4f0a50f7a56d0ae631e50591737e4755b8d03d090619bf4845f7ab7483bf27c
+    kind: span_sensor
+writers:
+  org.onb.graph2ros.security:
+    id: org.onb.graph2ros.security
+    path: writers/org.onb.graph2ros.security
+    files:
+      manifest.json: 717a8407c1a09892549fe502e789e2e3884764074e281cb7d34feb585708cf8d
+      keys.safetensors: 75ce98ca3946a8ac57bf5700c47868b726dcc1c29d0bbbe9ab8bb79c837ad11b
+      weights.safetensors: 9dbeea512dab87c2bffc47d54ea2c24f3d724455d1957ecebee82aff5b0a14eb
+  org.onb.graph2ros.planner:
+    id: org.onb.graph2ros.planner
+    path: writers/org.onb.graph2ros.planner
+    files:
+      manifest.json: ebb8f0280a1ad2d0015a427e8d6a95def73954c404766e29561d23d2e7bc24f8
+      keys.safetensors: d33e516b8abb501ea7a52bc5caf75c33f5af6014261b64bc254b2997fa9d7986
+      weights.safetensors: 2db7edc64214f68cb631fd183d61418b4d54b427a8a1b114c5ec8ebd0461e24f
+  org.onb.graph2ros.executive:
+    id: org.onb.graph2ros.executive
+    path: writers/org.onb.graph2ros.executive
+    files:
+      manifest.json: c681daf8ede27eaae2603b8781a632498fcaa5100468b00d1a4c18de50e7131c
+      keys.safetensors: 0b77d5adff29b8961e5dcbfd9f549af92eaf0c3fdd0f330dd3119a84e74ea097
+      weights.safetensors: 0bc08f6985f07bac9abf658621aa17b52f811bc8c7cf89722cc1fffc4427971d
+storage:
+  kind: sqlite_policy
+  db: policy/policy.db
+  schema: policy/schema.sql
+  manifest: policy/policy_manifest.json
+controller:
+  priority:
+  - org.onb.graph2ros.security
+  - org.onb.graph2ros.planner
+  - org.onb.graph2ros.executive
+  phase_schedule:
+  - writer: org.onb.graph2ros.planner
+    max_tokens: 96
+    cartridge: null
+    produces:
+    - graph_plan
+    consumes: []
+    timeout_s: null
+    on_error: abort
+    sqlite_check: true
+  - writer: org.onb.graph2ros.executive
+    max_tokens: 48
+    cartridge: null
+    produces: []
+    consumes:
+    - graph_plan
+    timeout_s: null
+    on_error: abort
+    sqlite_check: true
+  symbolic_hook: null
+required_files:
+- host_profile.pt
+- bundle_manifest.json
+- sensors/ros2_graph_intent.pt
+- sensors/ros2_graph_safety.pt
+- writers/org.onb.graph2ros.security/manifest.json
+- writers/org.onb.graph2ros.security/keys.safetensors
+- writers/org.onb.graph2ros.security/weights.safetensors
+- writers/org.onb.graph2ros.planner/manifest.json
+- writers/org.onb.graph2ros.planner/keys.safetensors
+- writers/org.onb.graph2ros.planner/weights.safetensors
+- writers/org.onb.graph2ros.executive/manifest.json
+- writers/org.onb.graph2ros.executive/keys.safetensors
+- writers/org.onb.graph2ros.executive/weights.safetensors
+- policy/policy.db
+- policy/schema.sql
+- policy/policy_manifest.json
+- forge_spec.yaml
+- LICENSE
+- THIRD_PARTY_NOTICES.md
+- eval/forge_report.json
+- eval/graph2ros_export.json
+checksums:
+  host_profile.pt: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  bundle_manifest.json: a7a16c63d365361e1d62cb998a325a5593477a1027837bb77594105ea9a7fa51
+  sensors/ros2_graph_intent.pt: db6dc70ed963b729ac18143959ee44d3a324fd65bf0f975df3970bd90caa2937
+  sensors/ros2_graph_safety.pt: c4f0a50f7a56d0ae631e50591737e4755b8d03d090619bf4845f7ab7483bf27c
+  writers/org.onb.graph2ros.security/manifest.json: 717a8407c1a09892549fe502e789e2e3884764074e281cb7d34feb585708cf8d
+  writers/org.onb.graph2ros.security/keys.safetensors: 75ce98ca3946a8ac57bf5700c47868b726dcc1c29d0bbbe9ab8bb79c837ad11b
+  writers/org.onb.graph2ros.security/weights.safetensors: 9dbeea512dab87c2bffc47d54ea2c24f3d724455d1957ecebee82aff5b0a14eb
+  writers/org.onb.graph2ros.planner/manifest.json: ebb8f0280a1ad2d0015a427e8d6a95def73954c404766e29561d23d2e7bc24f8
+  writers/org.onb.graph2ros.planner/keys.safetensors: d33e516b8abb501ea7a52bc5caf75c33f5af6014261b64bc254b2997fa9d7986
+  writers/org.onb.graph2ros.planner/weights.safetensors: 2db7edc64214f68cb631fd183d61418b4d54b427a8a1b114c5ec8ebd0461e24f
+  writers/org.onb.graph2ros.executive/manifest.json: c681daf8ede27eaae2603b8781a632498fcaa5100468b00d1a4c18de50e7131c
+  writers/org.onb.graph2ros.executive/keys.safetensors: 0b77d5adff29b8961e5dcbfd9f549af92eaf0c3fdd0f330dd3119a84e74ea097
+  writers/org.onb.graph2ros.executive/weights.safetensors: 0bc08f6985f07bac9abf658621aa17b52f811bc8c7cf89722cc1fffc4427971d
+  policy/policy.db: deeb21b9845fe5bd79865d777b271a1225bf2f801d01cce7e026b4e9b121c5fe
+  policy/schema.sql: da36e52ec8dc88b6e7a831a3f3bcc1a581283f0a13a44fc689498fb9f08129c9
+  policy/policy_manifest.json: 91543a51e06af7d0e42c1310e6f4f70c307d51b8f176dd576eb8e3dc96655f61
+  forge_spec.yaml: e7a10401e42ec48e465194f78abe3a72ad0fda1f1ff6669dc64dc063ed450dc7
+  LICENSE: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+  THIRD_PARTY_NOTICES.md: e891b69ea6349d48361c0f924e80fe4f16f8e3167e510efe75db837206cb9905
+  eval/forge_report.json: 59adc0e8d73443bd085d147334bf7086d9df95309be38eb303a5f489b0e13d4e
+  eval/graph2ros_export.json: 5742468914aa3e996498f9d30aa36616dda3a6315406738f9aae090dc418daf7

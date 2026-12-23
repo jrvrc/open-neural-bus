@@ -55,6 +55,15 @@ from onb.backends import (
     normalize_backend_name,
     resolve_turn_backend,
 )
+from onb.phase_queue import (
+    GuardDecision,
+    PhaseQueue,
+    PhaseQueueError,
+    PhaseQueueResult,
+    PhaseStep,
+    parse_phase_steps,
+    run_phase_queue,
+)
 from onb.prefill_kv import SharedPrefillCache, crop_past_key_values
 from onb.protocol import competitive_route
 from onb.symbolic_runtime import ACTIONS, CLEAN, POLICIES, SymbolicRuntime
@@ -81,6 +90,8 @@ class ControllerPlan:
     backend_reason: Optional[str] = None
     lora_adapter: Optional[str] = None
     constrained_schema: Optional[Dict[str, Any]] = None
+    queue: Optional[PhaseQueue] = None
+    queue_blocked: bool = False
 
 
 @dataclass
@@ -231,6 +242,60 @@ class DeterministicBusController:
             lora_adapter=lora_adapter,
         )
 
+    def plan_queue(
+        self,
+        steps: Sequence[Any],
+        active_behaviors: Set[str],
+        policy_flag: str,
+        ops_intent: str,
+        *,
+        backend: Optional[str] = None,
+        lora_adapter: Optional[str] = None,
+        failure_mode: str = "rollback",
+        phase_transition_cue: Optional[str] = None,
+        timeout_s: Optional[float] = None,
+        max_steps: Optional[int] = None,
+    ) -> ControllerPlan:
+        """Build a deterministic sequential phase queue for a multi-step ticket.
+
+        Priority is unchanged: an initial ``SECURITY_OVERRIDE`` condition blocks
+        the whole queue (``queue_blocked=True``); otherwise the queue executes as
+        ``PHASE_SCHEDULE`` with strictly one writer per step.
+        """
+        queue = PhaseQueue.from_raw(
+            steps,
+            failure_mode=failure_mode,
+            phase_transition_cue=phase_transition_cue,
+            timeout_s=timeout_s,
+            max_steps=max_steps,
+        )
+        if ({"security", "compliance_pii"} & set(active_behaviors)
+                or policy_flag != CLEAN):
+            plan = ControllerPlan(
+                mode="SECURITY_OVERRIDE",
+                phases=[("security", 32)],
+                allow_db=False,
+                redact_logs=True,
+                queue_blocked=True,
+            )
+            return self._finish_plan(
+                plan,
+                requested_backend=backend,
+                lora_adapter=lora_adapter,
+            )
+        plan = ControllerPlan(
+            mode="PHASE_SCHEDULE",
+            phases=[(step.writer, step.max_tokens) for step in queue.steps],
+            allow_db=(ops_intent != "NONE"),
+            phase_transition_cue=phase_transition_cue,
+            queue=queue,
+        )
+        return self._finish_plan(
+            plan,
+            requested_backend=backend,
+            lora_adapter=lora_adapter,
+        )
+
 
 class PreparedDB:
     """Small adapter from the controller's intent to SymbolicRuntime facts."""
@@ -258,6 +323,16 @@ class PreparedDB:
         if not result.get("ok"):
             return None
         return SymbolicRuntime.render_context(result)
+
+    def check_invariants(self) -> bool:
+        """SQLite integrity + policy-state invariant checked between queue steps."""
+        try:
+            row = self.db.db.execute("PRAGMA integrity_check").fetchone()
+            if row is None or str(row[0]).lower() != "ok":
+                return False
+            return self.policy in POLICIES
+        except Exception:
+            return False
 
 
 class ControlledRuntime:
@@ -753,20 +828,52 @@ def run_controlled(
     db: Optional[PreparedDB],
     prompt: str,
     repetition_penalty: float = 1.2,
+    *,
+    phase_queue: Optional[Any] = None,
+    failure_mode: str = "rollback",
+    phase_transition_cue: Optional[str] = None,
+    queue_timeout_s: Optional[float] = None,
+    max_queue_steps: Optional[int] = None,
+    security_check: Optional[Callable[[], bool]] = None,
+    sqlite_check: Optional[Callable[[PhaseStep, Any], bool]] = None,
+    guard: Optional[Callable[[PhaseStep, Any], Any]] = None,
+    rollback_step: Optional[Callable[[PhaseStep, Any], None]] = None,
+    rollback_callback: Optional[Callable[[Any], None]] = None,
+    abort_event: Optional[Any] = None,
+    max_runtime_s: Optional[float] = None,
 ) -> dict:
     tokenizer = runtime.tokenizer
     device = runtime.device
     ids = _encode_prompt(tokenizer, prompt, device)
 
     active, policy, ops_intent, pkv = runtime.prefill_sensors_and_gates(ids)
-    plan = controller.plan(active, policy, ops_intent)
+    if phase_queue is not None:
+        plan = controller.plan_queue(
+            phase_queue,
+            active,
+            policy,
+            ops_intent,
+            failure_mode=failure_mode,
+            phase_transition_cue=phase_transition_cue,
+            timeout_s=queue_timeout_s,
+            max_steps=max_queue_steps,
+        )
+    else:
+        plan = controller.plan(active, policy, ops_intent)
     if hasattr(runtime, "begin_turn"):
         runtime.begin_turn(plan)
 
     if plan.mode == "SECURITY_OVERRIDE":
         pkv = runtime.prefill_with_writer(ids, runtime.writer_id_for("security"))
     elif plan.mode == "PHASE_SCHEDULE" and plan.backend == NATIVE:
-        pkv = runtime.prefill_with_writer(ids, runtime.writer_id_for("verification"))
+        if plan.queue is not None:
+            first_writer = plan.queue.steps[0].writer if plan.queue.steps else None
+            if first_writer is not None:
+                pkv = runtime.prefill_with_writer(
+                    ids, runtime.writer_id_for(first_writer)
+                )
+        else:
+            pkv = runtime.prefill_with_writer(ids, runtime.writer_id_for("verification"))
 
     prompt_for_log = "[REDACTED_BY_POLICY]" if plan.redact_logs else prompt
     db_fact = None
@@ -787,6 +894,31 @@ def run_controlled(
     writer_trace: List[Optional[str]] = []
 
     try:
+        if plan.queue is not None:
+            return _run_queue_controlled(
+                runtime=runtime,
+                plan=plan,
+                db=db,
+                prompt=prompt,
+                active=active,
+                policy=policy,
+                ops_intent=ops_intent,
+                prompt_for_log=prompt_for_log,
+                db_fact=db_fact,
+                generated=generated,
+                completion_ids=completion_ids,
+                state={"pkv": pkv},
+                next_tok=next_tok,
+                writer_trace=writer_trace,
+                repetition_penalty=repetition_penalty,
+                security_check=security_check,
+                sqlite_check=sqlite_check,
+                guard=guard,
+                rollback_step=rollback_step,
+                rollback_callback=rollback_callback,
+                abort_event=abort_event,
+                max_runtime_s=max_runtime_s,
+            )
         if plan.mode == "SYMBOLIC_DB" and db_fact:
             return {
                 "mode": plan.mode,
@@ -878,6 +1010,157 @@ def run_controlled(
         if hasattr(runtime, "end_turn"):
             runtime.end_turn()
         runtime.restore()
+
+
+def _run_queue_controlled(
+    *,
+    runtime: Any,
+    plan: ControllerPlan,
+    db: Optional[PreparedDB],
+    prompt: str,
+    active: Set[str],
+    policy: str,
+    ops_intent: str,
+    prompt_for_log: str,
+    db_fact: Optional[str],
+    generated: List[int],
+    completion_ids: List[int],
+    state: dict,
+    next_tok: torch.Tensor,
+    writer_trace: List[Optional[str]],
+    repetition_penalty: float,
+    security_check: Optional[Callable[[], bool]] = None,
+    sqlite_check: Optional[Callable[[PhaseStep, Any], bool]] = None,
+    guard: Optional[Callable[[PhaseStep, Any], Any]] = None,
+    rollback_step: Optional[Callable[[PhaseStep, Any], None]] = None,
+    rollback_callback: Optional[Callable[[Any], None]] = None,
+    abort_event: Optional[Any] = None,
+    max_runtime_s: Optional[float] = None,
+) -> dict:
+    tokenizer = runtime.tokenizer
+    device = runtime.device
+    eos_id = tokenizer.eos_token_id
+    queue = plan.queue
+    assert queue is not None
+
+    def _default_security_check() -> bool:
+        if security_check is not None:
+            return bool(security_check())
+        reader = getattr(runtime, "signal_reader", None)
+        if callable(reader):
+            outcome = reader(prompt)
+            if isinstance(outcome, (tuple, list)) and outcome:
+                if str(outcome[0]) != CLEAN:
+                    return True
+        if db is not None:
+            db_policy = getattr(db, "policy", CLEAN)
+            if db_policy not in (None, CLEAN):
+                return True
+            fn = getattr(db, "security_override_active", None)
+            if callable(fn) and bool(fn()):
+                return True
+        return False
+
+    def _default_sqlite_check(step: PhaseStep, context: Any) -> bool:
+        if sqlite_check is not None:
+            return bool(sqlite_check(step, context))
+        if db is None:
+            return True
+        fn = getattr(db, "check_invariants", None)
+        if callable(fn):
+            return bool(fn())
+        return True
+
+    def _execute(step: PhaseStep, context: Any) -> dict[str, Any]:
+        nonlocal next_tok
+        phase_idx = int(context.step_index)
+        phase_generated: List[int] = []
+        if phase_idx > 0 and plan.phase_transition_cue:
+            runtime.set_active_writer(None)
+            cue_ids = _to_ids(tokenizer, plan.phase_transition_cue, device)
+            if cue_ids.shape[1]:
+                generated.extend(cue_ids[0].tolist())
+                completion_ids.extend(cue_ids[0].tolist())
+                state["pkv"] = runtime.append_context_tokens(
+                    cue_ids, state["pkv"]
+                )
+                next_tok = _last_token_compat(
+                    runtime,
+                    phase_generated,
+                    repetition_penalty,
+                    prefix_ids=completion_ids,
+                )
+        writer_id = runtime.writer_id_for(step.writer)
+        writer_trace.append(writer_id)
+        runtime.set_active_writer(writer_id)
+        # Fail closed if a runtime ever exposes more than one forced writer.
+        inner = getattr(runtime, "rt", runtime)
+        forced = getattr(inner, "_forced_modules", None)
+        if isinstance(forced, (set, frozenset, list, tuple)) and len(forced) > 1:
+            raise RuntimeError(
+                "phase queue violated <=1 active writer per step invariant"
+            )
+        for _ in range(step.max_tokens):
+            tid = int(next_tok.item())
+            if tid == eos_id:
+                break
+            generated.append(tid)
+            completion_ids.append(tid)
+            phase_generated.append(tid)
+            cb = getattr(runtime, "constrained_backend", None)
+            if cb is not None and cb.active:
+                cb.accept_token(tid)
+            state["pkv"] = runtime.step(next_tok, state["pkv"])
+            next_tok = _last_token_compat(
+                runtime,
+                phase_generated,
+                repetition_penalty,
+                prefix_ids=completion_ids,
+            )
+            if (
+                plan.mode == "PHASE_SCHEDULE"
+                and phase_idx == 0
+                and len(generated) >= 20
+                and tokenizer.decode(generated).endswith("\n\n")
+            ):
+                break
+        text = tokenizer.decode(phase_generated, skip_special_tokens=True)
+        if step.produces:
+            return {name: text for name in step.produces}
+        return {"value": text}
+
+    result: PhaseQueueResult = run_phase_queue(
+        queue,
+        execute_step=_execute,
+        guard=guard,
+        security_check=_default_security_check,
+        sqlite_check=_default_sqlite_check,
+        rollback_step=rollback_step,
+        rollback_callback=rollback_callback,
+        abort_event=abort_event,
+        max_runtime_s=max_runtime_s,
+    )
+    return {
+        "mode": plan.mode,
+        "backend": plan.backend,
+        "backend_requested": plan.backend_requested,
+        "backend_downgraded": plan.backend_downgraded,
+        "detected": sorted(active),
+        "policy": policy,
+        "intent": ops_intent,
+        "log": prompt_for_log,
+        "output": tokenizer.decode(generated, skip_special_tokens=True),
+        "writers": writer_trace,
+        "db_fact": db_fact,
+        "queue": result.to_dict(),
+        "queue_status": result.status,
+        "artifacts": dict(result.artifacts),
+        "blocked": result.status == "blocked",
+        "rolled_back": result.rolled_back,
+        "checkpoint_index": result.checkpoint_index,
+        "reason": result.reason,
+        "block_kind": result.block_kind,
+    }
 
 
 def policy_table(controller: DeterministicBusController) -> List[dict]:

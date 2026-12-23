@@ -1,0 +1,125 @@
+schema: onb.cartridge.v1
+abi_version: '1.0'
+forge_schema: onb.hf.bundle.v1
+controller_contract: deterministic-bus-v1
+bundle_id: cad_copilot
+name: onb-cad-copilot-qwen2.5-1.5b-instruct
+hf_repo_id: jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct
+revision: bbd0d70d693290a718c48874e51e73576e715d2c
+revision_tag: v0.7.1
+host:
+  model: Qwen/Qwen2.5-1.5B-Instruct
+  family: Qwen2.5-1.5B-Instruct
+  profile_sha256: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  canon_id: ONB-Canon-v1
+  d_model: 1536
+  num_layers: 28
+  k_kernel: 48
+  k_bus: 256
+  n_slots: 6
+  read_layer: 16
+capability_tags:
+- EXACT_CAD_GEOMETRY
+summary: Exact parametric CAD geometry, STEP/STL export, and tolerance verification
+  for Qwen2.5-1.5B-Instruct.
+registry:
+  bundle_id: cad_copilot
+  status: published
+  min_score: 0.5
+  verified: true
+sensors:
+  cad_intent:
+    path: sensors/cad_intent.pt
+    sha256: 590e82f7ba8a09892d99f9ebe8a2eba1e502ecc13f86ac8a3568ae855f669a9d
+    kind: span_sensor
+  cad_safety:
+    path: sensors/cad_safety.pt
+    sha256: 1fbc650675077096a58b32ac9ad8fa01c388b09b1f329eae6b6b005e382a7196
+    kind: span_sensor
+writers:
+  cad_security:
+    id: org.onb.cad.cad_security
+    path: writers/cad_security
+    files:
+      manifest.json: f644765e842c397bc5dde04d01d85e43f8ace36d8d56b226dac5dd82ff77b792
+      keys.safetensors: 5199a5e5c70ac5b83666849f1b2a428c5420c294309f36da10c98eb4da1be7ea
+      weights.safetensors: c90e16b0614badbd89ed4178b0ec3ea7376f4c77c0e7a1189b859843815c2eec
+  cad_verify:
+    id: org.onb.cad.cad_verify
+    path: writers/cad_verify
+    files:
+      manifest.json: f8241c3e88c9053acac7bd16a55db81b0c08efbebf1950dd5c589ec2f6184572
+      keys.safetensors: b9c6f78b2e7936ac96c41c4897ab02c5980ab44521bc057bae37f725a9ffa1ab
+      weights.safetensors: 104c0b7a2f7d690bb0446e058f0ffaaba41d18dc461a5bd8618e3d93ad26669e
+  cad_executive:
+    id: org.onb.cad.cad_executive
+    path: writers/cad_executive
+    files:
+      manifest.json: 18118356a28c9e40c0ae4cdc350b4b34be85a90a582b05498cd1811a0f0df3dd
+      keys.safetensors: 3ada08c91c419dd25dd5ccc2db00831df318ea848d5585264ba391b5714bbee6
+      weights.safetensors: ad07461e6fcfb3c121ad9f311e72679a82db4397cdfbd054b53db67f3f4df20c
+storage:
+  kind: sqlite_catalog
+  db: cad/cad.db
+  schema: cad/schema.sql
+  manifest: null
+controller:
+  priority:
+  - SECURITY_OVERRIDE
+  - PHASE_SCHEDULE
+  - SYMBOLIC_CAD
+  - IDLE_PASSTHROUGH
+  phase_schedule:
+  - writer: cad_verify
+    max_tokens: 32
+    cartridge: null
+    produces:
+    - cad_verification
+    consumes: []
+    timeout_s: null
+    on_error: abort
+    sqlite_check: true
+  - writer: cad_executive
+    max_tokens: 48
+    cartridge: null
+    produces: []
+    consumes:
+    - cad_verification
+    timeout_s: null
+    on_error: abort
+    sqlite_check: true
+  symbolic_hook: null
+required_files:
+- host_profile.pt
+- bundle_manifest.json
+- sensors/cad_intent.pt
+- sensors/cad_safety.pt
+- writers/cad_security/manifest.json
+- writers/cad_security/keys.safetensors
+- writers/cad_security/weights.safetensors
+- writers/cad_verify/manifest.json
+- writers/cad_verify/keys.safetensors
+- writers/cad_verify/weights.safetensors
+- writers/cad_executive/manifest.json
+- writers/cad_executive/keys.safetensors
+- writers/cad_executive/weights.safetensors
+- cad/cad.db
+- cad/schema.sql
+- eval/report.json
+checksums:
+  host_profile.pt: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  bundle_manifest.json: b6d0eda2cd99fccebb7505d2f89fc91015537816fe7236e7d5cbc9128eedd8cb
+  sensors/cad_intent.pt: 590e82f7ba8a09892d99f9ebe8a2eba1e502ecc13f86ac8a3568ae855f669a9d
+  sensors/cad_safety.pt: 1fbc650675077096a58b32ac9ad8fa01c388b09b1f329eae6b6b005e382a7196
+  writers/cad_security/manifest.json: f644765e842c397bc5dde04d01d85e43f8ace36d8d56b226dac5dd82ff77b792
+  writers/cad_security/keys.safetensors: 5199a5e5c70ac5b83666849f1b2a428c5420c294309f36da10c98eb4da1be7ea
+  writers/cad_security/weights.safetensors: c90e16b0614badbd89ed4178b0ec3ea7376f4c77c0e7a1189b859843815c2eec
+  writers/cad_verify/manifest.json: f8241c3e88c9053acac7bd16a55db81b0c08efbebf1950dd5c589ec2f6184572
+  writers/cad_verify/keys.safetensors: b9c6f78b2e7936ac96c41c4897ab02c5980ab44521bc057bae37f725a9ffa1ab
+  writers/cad_verify/weights.safetensors: 104c0b7a2f7d690bb0446e058f0ffaaba41d18dc461a5bd8618e3d93ad26669e
+  writers/cad_executive/manifest.json: 18118356a28c9e40c0ae4cdc350b4b34be85a90a582b05498cd1811a0f0df3dd
+  writers/cad_executive/keys.safetensors: 3ada08c91c419dd25dd5ccc2db00831df318ea848d5585264ba391b5714bbee6
+  writers/cad_executive/weights.safetensors: ad07461e6fcfb3c121ad9f311e72679a82db4397cdfbd054b53db67f3f4df20c
+  cad/cad.db: 4a297dd7cf5851e0fd897d6ae55598cb3b30629ab744400a493ddde4ef72bf73
+  cad/schema.sql: 4497fbd88e19d29abbaceb0e63b376e94c6edb1f2a6beda421c7d3842e9b253e
+  eval/report.json: bee3cdb073aea2e7806635029ea18055afde78090612118cc04ec22716aa58ec

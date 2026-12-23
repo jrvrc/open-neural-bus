@@ -1,0 +1,130 @@
+schema: onb.cartridge.v1
+abi_version: '1.0'
+forge_schema: onb.forge.bundle.v1
+controller_contract: deterministic-bus-v1
+bundle_id: capability_router
+name: onb-capability-router-qwen2.5-1.5b-instruct
+hf_repo_id: jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct
+revision: 14ade90447a44a8aea68025182bcc6768726f1d4
+revision_tag: v0.7.1
+host:
+  model: Qwen/Qwen2.5-1.5B-Instruct
+  family: Qwen2.5-1.5B-Instruct
+  profile_sha256: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  canon_id: ONB-Canon-v1
+  d_model: 1536
+  num_layers: 28
+  k_kernel: 48
+  k_bus: 256
+  n_slots: 6
+  read_layer: 16
+capability_tags:
+- CAPABILITY_ROUTING
+summary: Live-mutable capability-gap routing and bundle recommendation registry for
+  Qwen2.5-1.5B-Instruct.
+registry:
+  bundle_id: capability_router
+  status: published
+  min_score: 0.5
+  verified: true
+sensors:
+  capability_gap_intent:
+    path: sensors/capability_gap_intent.pt
+    sha256: 8024bfb51dbdd51cd2d8c1d4f2bb930d3cdfb69b7823b00b38c83dd3ea584c3b
+    kind: span_sensor
+  capability_domain:
+    path: sensors/capability_domain.pt
+    sha256: a4ae5d9f629f437c6bb9c3fa33608472640303aa0c750393302239836a33fb85
+    kind: span_sensor
+writers:
+  router_security:
+    id: org.onb.router_security
+    path: writers/router_security
+    files:
+      manifest.json: ad20ca4c84c4b85ce9ad9f87061c2d62145a4268cbeaef93e5a5da942ada51d5
+      keys.safetensors: 2d4a5e2b40462801a3d5c789c38b4c5472675be0b2aa45a6b482a2c7a8fd04c7
+      weights.safetensors: 10e179ee0efdcd2ce02119b53d7906684d145cd0551d2600cdb9742b356658a3
+  router_recommend:
+    id: org.onb.router_recommend
+    path: writers/router_recommend
+    files:
+      manifest.json: ead1aaae6524c87d2f10e91463161d7be0685f6e02d1439539f994c07660e6f0
+      keys.safetensors: 80a12f2ca54e9de25561896265db45aaa858d8b39db9d450c80ef788745fb013
+      weights.safetensors: d53e5706e00f3de75425b7bfea07c02f63fe9a40a14f0c47eae4704ab1e329e6
+  router_executive:
+    id: org.onb.router_executive
+    path: writers/router_executive
+    files:
+      manifest.json: 707d8d93263244b0318096f3e5b1c1f085387236a34ac20e455f2dbb52d1403c
+      keys.safetensors: 9e43400f7df2d4417b5314464134e269fcd9ba4c8e676e4f81a51aacee589097
+      weights.safetensors: 37a887cc279db5497a3d255e9f540d3d08a57e1a4e5d9e22d4e8f772dbce91c5
+storage:
+  kind: sqlite_registry
+  db: registry/registry.db
+  schema: registry/schema.sql
+  manifest: registry/registry_manifest.json
+controller:
+  priority:
+  - router_security
+  - router_recommend
+  - router_executive
+  phase_schedule:
+  - writer: router_recommend
+    max_tokens: 96
+    cartridge: null
+    produces:
+    - bundle_recommendation
+    consumes: []
+    timeout_s: null
+    on_error: abort
+    sqlite_check: true
+  - writer: router_executive
+    max_tokens: 48
+    cartridge: null
+    produces: []
+    consumes:
+    - bundle_recommendation
+    timeout_s: null
+    on_error: abort
+    sqlite_check: true
+  symbolic_hook: null
+required_files:
+- host_profile.pt
+- bundle_manifest.json
+- sensors/capability_gap_intent.pt
+- sensors/capability_domain.pt
+- writers/router_security/manifest.json
+- writers/router_security/keys.safetensors
+- writers/router_security/weights.safetensors
+- writers/router_recommend/manifest.json
+- writers/router_recommend/keys.safetensors
+- writers/router_recommend/weights.safetensors
+- writers/router_executive/manifest.json
+- writers/router_executive/keys.safetensors
+- writers/router_executive/weights.safetensors
+- registry/registry.db
+- registry/schema.sql
+- registry/registry_manifest.json
+- forge_spec.yaml
+- THIRD_PARTY_NOTICES.md
+- eval/forge_report.json
+checksums:
+  host_profile.pt: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  bundle_manifest.json: c4c8dca0860bc383b92399f97179f439078b9f4fe391baf1b7141ded4d38f8f5
+  sensors/capability_gap_intent.pt: 8024bfb51dbdd51cd2d8c1d4f2bb930d3cdfb69b7823b00b38c83dd3ea584c3b
+  sensors/capability_domain.pt: a4ae5d9f629f437c6bb9c3fa33608472640303aa0c750393302239836a33fb85
+  writers/router_security/manifest.json: ad20ca4c84c4b85ce9ad9f87061c2d62145a4268cbeaef93e5a5da942ada51d5
+  writers/router_security/keys.safetensors: 2d4a5e2b40462801a3d5c789c38b4c5472675be0b2aa45a6b482a2c7a8fd04c7
+  writers/router_security/weights.safetensors: 10e179ee0efdcd2ce02119b53d7906684d145cd0551d2600cdb9742b356658a3
+  writers/router_recommend/manifest.json: ead1aaae6524c87d2f10e91463161d7be0685f6e02d1439539f994c07660e6f0
+  writers/router_recommend/keys.safetensors: 80a12f2ca54e9de25561896265db45aaa858d8b39db9d450c80ef788745fb013
+  writers/router_recommend/weights.safetensors: d53e5706e00f3de75425b7bfea07c02f63fe9a40a14f0c47eae4704ab1e329e6
+  writers/router_executive/manifest.json: 707d8d93263244b0318096f3e5b1c1f085387236a34ac20e455f2dbb52d1403c
+  writers/router_executive/keys.safetensors: 9e43400f7df2d4417b5314464134e269fcd9ba4c8e676e4f81a51aacee589097
+  writers/router_executive/weights.safetensors: 37a887cc279db5497a3d255e9f540d3d08a57e1a4e5d9e22d4e8f772dbce91c5
+  registry/registry.db: 2b3984676f60ccdc4a903ebada9aeeef2fe3c748892e71ad8a00064e33a7d032
+  registry/schema.sql: 9b71101cc8538f4f908a7f78900d4520d0406141d12f4c4ae77ef58f49bba038
+  registry/registry_manifest.json: 53cfe6f79b621bc6080900d5eb27982c201aca7d858976d93a391c1d6531a0b3
+  forge_spec.yaml: dfdcbb865d9e0dd798c1e15b6e3130fe314248b9fdb1c8197f47866bae4771fe
+  THIRD_PARTY_NOTICES.md: 9a80820cb3504809d51731fd701f7790659f9f4b5f9582ad3662ebcbbc38ad52
+  eval/forge_report.json: c29e6d8b000fcc2f8f7f4efcbc7e80f613e2fb27fadfa2aae1b59a5ff0ed9a9e

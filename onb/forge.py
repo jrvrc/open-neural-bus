@@ -235,13 +235,46 @@ class ControllerSpec:
     priority: tuple[str, ...] = ()
     phase_schedule: tuple[tuple[str, int], ...] = ()
     symbolic_hook: Any = None
+    phase_steps: tuple[Any, ...] = ()
+
+    def has_extended_phase_metadata(self) -> bool:
+        for step in self.phase_steps:
+            if (
+                getattr(step, "cartridge", None) is not None
+                or getattr(step, "produces", ())
+                or getattr(step, "consumes", ())
+                or getattr(step, "timeout_s", None) is not None
+                or getattr(step, "on_error", "abort") != "abort"
+                or getattr(step, "sqlite_check", True) is not True
+                or getattr(step, "label", None) is not None
+            ):
+                return True
+        return False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out = {
             "priority": list(self.priority),
             "phase_schedule": [[name, int(tokens)] for name, tokens in self.phase_schedule],
             "symbolic_hook": self.symbolic_hook,
         }
+        if self.phase_steps and self.has_extended_phase_metadata():
+            out["phase_queue"] = [
+                step.to_dict() if hasattr(step, "to_dict") else step
+                for step in self.phase_steps
+            ]
+        return out
+
+    def to_phase_queue(self, *, failure_mode: str = "rollback", timeout_s: Optional[float] = None,
+                       max_steps: Optional[int] = None):
+        from .phase_queue import PhaseQueue
+
+        steps = self.phase_steps or self.phase_schedule
+        return PhaseQueue(
+            steps=tuple(steps),
+            failure_mode=failure_mode,
+            timeout_s=timeout_s,
+            max_steps=max_steps,
+        )
 
 
 @dataclass
@@ -1181,7 +1214,10 @@ def _parse_controller(raw: Any) -> ControllerSpec:
     priority = tuple(str(v) for v in (priority_raw or ()))
     phase_raw = raw.get("phase_schedule", raw.get("phase-schedule", raw.get("phases", ())))
     phases: list[tuple[str, int]] = []
+    phase_steps: list[Any] = []
     if phase_raw:
+        from .phase_queue import PhaseQueueError, PhaseStep
+
         if isinstance(phase_raw, Mapping):
             phase_items = list(phase_raw.items())
         else:
@@ -1189,24 +1225,25 @@ def _parse_controller(raw: Any) -> ControllerSpec:
         for item in phase_items:
             if isinstance(item, Mapping):
                 name = item.get("writer", item.get("name", item.get("phase")))
-                tokens = item.get("tokens", item.get("max_tokens", 32))
+                if name is None:
+                    raise ForgeSpecError(f"controller phase missing writer name: {item!r}")
             elif isinstance(item, (list, tuple)) and len(item) == 2:
-                name, tokens = item
+                name = item[0]
+                if name is None:
+                    raise ForgeSpecError(f"controller phase missing writer name: {item!r}")
             else:
                 raise ForgeSpecError(f"invalid controller phase rule: {item!r}")
-            if name is None:
-                raise ForgeSpecError(f"controller phase missing writer name: {item!r}")
             try:
-                tokens_int = int(tokens)
-            except (TypeError, ValueError) as exc:
-                raise ForgeSpecError(f"invalid controller phase token budget: {item!r}") from exc
-            if tokens_int <= 0:
-                raise ForgeSpecError(f"controller phase tokens must be positive: {item!r}")
-            phases.append((str(name), tokens_int))
+                step = PhaseStep.from_raw(item, len(phase_steps))
+            except PhaseQueueError as exc:
+                raise ForgeSpecError(f"invalid controller phase rule {item!r}: {exc}") from exc
+            phases.append((str(step.writer), int(step.max_tokens)))
+            phase_steps.append(step)
     return ControllerSpec(
         priority=priority,
         phase_schedule=tuple(phases),
         symbolic_hook=raw.get("symbolic_hook", raw.get("symbolic_hook_name")),
+        phase_steps=tuple(phase_steps),
     )
 
 

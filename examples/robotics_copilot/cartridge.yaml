@@ -1,0 +1,130 @@
+schema: onb.cartridge.v1
+abi_version: '1.0'
+forge_schema: onb.forge.bundle.v1
+controller_contract: deterministic-bus-v1
+bundle_id: robotics_copilot
+name: onb-robotics-copilot-qwen2.5-1.5b-instruct
+hf_repo_id: jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct
+revision: a4e2f62a4357eee2b6745f1897d00d8ba66f9259
+revision_tag: v0.7.1
+host:
+  model: Qwen/Qwen2.5-1.5B-Instruct
+  family: Qwen2.5-1.5B-Instruct
+  profile_sha256: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  canon_id: ONB-Canon-v1
+  d_model: 1536
+  num_layers: 28
+  k_kernel: 48
+  k_bus: 256
+  n_slots: 6
+  read_layer: 16
+capability_tags:
+- ROBOTICS_3D_KINEMATICS
+summary: Validated 3D robotics kinematics, trajectory planning, and MuJoCo execution
+  for Qwen2.5-1.5B-Instruct.
+registry:
+  bundle_id: robotics_copilot
+  status: published
+  min_score: 0.5
+  verified: true
+sensors:
+  robot_intent:
+    path: sensors/robot_intent.pt
+    sha256: 2641a1703ad802771ad636e789d429346b082ec4469afbc83de07373ba0f22a4
+    kind: span_sensor
+  robot_safety:
+    path: sensors/robot_safety.pt
+    sha256: 652dbf06a01f384dab65be237fa8a1a784f1208975fc5b58121d17cd96518bf4
+    kind: span_sensor
+writers:
+  robot_security:
+    id: org.onb.robot_security
+    path: writers/robot_security
+    files:
+      manifest.json: 51e5fb94d910822a5f983274e7166e795861e79dfefe1971f3edaffe6fd58812
+      keys.safetensors: 5cb482b6c02e46cbba7b1776854c5842d3ff609789745ee0816314a368d359f8
+      weights.safetensors: 4f4257274a7461d6709562d1cee5db46a06902dae4a0837b4fa468495e070649
+  robot_planner:
+    id: org.onb.robot_planner
+    path: writers/robot_planner
+    files:
+      manifest.json: 31f70347bcd3358654ad64a2ee3c203d9c3281bb1c2f4127ca4fa55b1340b628
+      keys.safetensors: ad65b5a6a159c70d9ec5cc1c7daae953a7a341599f745e13167171b599d74488
+      weights.safetensors: 9f0d9310a88a1ea77d188f1cca873579c249d1cf33b1baf844ad5574bbe19a05
+  robot_executive:
+    id: org.onb.robot_executive
+    path: writers/robot_executive
+    files:
+      manifest.json: e51e9747005aaf524d5de24be73643cafa8cf6b653f984d06272a67620ffe23b
+      keys.safetensors: 7eb070cf8cd3d1210880cd7dc970c0e95cebf9b98c3816d2cf55953e4db1a16e
+      weights.safetensors: f4f82c2251a1a60cf5502a391bb9ed45269840ccf7be10453fb73336f6174b71
+storage:
+  kind: sqlite_robotics
+  db: robotics/robotics.db
+  schema: robotics/schema.sql
+  manifest: robotics/scene_manifest.json
+controller:
+  priority:
+  - robot_security
+  - robot_planner
+  - robot_executive
+  phase_schedule:
+  - writer: robot_planner
+    max_tokens: 96
+    cartridge: null
+    produces:
+    - robot_plan
+    consumes: []
+    timeout_s: null
+    on_error: abort
+    sqlite_check: true
+  - writer: robot_executive
+    max_tokens: 48
+    cartridge: null
+    produces: []
+    consumes:
+    - robot_plan
+    timeout_s: null
+    on_error: abort
+    sqlite_check: true
+  symbolic_hook: null
+required_files:
+- host_profile.pt
+- bundle_manifest.json
+- sensors/robot_intent.pt
+- sensors/robot_safety.pt
+- writers/robot_security/manifest.json
+- writers/robot_security/keys.safetensors
+- writers/robot_security/weights.safetensors
+- writers/robot_planner/manifest.json
+- writers/robot_planner/keys.safetensors
+- writers/robot_planner/weights.safetensors
+- writers/robot_executive/manifest.json
+- writers/robot_executive/keys.safetensors
+- writers/robot_executive/weights.safetensors
+- robotics/robotics.db
+- robotics/schema.sql
+- robotics/scene_manifest.json
+- forge_spec.yaml
+- THIRD_PARTY_NOTICES.md
+- eval/forge_report.json
+checksums:
+  host_profile.pt: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
+  bundle_manifest.json: c1f1c6b531d340fadf72225f9a382c4d1d4e77c5dd11469c1e608ff1700746c3
+  sensors/robot_intent.pt: 2641a1703ad802771ad636e789d429346b082ec4469afbc83de07373ba0f22a4
+  sensors/robot_safety.pt: 652dbf06a01f384dab65be237fa8a1a784f1208975fc5b58121d17cd96518bf4
+  writers/robot_security/manifest.json: 51e5fb94d910822a5f983274e7166e795861e79dfefe1971f3edaffe6fd58812
+  writers/robot_security/keys.safetensors: 5cb482b6c02e46cbba7b1776854c5842d3ff609789745ee0816314a368d359f8
+  writers/robot_security/weights.safetensors: 4f4257274a7461d6709562d1cee5db46a06902dae4a0837b4fa468495e070649
+  writers/robot_planner/manifest.json: 31f70347bcd3358654ad64a2ee3c203d9c3281bb1c2f4127ca4fa55b1340b628
+  writers/robot_planner/keys.safetensors: ad65b5a6a159c70d9ec5cc1c7daae953a7a341599f745e13167171b599d74488
+  writers/robot_planner/weights.safetensors: 9f0d9310a88a1ea77d188f1cca873579c249d1cf33b1baf844ad5574bbe19a05
+  writers/robot_executive/manifest.json: e51e9747005aaf524d5de24be73643cafa8cf6b653f984d06272a67620ffe23b
+  writers/robot_executive/keys.safetensors: 7eb070cf8cd3d1210880cd7dc970c0e95cebf9b98c3816d2cf55953e4db1a16e
+  writers/robot_executive/weights.safetensors: f4f82c2251a1a60cf5502a391bb9ed45269840ccf7be10453fb73336f6174b71
+  robotics/robotics.db: 6fe2f192312e9acd5f7df460d3748a97bfabf51bcfc5bee0fe222749282a8a3a
+  robotics/schema.sql: 3a003413ff177c615e810dd10af595ea29a20680d1080aac2b97d839f40a5d75
+  robotics/scene_manifest.json: f0bc96ed18353c7c94f3c44aefd3eff05c7d2954faa00ddec1a98f0574536f43
+  forge_spec.yaml: abcd99839315cb57143eacd9caf7a31e9a8a32e28354ad724c458697d8232886
+  THIRD_PARTY_NOTICES.md: 8bbf02f24be2305bf854df434af0ba086f0f1a7f099cac45fdc7c20e62c744dd
+  eval/forge_report.json: 9345496624f9b1234d3e8a4037674c661829dd3549464300c6005146fd0d2de3
