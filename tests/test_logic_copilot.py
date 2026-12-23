@@ -42,7 +42,7 @@ from examples.logic_copilot.benchmark import (
     _solution_tables_equal,
     run_benchmark,
 )
-from examples.logic_copilot.logic import ast_schema, dataset_gen, zebra_dataset
+from examples.logic_copilot.logic import ast_schema, dataset_gen, translation, zebra_dataset
 from examples.logic_copilot.logic.compiler import (
     ASTPolicyRejected,
     ASTValidationError,
@@ -1105,3 +1105,366 @@ def test_benchmark_oracle_pipeline_stratified_and_trace_clean():
     assert _solution_tables_equal(truth[:1], truth) is False
     obj = _extract_last_json_object("Reasoning... {\"solution_table\": " + json.dumps(truth) + "}")
     assert obj is not None and obj["solution_table"] == truth
+
+
+# ---------------------------------------------------------------------------
+# Compact per-puzzle translation / dynamic enum / bounded repair loop
+# ---------------------------------------------------------------------------
+
+
+def _compact_nodes_from_gold(puzzle, header) -> List[Dict[str, Any]]:
+    nodes: List[Dict[str, Any]] = []
+    for constraint in puzzle.gold_ast["constraints"]:
+        cid = header.cid_for_clue(constraint["source_clue"])
+        assert cid is not None
+        op = translation.CANONICAL_TO_TRANSLATION[constraint["op"]]
+        node: Dict[str, Any] = {
+            "cid": cid,
+            "op": op,
+            "a": header.format_entity(constraint["category_a"], constraint["value_a"]),
+        }
+        if "category_b" in constraint:
+            node["b"] = header.format_entity(
+                constraint["category_b"], constraint["value_b"]
+            )
+        if "position" in constraint:
+            node["k"] = int(constraint["position"])
+        if "distance" in constraint:
+            node["k"] = int(constraint["distance"])
+        nodes.append(node)
+    return nodes
+
+
+def test_translation_header_parse_compact_prompt_and_dynamic_enum_schema():
+    eval_set = zebra_dataset.generate_eval_dataset(sizes=[(3, 3)], per_size=1, validate=False)
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    assert header.num_positions == puzzle.num_positions
+    assert [c.name for c in header.categories] == [c["name"] for c in puzzle.categories]
+    assert len(header.clues) == len(puzzle.constraints)
+    assert header.clues[0] == puzzle.constraints[0]["source_clue"]
+    prompt = translation.build_translation_prompt(header)
+    assert "[1] " in prompt and "[2] " in prompt
+    assert "source_clue" not in prompt
+    assert "VALUE_A" in prompt and "immediately_right_of" in prompt
+    # Compact schema emits only constraints with cid/op/a/b/k and strict enums.
+    schema = translation.build_translation_schema(header)
+    assert schema["required"] == ["constraints"]
+    assert set(schema["properties"].keys()) == {"constraints"}
+    variants = schema["$defs"]["constraint"]["anyOf"]
+    assert variants
+    for variant in variants:
+        assert list(variant["properties"].keys())[:2] == ["cid", "op"]
+        assert variant["additionalProperties"] is False
+        assert variant["properties"]["cid"]["enum"] == [1, 2, 3, 4]
+        assert "source_clue" not in variant["properties"]
+        assert set(variant["properties"]["a"]["enum"]) == set(header.entity_strings())
+        if "b" in variant["properties"]:
+            assert set(variant["properties"]["b"]["enum"]) == set(header.entity_strings())
+    # Invalid entity spelling is absent from the enum and rejected by schema validation.
+    import jsonschema
+    valid = {"constraints": [{
+        "cid": 1,
+        "op": "same_entity",
+        "a": header.format_entity("color", "ivory"),
+        "b": header.format_entity("nationality", "Englishman"),
+    }]}
+    # Validate the compact schema directly with jsonschema.
+    jsonschema.validate(valid, schema)
+    invalid = {"constraints": [{
+        "cid": 1,
+        "op": "same_entity",
+        "a": "not_in_puzzle",
+        "b": header.format_entity("nationality", "Englishman"),
+    }]}
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(invalid, schema)
+    summary = translation.translation_schema_summary(header)
+    assert summary["source_clue_in_schema"] is False
+    assert summary["categories_in_schema"] is False
+    assert summary["cid_enum"] == [1, 2, 3, 4]
+
+
+def test_dynamic_per_puzzle_xgrammar_grammar_rejects_invalid_entities():
+    pytest.importorskip("xgrammar")
+    from transformers import AutoTokenizer
+
+    try:
+        tok = AutoTokenizer.from_pretrained(
+            "Qwen/Qwen2.5-1.5B-Instruct", local_files_only=True
+        )
+    except Exception:
+        pytest.skip("local Qwen2.5-1.5B-Instruct tokenizer not cached")
+    eval_set = zebra_dataset.generate_eval_dataset(sizes=[(5, 6)], per_size=1, validate=False)
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    schema = translation.build_translation_schema(header)
+    backend = ConstrainedJSONBackend(
+        provider="xgrammar",
+        tokenizer=tok,
+        base_schema=ast_schema.build_logic_ast_schema(),
+    )
+    # Warm tokenizer-info once, then measure per-puzzle dynamic compile.
+    backend.precompile(schema=ast_schema.build_logic_ast_schema())
+    info = backend.precompile(schema=schema)
+    assert info["ok"] is True
+    assert float(info["compile_ms"]) < 2000.0  # tens of ms in practice
+    entity_strings = header.entity_strings()
+    valid_obj = {
+        "constraints": [{
+            "cid": 1,
+            "op": "same_entity",
+            "a": entity_strings[0],
+            "b": entity_strings[1],
+        }]
+    }
+    invalid_entity_obj = {
+        "constraints": [{
+            "cid": 1,
+            "op": "same_entity",
+            "a": "not_in_puzzle",
+            "b": entity_strings[1],
+        }]
+    }
+    bad_cid_obj = copy.deepcopy(valid_obj)
+    bad_cid_obj["constraints"][0]["cid"] = 99
+    valid_text = json.dumps(valid_obj, separators=(",", ":"))
+    invalid_text = json.dumps(invalid_entity_obj, separators=(",", ":"))
+    bad_cid_text = json.dumps(bad_cid_obj, separators=(",", ":"))
+    assert backend.is_valid_output(valid_text, schema=schema) is True
+    assert backend.is_valid_output(invalid_text, schema=schema) is False
+    assert backend.is_valid_output(bad_cid_text, schema=schema) is False
+    # Native XGrammar matcher rejects the invalid entity/clue-id strings.
+    import xgrammar as xgr
+    tok_info = xgr.TokenizerInfo.from_huggingface(tok)
+    compiled = xgr.GrammarCompiler(tok_info).compile_json_schema(
+        json.dumps(schema), any_whitespace=False, separators=(",", ":")
+    )
+    m_ok = xgr.GrammarMatcher(compiled)
+    assert m_ok.accept_string(valid_text) is True and m_ok.is_completed() is True
+    m_bad = xgr.GrammarMatcher(compiled)
+    assert m_bad.accept_string(invalid_text) is False
+    m_cid = xgr.GrammarMatcher(compiled)
+    assert m_cid.accept_string(bad_cid_text) is False
+
+
+def test_compact_cid_mapping_baseline_normalization_and_compiler_canonicalization():
+    eval_set = zebra_dataset.generate_eval_dataset(
+        sizes=[(3, 3), (6, 6)], per_size=1, validate=False
+    )
+    for puzzle in eval_set.puzzles:
+        header = translation.parse_puzzle_header(puzzle.prompt)
+        compact_nodes = _compact_nodes_from_gold(puzzle, header)
+        ast, meta = translation.normalize_compact_ast({"constraints": compact_nodes}, header)
+        assert meta["missing_cids"] == []
+        assert meta["dropped_duplicate_constraints"] == 0
+        assert ast["position_base"] == 0
+        result = solve_ast(ast)
+        assert result["status"] == "unique_sat"
+        assert result["solution_table"] == puzzle.solution_table
+        # Explicit clue-id mapping + 1-based -> 0-based position normalization.
+        assert ast["constraints"][0]["source_clue"] == header.clues[0]
+        for gold, norm in zip(puzzle.gold_ast["constraints"], ast["constraints"]):
+            if gold["op"] == "pos_eq":
+                assert norm["position"] == gold["position"] - 1
+                assert norm["source_clue"] == gold["source_clue"]
+    # Missing and duplicate cids are recorded deterministically.
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    nodes = _compact_nodes_from_gold(puzzle, header)
+    dup = [dict(nodes[0]), dict(nodes[0])] + nodes[2:]
+    ast_dup, meta_dup = translation.normalize_compact_ast({"constraints": dup}, header)
+    assert meta_dup["dropped_duplicate_constraints"] == 1
+    assert meta_dup["missing_cids"] == [2]
+    # Compiler defense-in-depth canonicalization: case/whitespace and
+    # unambiguous entity matching before rejecting symbols.
+    lax = copy.deepcopy(ast_dup)
+    for node in lax["constraints"]:
+        node["category_a"] = node["category_a"].capitalize()
+        node["value_a"] = node["value_a"].replace("_", " ")
+    # Missing clue 2 makes this under-constrained, but symbols resolve cleanly.
+    res_lax = solve_ast(lax)
+    assert res_lax["status"] in ("multi_sat", "unique_sat")
+    assert res_lax["diagnostic"] is None or res_lax["diagnostic"].get("code") != "unknown_symbol"
+    # Truly unknown symbol still fails closed.
+    bad = copy.deepcopy(ast_dup)
+    bad["constraints"][0]["value_a"] = "not_a_real_value"
+    res_bad = solve_ast(bad)
+    assert res_bad["status"] == "validation_error"
+    assert res_bad["diagnostic"]["code"] == "unknown_symbol"
+    # Translation parser rejects out-of-range cid / invalid entity deterministically.
+    with pytest.raises(translation.TranslationError) as exc:
+        translation.normalize_compact_ast(
+            {"constraints": [{**nodes[0], "cid": 99}]}, header
+        )
+    assert exc.value.code == "cid_out_of_range"
+    with pytest.raises(translation.TranslationError) as exc2:
+        translation.normalize_compact_ast(
+            {"constraints": [{**nodes[0], "a": "not_in_puzzle"}]}, header
+        )
+    assert exc2.value.code == "unknown_symbol"
+
+
+def _repair_test_controller(tmp_path: Optional[Path] = None, **kwargs: Any) -> LogicCopilotController:
+    trace = TraceRecorder(path=tmp_path / "repair_trace.jsonl") if tmp_path else TraceRecorder()
+    return LogicCopilotController(
+        cartridge_root=BUNDLE, trace=trace, **kwargs
+    )
+
+
+def test_controller_repair_loop_unsat_and_multi_sat_bounded_by_sqlite_policy(tmp_path):
+    eval_set = zebra_dataset.generate_eval_dataset(sizes=[(3, 3)], per_size=1, validate=False)
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    prompt = translation.build_translation_prompt(header)
+    compact_schema = translation.build_translation_schema(header)
+    gold_nodes = _compact_nodes_from_gold(puzzle, header)
+    # Simulate an unsat initial parse: first clue is wrong
+    # (immediately_left_of vs immediately_right_of), so the solver returns
+    # unsat with cid core {1, 2}.
+    bad_nodes = [dict(n) for n in gold_nodes]
+    bad_nodes[0] = {
+        "cid": 1,
+        "op": "immediately_left_of",
+        "a": bad_nodes[0]["a"],
+        "b": bad_nodes[0]["b"],
+    }
+    bad_ast, _ = translation.normalize_compact_ast({"constraints": bad_nodes}, header)
+    initial = solve_ast(bad_ast)
+    assert initial["status"] == "unsat"
+    calls: List[Dict[str, Any]] = []
+
+    def initial_translator(prompt_text: str, schema: Mapping[str, Any]) -> Any:
+        return {"constraints": bad_nodes}
+
+    def repair_translator(prompt_text: str, schema: Mapping[str, Any]) -> Any:
+        variants = schema["$defs"]["constraint"]["anyOf"]
+        allowed_cids = sorted(variants[0]["properties"]["cid"]["enum"])
+        calls.append({"prompt": prompt_text, "target_cids": allowed_cids})
+        # Only return constraints for the targeted cids (bounded repair patch).
+        patch = [dict(n) for n in gold_nodes if n["cid"] in set(allowed_cids)]
+        return json.dumps({"constraints": patch}, separators=(",", ":"))
+
+    controller = _repair_test_controller()
+    decision = controller.run(
+        prompt,
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=initial_translator,
+        repair_translator=repair_translator,
+        puzzle_header=header,
+        schema=compact_schema,
+        turn_id="repair_unsat",
+    )
+    assert decision.initial_status == "unsat"
+    assert decision.status == "unique_sat"
+    assert decision.failure_type is None
+    assert decision.repair_hops == 1
+    assert len(calls) == 1
+    assert calls[0]["target_cids"]
+    assert "Fix ONLY these clue ids" in calls[0]["prompt"]
+    assert decision.repair_history[0]["previous_status"] == "unsat"
+    assert decision.repair_history[0]["status"] == "unique_sat"
+    validate_trace_record(decision.trace_record)
+    assert decision.trace_record["tool_executed"]["status"] == "unique_sat"
+
+    # Multi-sat / missing-cid repair: drop a clue -> under-constrained/multi_sat
+    # then repair only the missing cid from the targeted repair prompt.
+    missing_nodes = [dict(n) for n in gold_nodes if n["cid"] != 2]
+    missing_ast, meta_missing = translation.normalize_compact_ast(
+        {"constraints": missing_nodes}, header
+    )
+    initial_missing = solve_ast(missing_ast)
+    assert initial_missing["status"] in ("multi_sat", "unsat")
+    calls2: List[Dict[str, Any]] = []
+
+    def initial_translator2(prompt_text: str, schema: Mapping[str, Any]) -> Any:
+        return {"constraints": missing_nodes}
+
+    def repair_translator2(prompt_text: str, schema: Mapping[str, Any]) -> Any:
+        variants = schema["$defs"]["constraint"]["anyOf"]
+        allowed_cids = sorted(variants[0]["properties"]["cid"]["enum"])
+        calls2.append({"target_cids": allowed_cids})
+        patch = [dict(n) for n in gold_nodes if n["cid"] in set(allowed_cids)]
+        return json.dumps({"constraints": patch}, separators=(",", ":"))
+
+    dec2 = controller.run(
+        prompt,
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=initial_translator2,
+        repair_translator=repair_translator2,
+        puzzle_header=header,
+        schema=compact_schema,
+        turn_id="repair_multi",
+    )
+    assert dec2.initial_status == initial_missing["status"]
+    if meta_missing["missing_cids"]:
+        assert calls2 and calls2[0]["target_cids"] == [2]
+    assert dec2.status == "unique_sat"
+    assert dec2.repair_hops == 1
+
+    # Repair-hop cutoff is live SQLite policy governed (and hard-clamped <= 2).
+    db = tmp_path / "repair_policy.db"
+    conn = init_db(db)
+    try:
+        set_policy(conn, "max_repair_hops", 1)
+        pol = effective_policy(conn)
+        assert pol.max_repair_hops == 1
+        set_policy(conn, "max_repair_hops", 99)
+        assert effective_policy(conn).max_repair_hops == 2
+        set_policy(conn, "max_repair_hops", 1)
+    finally:
+        conn.close()
+
+    always_bad_calls: List[int] = []
+
+    def bad_repair_translator(prompt_text: str, schema: Mapping[str, Any]) -> Any:
+        variants = schema["$defs"]["constraint"]["anyOf"]
+        allowed_cids = sorted(variants[0]["properties"]["cid"]["enum"])
+        always_bad_calls.append(len(allowed_cids))
+        # Keep cid 1 wrong while returning valid constraints for other targets,
+        # so the solver remains unsat after every repair hop.
+        patch = []
+        for cid in allowed_cids:
+            if cid == 1:
+                patch.append({
+                    "cid": 1,
+                    "op": "immediately_left_of",
+                    "a": bad_nodes[0]["a"],
+                    "b": bad_nodes[0]["b"],
+                })
+            else:
+                patch.append(next(dict(n) for n in gold_nodes if n["cid"] == cid))
+        return json.dumps({"constraints": patch}, separators=(",", ":"))
+
+    controller_capped = _repair_test_controller(policy_path=db)
+    capped = controller_capped.run(
+        prompt,
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=lambda p, s: {"constraints": bad_nodes},
+        repair_translator=bad_repair_translator,
+        puzzle_header=header,
+        schema=compact_schema,
+        turn_id="repair_cap",
+    )
+    assert capped.status in ("unsat", "multi_sat")
+    assert capped.repair_hops <= 1
+    assert len(always_bad_calls) <= 1
+    # max_repair_hops=0 disables the loop entirely.
+    conn = init_db(tmp_path / "repair_off.db")
+    try:
+        set_policy(conn, "max_repair_hops", 0)
+    finally:
+        conn.close()
+    off_calls: List[int] = []
+    controller_off = _repair_test_controller(policy_path=tmp_path / "repair_off.db")
+    off = controller_off.run(
+        prompt,
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=lambda p, s: {"constraints": bad_nodes},
+        repair_translator=lambda p, s: (off_calls.append(1), json.dumps({"constraints": []}))[1],
+        puzzle_header=header,
+        schema=compact_schema,
+        turn_id="repair_off",
+    )
+    assert off.repair_hops == 0
+    assert off_calls == []

@@ -15,11 +15,17 @@ deterministic QF_LIA Z3 verifier under a live SQLite policy envelope.
 - **Scoped permissions:** signed Ed25519 `cartridge.yaml`; no fs/shell/network;
   SQLite is read-only policy; only `logic_solver` tool allowed; `max_steps = 4`.
 - **SQLite DoS envelope enforced before Z3:** timeout <= 500 ms, domain <= 12,
-  categories <= 10, entities <= 120, clauses <= 128, nesting <= 2; `QF_LIA`
-  only (reject quantifiers, nonlinear arithmetic, unbounded strings).
-- **AST schema:** `source_clue` must be the first property in every constraint
-  object; supported atomic ops + shallow combinators; keep XGrammar precompile
+  categories <= 10, entities <= 120, clauses <= 128, nesting <= 2,
+  `max_repair_hops <= 2`; `QF_LIA` only (reject quantifiers, nonlinear
+  arithmetic, unbounded strings).
+- **AST schemas:** canonical verifier AST keeps `source_clue` first in every
+  constraint object; the model-facing translation schema is compact per-puzzle
+  (`cid` bounded 1..num_clues, strict entity-pair enums, no categories table)
+  and normalized deterministically before validation. Keep XGrammar precompile
   and padded-vocab bitmask tests green (`onb serve`).
+- **Repair loop:** bounded by live SQLite `max_repair_hops` (hard ceiling 2),
+  targets only conflicting/missing `cid` clues from `unsat_core`/`multi_sat`,
+  and re-runs the same policy-capped deterministic Z3 verifier.
 - **Sensor split discipline:** train/validation/calibration/held-out prompts are
   hash-disjoint from the held-out ZebraLogic evaluation set; thresholds are
   calibrated only on validation positives + 50 calibration neutrals.

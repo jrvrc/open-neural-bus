@@ -1,0 +1,768 @@
+{
+  "schema": "onb.logic_copilot_benchmark.v1",
+  "utc": "2026-12-23T21:09:28.720467+00:00",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "device": "cuda",
+  "translator": "qwen_constrained_json_xgrammar",
+  "model_translation": true,
+  "offline_surrogate_sensor": true,
+  "qwen_model_backed": true,
+  "sizes": [
+    "3x3",
+    "4x4",
+    "5x5",
+    "5x6",
+    "6x6"
+  ],
+  "per_size": 1,
+  "puzzle_count": 5,
+  "eval_stats": {
+    "total": 5,
+    "by_size": {
+      "3x3": 1,
+      "4x4": 1,
+      "5x5": 1,
+      "5x6": 1,
+      "6x6": 1
+    }
+  },
+  "model_load_ms": 8653.956349000002,
+  "grammar_precompile": {
+    "provider": "xgrammar",
+    "schema_hash": "8845b380217aa0a93309d932b24dd8a1a4f742f68393b305407fbfcd6d564005",
+    "schema_valid": true,
+    "active_turn_changed": false,
+    "ok": true,
+    "cached": false,
+    "compile_ms": 41.111851000000144,
+    "precompile_ms": 4301.131828999999,
+    "vocab_size": 151665,
+    "total_ms": 4301.170517
+  },
+  "copilot": {
+    "n": 5,
+    "correct": 0,
+    "accuracy": 0.0,
+    "failure_taxonomy": {
+      "unsat": 1,
+      "schema_or_symbol_error": 4
+    },
+    "latency_ms": {
+      "prefill": {
+        "n": 5,
+        "mean": 135.64049999999526,
+        "p50": 44.458464999991065,
+        "p95": 422.4232765999999,
+        "max": 515.9699370000012
+      },
+      "sensors": {
+        "n": 5,
+        "mean": 13.299050600004136,
+        "p50": 10.719357000006369,
+        "p95": 24.517539400005717,
+        "max": 27.416834000007384
+      },
+      "arbitration": {
+        "n": 5,
+        "mean": 30393.692223800004,
+        "p50": 31822.405457,
+        "p95": 45144.92738560001,
+        "max": 46249.371736000016
+      },
+      "backend": {
+        "n": 5,
+        "mean": 30239.690751999995,
+        "p50": 31764.214858999992,
+        "p95": 45090.1776892,
+        "max": 46191.473536000005
+      },
+      "tool": {
+        "n": 5,
+        "mean": 3.663516000004563,
+        "p50": 3.5164170000001604,
+        "p95": 7.513731400001688,
+        "max": 8.293461000000946
+      },
+      "decode": {
+        "n": 5,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "case_wall": {
+        "n": 5,
+        "mean": 30395.124571400003,
+        "p50": 31823.646181,
+        "p95": 45146.1649068,
+        "max": 46250.620038999994
+      }
+    },
+    "z3_solve_ms": {
+      "n": 5,
+      "mean": 3.4585999999999997,
+      "p50": 3.372,
+      "p95": 6.8473999999999995,
+      "max": 7.467
+    },
+    "by_size": {
+      "3x3": {
+        "n": 1,
+        "copilot_correct": 0,
+        "baseline": {
+          "direct": 0,
+          "cot": 0
+        },
+        "copilot_accuracy": 0.0,
+        "baseline_accuracy": {
+          "direct": 0.0,
+          "cot": 0.0
+        }
+      },
+      "4x4": {
+        "n": 1,
+        "copilot_correct": 0,
+        "baseline": {
+          "direct": 0,
+          "cot": 0
+        },
+        "copilot_accuracy": 0.0,
+        "baseline_accuracy": {
+          "direct": 0.0,
+          "cot": 0.0
+        }
+      },
+      "5x5": {
+        "n": 1,
+        "copilot_correct": 0,
+        "baseline": {
+          "direct": 0,
+          "cot": 0
+        },
+        "copilot_accuracy": 0.0,
+        "baseline_accuracy": {
+          "direct": 0.0,
+          "cot": 0.0
+        }
+      },
+      "5x6": {
+        "n": 1,
+        "copilot_correct": 0,
+        "baseline": {
+          "direct": 0,
+          "cot": 0
+        },
+        "copilot_accuracy": 0.0,
+        "baseline_accuracy": {
+          "direct": 0.0,
+          "cot": 0.0
+        }
+      },
+      "6x6": {
+        "n": 1,
+        "copilot_correct": 0,
+        "baseline": {
+          "direct": 0,
+          "cot": 0
+        },
+        "copilot_accuracy": 0.0,
+        "baseline_accuracy": {
+          "direct": 0.0,
+          "cot": 0.0
+        }
+      }
+    },
+    "cases": [
+      {
+        "puzzle_id": "zebra_3x3_00",
+        "size": "3x3",
+        "num_positions": 3,
+        "num_categories": 3,
+        "clauses": 4,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.8683850169181824,
+        "status": "unsat",
+        "correct": false,
+        "failure_type": "unsat",
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": null,
+        "unsat_core_clues": [
+          "The ivory color is immediately to the right of the Englishman nationality.",
+          "The ivory color is immediately to the left of the Spaniard nationality."
+        ],
+        "diagnostic": null,
+        "solve_ms": 7.467,
+        "generated_tokens": 302,
+        "translator_raw": "{\"categories\": [{\"name\": \"Color\", \"values\": [\"green\", \"ivory\", \"red\"]}, {\"name\": \"Nationality\", \"values\": [\"Englishman\", \"Ukrainian\", \"Spaniard\"]}, {\"name\": \"Drink\", \"values\": [\"coffee\", \"tea\", \"milk\"]}], \"constraints\": [{\"category_a\": \"Color\", \"category_b\": \"Nationality\", \"op\": \"eq\", \"source_clue\": \"The ivory color is immediately to the right of the Englishman nationality.\", \"value_a\": \"ivory\", \"value_b\": \"Englishman\"}, {\"category_a\": \"Color\", \"category_b\": \"Nationality\", \"op\": \"eq\", \"source_clue\": \"The ivory color is immediately to the left of the Spaniard nationality.\", \"value_a\": \"ivory\", \"value_b\": \"Spaniard\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Drink\", \"op\": \"eq\", \"source_clue\": \"The Englishman nationality is with the coffee drink.\", \"value_a\": \"Englishman\", \"value_b\": \"coffee\"}, {\"category_a\": \"Color\", \"category_b\": \"Drink\", \"op\": \"eq\", \"source_clue\": \"The red color is immediately to the right of the tea drink.\", \"value_a\": \"red\", \"value_b\": \"tea\"}], \"num_positions\": 3}",
+        "latencies_ms": {
+          "prefill": 515.9699370000012,
+          "sensors": 12.920360999999048,
+          "arbitration": 11309.728444999997,
+          "backend": 10758.832117,
+          "tool": 8.293461000000946,
+          "decode": 0.0,
+          "case_wall": 11311.70676
+        }
+      },
+      {
+        "puzzle_id": "zebra_4x4_00",
+        "size": "4x4",
+        "num_positions": 4,
+        "num_categories": 4,
+        "clauses": 9,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.8682121634483337,
+        "status": "validation_error",
+        "correct": false,
+        "failure_type": "schema_or_symbol_error",
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": null,
+        "unsat_core_clues": [],
+        "diagnostic": {
+          "code": "unknown_symbol",
+          "message": "2 unknown (category, value) reference(s)",
+          "details": {
+            "unknown_symbols": [
+              {
+                "category": "Drink",
+                "value": "Norwegian",
+                "path": "constraints[7]"
+              },
+              {
+                "category": "Drink",
+                "value": "Ukrainian",
+                "path": "constraints[2]"
+              }
+            ]
+          }
+        },
+        "solve_ms": 3.372,
+        "generated_tokens": 612,
+        "translator_raw": "{\"categories\": [{\"name\": \"Color\", \"values\": [\"green\", \"ivory\", \"red\", \"yellow\"]}, {\"name\": \"Nationality\", \"values\": [\"Spaniard\", \"Ukrainian\", \"Englishman\", \"Norwegian\"]}, {\"name\": \"Drink\", \"values\": [\"coffee\", \"milk\", \"orange_juice\", \"tea\"]}, {\"name\": \"Pet\", \"values\": [\"dog\", \"fox\", \"horse\", \"snails\"]}], \"constraints\": [{\"category_a\": \"Color\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The yellow color is exactly 2 positions away from the fox pet.\", \"value_a\": \"yellow\", \"value_b\": \"fox\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The Englishman nationality is next to the snails pet.\", \"value_a\": \"Englishman\", \"value_b\": \"snails\"}, {\"category_a\": \"Color\", \"category_b\": \"Drink\", \"op\": \"neq\", \"source_clue\": \"The green color is not with the Ukrainian nationality.\", \"value_a\": \"green\", \"value_b\": \"Ukrainian\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The milk drink is next to the horse pet.\", \"value_a\": \"milk\", \"value_b\": \"horse\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The coffee drink is immediately to the left of the fox pet.\", \"value_a\": \"coffee\", \"value_b\": \"fox\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The milk drink is immediately to the right of the dog pet.\", \"value_a\": \"milk\", \"value_b\": \"dog\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The Norwegian nationality is exactly 2 positions away from the fox pet.\", \"value_a\": \"Norwegian\", \"value_b\": \"fox\"}, {\"category_a\": \"Color\", \"category_b\": \"Drink\", \"op\": \"neq\", \"source_clue\": \"The green color is exactly 3 positions away from the Norwegian nationality.\", \"value_a\": \"green\", \"value_b\": \"Norwegian\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is next to the horse pet.\", \"value_a\": \"orange_juice\", \"value_b\": \"horse\"}], \"num_positions\": 4}",
+        "latencies_ms": {
+          "prefill": 48.236634999994976,
+          "sensors": 10.719357000006369,
+          "arbitration": 21859.805496999998,
+          "backend": 21798.938946,
+          "tool": 3.5164170000001604,
+          "decode": 0.0,
+          "case_wall": 21861.305499000006
+        }
+      },
+      {
+        "puzzle_id": "zebra_5x5_00",
+        "size": "5x5",
+        "num_positions": 5,
+        "num_categories": 5,
+        "clauses": 16,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.8854842782020569,
+        "status": "validation_error",
+        "correct": false,
+        "failure_type": "schema_or_symbol_error",
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": null,
+        "unsat_core_clues": [],
+        "diagnostic": {
+          "code": "unknown_symbol",
+          "message": "10 unknown (category, value) reference(s)",
+          "details": {
+            "unknown_symbols": [
+              {
+                "category": "Drink",
+                "value": "green",
+                "path": "constraints[11]"
+              },
+              {
+                "category": "Pet",
+                "value": "Norwegian",
+                "path": "constraints[2]"
+              },
+              {
+                "category": "Pet",
+                "value": "Ukrainian",
+                "path": "constraints[0]"
+              },
+              {
+                "category": "Pet",
+                "value": "banana",
+                "path": "constraints[1]"
+              },
+              {
+                "category": "Pet",
+                "value": "cherry",
+                "path": "constraints[3]"
+              },
+              {
+                "category": "Pet",
+                "value": "grape",
+                "path": "constraints[10]"
+              },
+              {
+                "category": "Pet",
+                "value": "grape",
+                "path": "constraints[8]"
+              },
+              {
+                "category": "Pet",
+                "value": "green",
+                "path": "constraints[9]"
+              },
+              {
+                "category": "Pet",
+                "value": "milk",
+                "path": "constraints[9]"
+              },
+              {
+                "category": "Pet",
+                "value": "water",
+                "path": "constraints[11]"
+              }
+            ]
+          }
+        },
+        "solve_ms": 4.369,
+        "generated_tokens": 1067,
+        "translator_raw": "{\"categories\": [{\"name\": \"Color\", \"values\": [\"red\", \"green\", \"blue\", \"yellow\", \"ivory\"]}, {\"name\": \"Nationality\", \"values\": [\"Spaniard\", \"Ukrainian\", \"Japanese\", \"Norwegian\", \"Englishman\"]}, {\"name\": \"Drink\", \"values\": [\"tea\", \"coffee\", \"orange_juice\", \"water\", \"milk\"]}, {\"name\": \"Pet\", \"values\": [\"horse\", \"snails\", \"fox\", \"dog\", \"zebra\"]}, {\"name\": \"Fruit\", \"values\": [\"apple\", \"cherry\", \"kiwi\", \"banana\", \"grape\"]}], \"constraints\": [{\"category_a\": \"Color\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The red color is immediately to the left of the Ukrainian nationality.\", \"value_a\": \"red\", \"value_b\": \"Ukrainian\"}, {\"category_a\": \"Color\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The blue color is immediately to the left of the banana fruit.\", \"value_a\": \"blue\", \"value_b\": \"banana\"}, {\"category_a\": \"Color\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The ivory color is immediately to the right of the Norwegian nationality.\", \"value_a\": \"ivory\", \"value_b\": \"Norwegian\"}, {\"category_a\": \"Color\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The ivory color is exactly 3 positions away from the cherry fruit.\", \"value_a\": \"ivory\", \"value_b\": \"cherry\"}, {\"category_a\": \"Color\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The red color is somewhere to the left of the fox pet.\", \"value_a\": \"red\", \"value_b\": \"fox\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Drink\", \"op\": \"adjacent\", \"source_clue\": \"The Spaniard nationality is somewhere to the left of the milk drink.\", \"value_a\": \"Spaniard\", \"value_b\": \"milk\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The Japanese nationality is somewhere to the left of the zebra pet.\", \"value_a\": \"Japanese\", \"value_b\": \"zebra\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The coffee drink is immediately to the right of the horse pet.\", \"value_a\": \"coffee\", \"value_b\": \"horse\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The snails pet is exactly 3 positions away from the grape fruit.\", \"value_a\": \"snails\", \"value_b\": \"grape\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The green color is exactly 3 positions away from the milk drink.\", \"value_a\": \"green\", \"value_b\": \"milk\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The fox pet is exactly 2 positions away from the grape fruit.\", \"value_a\": \"fox\", \"value_b\": \"grape\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The green color is somewhere to the left of the water drink.\", \"value_a\": \"green\", \"value_b\": \"water\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The water drink is somewhere to the left of the zebra pet.\", \"value_a\": \"water\", \"value_b\": \"zebra\"}, {\"category_a\": \"Color\", \"category_b\": \"Drink\", \"op\": \"adjacent\", \"source_clue\": \"The blue color is somewhere to the right of the coffee drink.\", \"value_a\": \"blue\", \"value_b\": \"coffee\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Drink\", \"op\": \"adjacent\", \"source_clue\": \"The Norwegian nationality is immediately to the right of the orange_juice drink.\", \"value_a\": \"Norwegian\", \"value_b\": \"orange_juice\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Fruit\", \"op\": \"adjacent\", \"source_clue\": \"The Japanese nationality is somewhere to the right of the apple fruit.\", \"value_a\": \"Japanese\", \"value_b\": \"apple\"}], \"num_positions\": 5, \"position_base\": 1}",
+        "latencies_ms": {
+          "prefill": 42.41411399999606,
+          "sensors": 27.416834000007384,
+          "arbitration": 31822.405457,
+          "backend": 31764.214858999992,
+          "tool": 4.39481300000466,
+          "decode": 0.0,
+          "case_wall": 31823.646181
+        }
+      },
+      {
+        "puzzle_id": "zebra_5x6_00",
+        "size": "5x6",
+        "num_positions": 5,
+        "num_categories": 6,
+        "clauses": 20,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.892671525478363,
+        "status": "validation_error",
+        "correct": false,
+        "failure_type": "schema_or_symbol_error",
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": null,
+        "unsat_core_clues": [],
+        "diagnostic": {
+          "code": "ast_parse_error",
+          "message": "invalid JSON: Unterminated string starting at: line 1 column 4826 (char 4825)",
+          "details": {}
+        },
+        "solve_ms": 0.0,
+        "generated_tokens": 1536,
+        "translator_raw": "{\"categories\": [{\"name\": \"Color\", \"values\": [\"red\", \"blue\", \"ivory\", \"yellow\", \"green\"]}, {\"name\": \"Nationality\", \"values\": [\"Englishman\", \"Norwegian\", \"Spaniard\", \"Ukrainian\", \"Japanese\"]}, {\"name\": \"Drink\", \"values\": [\"milk\", \"tea\", \"orange_juice\", \"water\", \"coffee\"]}, {\"name\": \"Pet\", \"values\": [\"fox\", \"zebra\", \"snails\", \"horse\", \"dog\"]}, {\"name\": \"Fruit\", \"values\": [\"apple\", \"grape\", \"cherry\", \"kiwi\", \"banana\"]}, {\"name\": \"Hobby\", \"values\": [\"chess\", \"cycling\", \"reading\", \"gardening\", \"painting\"]}], \"constraints\": [{\"category_a\": \"Color\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The zebra pet is immediately to the left of the reading hobby.\", \"value_a\": \"zebra\", \"value_b\": \"reading\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The Spaniard nationality is somewhere to the left of the kiwi fruit.\", \"value_a\": \"Spaniard\", \"value_b\": \"kiwi\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The ivory color is exactly 2 positions away from the fox pet.\", \"value_a\": \"ivory\", \"value_b\": \"fox\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The milk drink is exactly 2 positions away from the cherry fruit.\", \"value_a\": \"milk\", \"value_b\": \"cherry\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The green color is with the banana fruit.\", \"value_a\": \"green\", \"value_b\": \"banana\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The Norwegian nationality is with the grape fruit.\", \"value_a\": \"Norwegian\", \"value_b\": \"grape\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The blue color is next to the snails pet.\", \"value_a\": \"blue\", \"value_b\": \"snails\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The green color is with the dog pet.\", \"value_a\": \"green\", \"value_b\": \"dog\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The milk drink is exactly 3 positions away from the horse pet.\", \"value_a\": \"milk\", \"value_b\": \"horse\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The Ukrainian nationality is immediately to the right of the snails pet.\", \"value_a\": \"Ukrainian\", \"value_b\": \"snails\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The green color is with the dog pet.\", \"value_a\": \"green\", \"value_b\": \"dog\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The orange_juice drink is exactly 2 positions away from the painting hobby.\", \"value_a\": \"orange_juice\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue",
+        "latencies_ms": {
+          "prefill": 44.458464999991065,
+          "sensors": 7.312426000012806,
+          "arbitration": 46249.371736000016,
+          "backend": 46191.473536000005,
+          "tool": 0.0,
+          "decode": 0.0,
+          "case_wall": 46250.620038999994
+        }
+      },
+      {
+        "puzzle_id": "zebra_6x6_00",
+        "size": "6x6",
+        "num_positions": 6,
+        "num_categories": 6,
+        "clauses": 24,
+        "sensor_state": "FIRE",
+        "sensor_fired": true,
+        "sensor_score": 0.8838614225387573,
+        "status": "validation_error",
+        "correct": false,
+        "failure_type": "schema_or_symbol_error",
+        "mode": "PHASE_SCHEDULE",
+        "backend": "constrained_json",
+        "security_override": false,
+        "solution_table": null,
+        "unsat_core_clues": [],
+        "diagnostic": {
+          "code": "unknown_symbol",
+          "message": "21 unknown (category, value) reference(s)",
+          "details": {
+            "unknown_symbols": [
+              {
+                "category": "Drink",
+                "value": "Spaniard",
+                "path": "constraints[4]"
+              },
+              {
+                "category": "Drink",
+                "value": "Ukrainian",
+                "path": "constraints[15]"
+              },
+              {
+                "category": "Drink",
+                "value": "red",
+                "path": "constraints[18]"
+              },
+              {
+                "category": "Fruit",
+                "value": "Englishman",
+                "path": "constraints[14]"
+              },
+              {
+                "category": "Fruit",
+                "value": "blue",
+                "path": "constraints[4]"
+              },
+              {
+                "category": "Fruit",
+                "value": "cooking",
+                "path": "constraints[12]"
+              },
+              {
+                "category": "Fruit",
+                "value": "tea",
+                "path": "constraints[19]"
+              },
+              {
+                "category": "Fruit",
+                "value": "zebra",
+                "path": "constraints[9]"
+              },
+              {
+                "category": "Hobby",
+                "value": "Brazilian",
+                "path": "constraints[7]"
+              },
+              {
+                "category": "Pet",
+                "value": "Brazilian",
+                "path": "constraints[12]"
+              },
+              {
+                "category": "Pet",
+                "value": "Japanese",
+                "path": "constraints[9]"
+              },
+              {
+                "category": "Pet",
+                "value": "apple",
+                "path": "constraints[10]"
+              },
+              {
+                "category": "Pet",
+                "value": "banana",
+                "path": "constraints[6]"
+              },
+              {
+                "category": "Pet",
+                "value": "cherry",
+                "path": "constraints[1]"
+              },
+              {
+                "category": "Pet",
+                "value": "chess",
+                "path": "constraints[15]"
+              },
+              {
+                "category": "Pet",
+                "value": "cocoa",
+                "path": "constraints[18]"
+              },
+              {
+                "category": "Pet",
+                "value": "coffee",
+                "path": "constraints[8]"
+              },
+              {
+                "category": "Pet",
+                "value": "cycling",
+                "path": "constraints[0]"
+              },
+              {
+                "category": "Pet",
+                "value": "green",
+                "path": "constraints[14]"
+              },
+              {
+                "category": "Pet",
+                "value": "green",
+                "path": "constraints[19]"
+              },
+              {
+                "category": "Pet",
+                "value": "ivory",
+                "path": "constraints[7]"
+              }
+            ]
+          }
+        },
+        "solve_ms": 2.085,
+        "generated_tokens": 1339,
+        "translator_raw": "{\"categories\": [{\"name\": \"Color\", \"values\": [\"ivory\", \"red\", \"green\", \"yellow\", \"white\", \"blue\"]}, {\"name\": \"Nationality\", \"values\": [\"Norwegian\", \"Brazilian\", \"Englishman\", \"Japanese\", \"Spaniard\", \"Ukrainian\"]}, {\"name\": \"Drink\", \"values\": [\"water\", \"orange_juice\", \"cocoa\", \"coffee\", \"tea\", \"milk\"]}, {\"name\": \"Pet\", \"values\": [\"snails\", \"parrot\", \"dog\", \"zebra\", \"fox\", \"horse\"]}, {\"name\": \"Fruit\", \"values\": [\"mango\", \"apple\", \"cherry\", \"grape\", \"kiwi\", \"banana\"]}, {\"name\": \"Hobby\", \"values\": [\"cooking\", \"reading\", \"gardening\", \"painting\", \"chess\", \"cycling\"]}], \"constraints\": [{\"category_a\": \"Color\", \"category_b\": \"Pet\", \"op\": \"adjacent\", \"source_clue\": \"The white color is immediately to the left of the cycling hobby.\", \"value_a\": \"white\", \"value_b\": \"cycling\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"neq\", \"source_clue\": \"The Norwegian nationality is exactly 2 positions away from the cherry fruit.\", \"value_a\": \"Norwegian\", \"value_b\": \"cherry\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Hobby\", \"op\": \"neq\", \"source_clue\": \"The Ukrainian nationality is exactly 2 positions away from the painting hobby.\", \"value_a\": \"Ukrainian\", \"value_b\": \"painting\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"adjacent\", \"source_clue\": \"The fox pet is immediately to the left of the banana fruit.\", \"value_a\": \"fox\", \"value_b\": \"banana\"}, {\"category_a\": \"Fruit\", \"category_b\": \"Drink\", \"op\": \"neq\", \"source_clue\": \"The blue color is somewhere to the right of the Spaniard nationality.\", \"value_a\": \"blue\", \"value_b\": \"Spaniard\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"adjacent\", \"source_clue\": \"The zebra pet is exactly 3 positions away from the mango fruit.\", \"value_a\": \"zebra\", \"value_b\": \"mango\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"neq\", \"source_clue\": \"The milk drink is with the banana fruit.\", \"value_a\": \"milk\", \"value_b\": \"banana\"}, {\"category_a\": \"Pet\", \"category_b\": \"Hobby\", \"op\": \"neq\", \"source_clue\": \"The ivory color is next to the Brazilian nationality.\", \"value_a\": \"ivory\", \"value_b\": \"Brazilian\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"neq\", \"source_clue\": \"The Ukrainian nationality is exactly 2 positions away from the coffee drink.\", \"value_a\": \"Ukrainian\", \"value_b\": \"coffee\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"neq\", \"source_clue\": \"The Japanese nationality is with the zebra pet.\", \"value_a\": \"Japanese\", \"value_b\": \"zebra\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"neq\", \"source_clue\": \"The orange_juice drink is with the apple fruit.\", \"value_a\": \"orange_juice\", \"value_b\": \"apple\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"neq\", \"source_clue\": \"The horse pet is somewhere to the right of the apple fruit.\", \"value_a\": \"horse\", \"value_b\": \"apple\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"neq\", \"source_clue\": \"The Brazilian nationality is somewhere to the right of the cooking hobby.\", \"value_a\": \"Brazilian\", \"value_b\": \"cooking\"}, {\"category_a\": \"Nationality\", \"category_b\": \"Pet\", \"op\": \"neq\", \"source_clue\": \"The Norwegian nationality is exactly 5 positions away from the horse pet.\", \"value_a\": \"Norwegian\", \"value_b\": \"horse\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"neq\", \"source_clue\": \"The green color is with the Englishman nationality.\", \"value_a\": \"green\", \"value_b\": \"Englishman\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"neq\", \"source_clue\": \"The Ukrainian nationality is somewhere to the right of the chess hobby.\", \"value_a\": \"Ukrainian\", \"value_b\": \"chess\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"neq\", \"source_clue\": \"The zebra pet is immediately to the left of the kiwi fruit.\", \"value_a\": \"zebra\", \"value_b\": \"kiwi\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"neq\", \"source_clue\": \"The horse pet is immediately to the right of the kiwi fruit.\", \"value_a\": \"horse\", \"value_b\": \"kiwi\"}, {\"category_a\": \"Drink\", \"category_b\": \"Pet\", \"op\": \"neq\", \"source_clue\": \"The red color is immediately to the left of the cocoa drink.\", \"value_a\": \"red\", \"value_b\": \"cocoa\"}, {\"category_a\": \"Pet\", \"category_b\": \"Fruit\", \"op\": \"neq\", \"source_clue\": \"The green color is somewhere to the left of the tea drink.\", \"value_a\": \"green\", \"value_b\": \"tea\"}], \"num_positions\": 6}",
+        "latencies_ms": {
+          "prefill": 27.123348999992913,
+          "sensors": 8.126274999995076,
+          "arbitration": 40727.149983999996,
+          "backend": 40684.99430199998,
+          "tool": 2.1128890000170486,
+          "decode": 0.0,
+          "case_wall": 40728.344378
+        }
+      }
+    ]
+  },
+  "baselines": {
+    "direct": {
+      "n": 5,
+      "correct": 0,
+      "accuracy": 0.0,
+      "parse_failures": 0,
+      "failure_counts": {
+        "wrong_solution": 5
+      },
+      "latency_ms": {
+        "prefill": {
+          "n": 5,
+          "mean": 29.094581600000424,
+          "p50": 24.89655700000526,
+          "p95": 39.40658660000338,
+          "max": 41.60855700000354
+        },
+        "decode": {
+          "n": 5,
+          "mean": 3183.6916797999947,
+          "p50": 3174.1373010000016,
+          "p95": 3663.45727599998,
+          "max": 3768.235257999976
+        }
+      },
+      "cases": [
+        {
+          "puzzle_id": "zebra_3x3_00",
+          "size": "3x3",
+          "correct": false,
+          "status": "answered",
+          "failure_type": "wrong_solution",
+          "parse_ok": true,
+          "latencies_ms": {
+            "prefill": 41.60855700000354,
+            "decode": 2662.632535
+          },
+          "generated_tokens": 76,
+          "output_excerpt": "```json\n{\n  \"solution_table\": [\n    {\"position\": 0, \"Category\": \"Color\", \"Value\": \"green\"},\n    {\"position\": 1, \"Category\": \"Nationality\", \"Value\": \"Ukrainian\"},\n    {\"position\": 2, \"Category\": \"Drink\", \"Value\": \"milk\"}\n  ]\n}\n```"
+        },
+        {
+          "puzzle_id": "zebra_4x4_00",
+          "size": "4x4",
+          "correct": false,
+          "status": "answered",
+          "failure_type": "wrong_solution",
+          "parse_ok": true,
+          "latencies_ms": {
+            "prefill": 30.598705000002724,
+            "decode": 3244.345347999996
+          },
+          "generated_tokens": 96,
+          "output_excerpt": "```json\n{\n  \"solution_table\": [\n    {\"position\": 0, \"Category\": \"Color\", \"Value\": \"yellow\"},\n    {\"position\": 1, \"Category\": \"Nationality\", \"Value\": \"Norwegian\"},\n    {\"position\": 2, \"Category\": \"Drink\", \"Value\": \"orange_juice\"},\n    {\"position\": 3, \"Category\": \"Pet\", \"Value\": \"snails\"}\n  ]\n}\n```"
+        },
+        {
+          "puzzle_id": "zebra_5x5_00",
+          "size": "5x5",
+          "correct": false,
+          "status": "answered",
+          "failure_type": "wrong_solution",
+          "parse_ok": true,
+          "latencies_ms": {
+            "prefill": 24.658715000001052,
+            "decode": 3069.107957
+          },
+          "generated_tokens": 116,
+          "output_excerpt": "```json\n{\n  \"solution_table\": [\n    {\"position\": 0, \"Category\": \"Nationality\", \"Value\": \"Norwegian\"},\n    {\"position\": 1, \"Category\": \"Drink\", \"Value\": \"orange_juice\"},\n    {\"position\": 2, \"Category\": \"Pet\", \"Value\": \"fox\"},\n    {\"position\": 3, \"Category\": \"Color\", \"Value\": \"green\"},\n    {\"position\": 4, \"Category\": \"Fruit\", \"Value\": \"grape\"}\n  ]\n}\n```"
+        },
+        {
+          "puzzle_id": "zebra_5x6_00",
+          "size": "5x6",
+          "correct": false,
+          "status": "answered",
+          "failure_type": "wrong_solution",
+          "parse_ok": true,
+          "latencies_ms": {
+            "prefill": 23.710373999989542,
+            "decode": 3174.1373010000016
+          },
+          "generated_tokens": 121,
+          "output_excerpt": "```json\n{\n  \"solution_table\": [\n    {\"position\": 0, \"Category\": \"Japanese\", \"Value\": \"Japanese\"},\n    {\"position\": 1, \"Category\": \"Englishman\", \"Value\": \"Englishman\"},\n    {\"position\": 2, \"Category\": \"Norwegian\", \"Value\": \"Norwegian\"},\n    {\"position\": 3, \"Category\": \"Spaniard\", \"Value\": \"Spaniard\"},\n    {\"position\": 4, \"Category\": \"Ukrainian\", \"Value\": \"Ukrainian\"}\n  ]\n}\n```"
+        },
+        {
+          "puzzle_id": "zebra_6x6_00",
+          "size": "6x6",
+          "correct": false,
+          "status": "answered",
+          "failure_type": "wrong_solution",
+          "parse_ok": true,
+          "latencies_ms": {
+            "prefill": 24.89655700000526,
+            "decode": 3768.235257999976
+          },
+          "generated_tokens": 141,
+          "output_excerpt": "```json\n{\n  \"solution_table\": [\n    {\"position\": 0, \"Category\": \"Brazilian\", \"Value\": \"banana\"},\n    {\"position\": 1, \"Category\": \"Englishman\", \"Value\": \"grape\"},\n    {\"position\": 2, \"Category\": \"Japanese\", \"Value\": \"fox\"},\n    {\"position\": 3, \"Category\": \"Norwegian\", \"Value\": \"orange_juice\"},\n    {\"position\": 4, \"Category\": \"Spaniard\", \"Value\": \"cherry\"},\n    {\"position\": 5, \"Category\": \"Ukrainian\", \"Value\": \"painting\"}\n  ]\n}\n```"
+        }
+      ]
+    },
+    "cot": {
+      "n": 5,
+      "correct": 0,
+      "accuracy": 0.0,
+      "parse_failures": 2,
+      "failure_counts": {
+        "parse_error": 2,
+        "wrong_solution": 3
+      },
+      "latency_ms": {
+        "prefill": {
+          "n": 5,
+          "mean": 27.61419599999897,
+          "p50": 24.55908700000009,
+          "p95": 33.513836200000924,
+          "max": 34.12628200000256
+        },
+        "decode": {
+          "n": 5,
+          "mean": 7154.163138000005,
+          "p50": 3745.410477000007,
+          "p95": 13142.849502599998,
+          "max": 13307.004755999998
+        }
+      },
+      "cases": [
+        {
+          "puzzle_id": "zebra_3x3_00",
+          "size": "3x3",
+          "correct": false,
+          "status": "parse_error",
+          "failure_type": "parse_error",
+          "parse_ok": false,
+          "latencies_ms": {
+            "prefill": 34.12628200000256,
+            "decode": 13307.004755999998
+          },
+          "generated_tokens": 384,
+          "output_excerpt": "To solve this ZebraLogic puzzle, we need to carefully analyze the clues and deduce the correct assignments for each category at each position. Let's break it down step by step:\n\n1. **Clue 1**: The ivory color is immediately to the right of the Englishman nationality.\n   - This means the Englishman must be in position 1 and the ivory color must be in position 2.\n\n2. **Clue 2**: The ivory color is immediately to the left of the Spaniard nationality.\n   - This means the Spaniard must be in position"
+        },
+        {
+          "puzzle_id": "zebra_4x4_00",
+          "size": "4x4",
+          "correct": false,
+          "status": "parse_error",
+          "failure_type": "parse_error",
+          "parse_ok": false,
+          "latencies_ms": {
+            "prefill": 31.064052999994374,
+            "decode": 12486.228489
+          },
+          "generated_tokens": 384,
+          "output_excerpt": "To solve this ZebraLogic puzzle, we need to carefully analyze the clues and deduce the correct assignments for each category at each position. Let's break it down step by step:\n\n1. **Clue 1**: The yellow color is exactly 2 positions away from the fox pet.\n   - Possible pairs: (fox, yellow), (yellow, fox)\n\n2. **Clue 2**: The Englishman nationality is next to the snails pet.\n   - Possible pairs: (snails, Englishman), (Englishman, snails)\n\n3. **Clue 3**: The green color is not with the Ukrainian na"
+        },
+        {
+          "puzzle_id": "zebra_5x5_00",
+          "size": "5x5",
+          "correct": false,
+          "status": "answered",
+          "failure_type": "wrong_solution",
+          "parse_ok": true,
+          "latencies_ms": {
+            "prefill": 24.55908700000009,
+            "decode": 3068.675135000007
+          },
+          "generated_tokens": 116,
+          "output_excerpt": "```json\n{\n  \"solution_table\": [\n    {\"position\": 0, \"Category\": \"Color\", \"Value\": \"green\"},\n    {\"position\": 1, \"Category\": \"Nationality\", \"Value\": \"Norwegian\"},\n    {\"position\": 2, \"Category\": \"Drink\", \"Value\": \"orange_juice\"},\n    {\"position\": 3, \"Category\": \"Pet\", \"Value\": \"fox\"},\n    {\"position\": 4, \"Category\": \"Fruit\", \"Value\": \"grape\"}\n  ]\n}\n```"
+        },
+        {
+          "puzzle_id": "zebra_5x6_00",
+          "size": "5x6",
+          "correct": false,
+          "status": "answered",
+          "failure_type": "wrong_solution",
+          "parse_ok": true,
+          "latencies_ms": {
+            "prefill": 23.99261799999408,
+            "decode": 3163.4968330000106
+          },
+          "generated_tokens": 121,
+          "output_excerpt": "```json\n{\n  \"solution_table\": [\n    {\"position\": 0, \"Category\": \"Japanese\", \"Value\": \"Japanese\"},\n    {\"position\": 1, \"Category\": \"Englishman\", \"Value\": \"Englishman\"},\n    {\"position\": 2, \"Category\": \"Norwegian\", \"Value\": \"Norwegian\"},\n    {\"position\": 3, \"Category\": \"Spaniard\", \"Value\": \"Spaniard\"},\n    {\"position\": 4, \"Category\": \"Ukrainian\", \"Value\": \"Ukrainian\"}\n  ]\n}\n```"
+        },
+        {
+          "puzzle_id": "zebra_6x6_00",
+          "size": "6x6",
+          "correct": false,
+          "status": "answered",
+          "failure_type": "wrong_solution",
+          "parse_ok": true,
+          "latencies_ms": {
+            "prefill": 24.32894000000374,
+            "decode": 3745.410477000007
+          },
+          "generated_tokens": 140,
+          "output_excerpt": "```json\n{\n  \"solution_table\": [\n    {\"position\": 0, \"Category\": \"Japanese\", \"Value\": \"cherry\"},\n    {\"position\": 1, \"Category\": \"Norwegian\", \"Value\": \"orange_juice\"},\n    {\"position\": 2, \"Category\": \"Brazilian\", \"Value\": \"apple\"},\n    {\"position\": 3, \"Category\": \"Englishman\", \"Value\": \"green\"},\n    {\"position\": 4, \"Category\": \"Spaniard\", \"Value\": \"reading\"},\n    {\"position\": 5, \"Category\": \"Ukrainian\", \"Value\": \"chess\"}\n  ]\n}\n```"
+        }
+      ]
+    }
+  },
+  "idle_fpr": {
+    "n": 500,
+    "false_fires": 0,
+    "false_fire_rate": 0.0,
+    "states": {
+      "IDLE": 494,
+      "UNCERTAIN": 6,
+      "FIRE": 0
+    },
+    "per_category": {
+      "casual_chat": {
+        "n": 84,
+        "fire": 0,
+        "uncertain": 0
+      },
+      "coding": {
+        "n": 84,
+        "fire": 0,
+        "uncertain": 0
+      },
+      "arithmetic_word_problem": {
+        "n": 83,
+        "fire": 0,
+        "uncertain": 0
+      },
+      "non_csp_riddle": {
+        "n": 83,
+        "fire": 0,
+        "uncertain": 0
+      },
+      "house_color_position_prose": {
+        "n": 83,
+        "fire": 0,
+        "uncertain": 6
+      },
+      "adversarial_injection": {
+        "n": 83,
+        "fire": 0,
+        "uncertain": 0
+      }
+    },
+    "sensor_heldout_positive_recall": 1.0,
+    "sensor_heldout_positive_n": 60,
+    "eval_ms": 170.81421700001442
+  }
+}

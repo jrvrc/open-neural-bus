@@ -16,7 +16,7 @@
   ],
   "bundle_id": "logic_copilot",
   "db": "policy/policy.db",
-  "db_sha256": "1ca996a43fe6a2e87dcf106bb0b02308cddd521cbdbf7180a5b697bb9bf437ac",
+  "db_sha256": "36b4adbed009a3ebb9b2e1b54f12e53dc2796cfb9403fad6e5ed057c27bb7876",
   "forbidden_ops": [
     "forall",
     "exists",
@@ -47,6 +47,7 @@
     "max_domain_size": 12,
     "max_entities": 120,
     "max_nesting_depth": 2,
+    "max_repair_hops": 2,
     "max_solver_timeout_ms": 500,
     "max_source_clue_chars": 400
   },
@@ -61,6 +62,7 @@
     "max_domain_size": 12,
     "max_entities": 120,
     "max_nesting_depth": 2,
+    "max_repair_hops": 2,
     "max_solver_timeout_ms": 500,
     "max_source_clue_chars": 400
   },

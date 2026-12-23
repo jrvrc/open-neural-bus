@@ -1,0 +1,878 @@
+"""Compact, per-puzzle constrained-JSON translation layer for Logic Copilot.
+
+The frozen ~1.5B host previously had to re-emit the entire ``categories`` table
+and quote every clue verbatim in ``source_clue``.  That produced long outputs
+(1,300+ tokens / truncation on 5x6) and hallucinated ``(category, value)``
+pairs.  This module moves all puzzle bookkeeping into deterministic Python:
+
+* :func:`parse_puzzle_header` parses ``num_positions``, categories/values and
+  pre-numbered clues directly from the structured puzzle prompt;
+* :func:`build_translation_schema` compiles a compact XGrammar-friendly JSON
+  schema **per puzzle** with strict ``enum`` constraints over every valid
+  ``"Category:value"`` entity pair and over valid clue ids ``cid``;
+* :func:`build_translation_prompt` renders a short instruction block with
+  ``[1] ...`` pre-numbered clues and explicit operator examples;
+* :func:`normalize_compact_ast` deterministically attaches the parsed category
+  table, maps ``cid -> source_clue`` and normalizes 1-based house positions to
+  0-indexed positions before the canonical AST reaches the Z3 compiler.
+
+The canonical verifier AST (``source_clue`` first, full categories table) is
+unchanged; this module only governs the model-facing translation contract.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+TRANSLATION_SCHEMA_VERSION = "onb.logic_translation.v2_compact_cid_enum"
+TRANSLATION_SCHEMA_ID = "https://open-neural-bus.dev/schemas/logic_translation.v2.json"
+
+# Operator names chosen to be self-explanatory to a small frozen host.
+SAME_ENTITY = "same_entity"
+NOT_SAME_ENTITY = "not_same_entity"
+ADJACENT = "adjacent"
+ANYWHERE_LEFT_OF = "anywhere_left_of"
+ANYWHERE_RIGHT_OF = "anywhere_right_of"
+IMMEDIATELY_LEFT_OF = "immediately_left_of"
+IMMEDIATELY_RIGHT_OF = "immediately_right_of"
+DISTANCE_EQ = "distance_eq"
+AT_HOUSE_1_BASED = "at_house_1_based"
+NOT_AT_HOUSE_1_BASED = "not_at_house_1_based"
+
+TRANSLATION_OPS: Tuple[str, ...] = (
+    SAME_ENTITY,
+    NOT_SAME_ENTITY,
+    ADJACENT,
+    ANYWHERE_LEFT_OF,
+    ANYWHERE_RIGHT_OF,
+    IMMEDIATELY_LEFT_OF,
+    IMMEDIATELY_RIGHT_OF,
+    DISTANCE_EQ,
+    AT_HOUSE_1_BASED,
+    NOT_AT_HOUSE_1_BASED,
+)
+BINARY_TRANSLATION_OPS: Tuple[str, ...] = (
+    SAME_ENTITY,
+    NOT_SAME_ENTITY,
+    ADJACENT,
+    ANYWHERE_LEFT_OF,
+    ANYWHERE_RIGHT_OF,
+    IMMEDIATELY_LEFT_OF,
+    IMMEDIATELY_RIGHT_OF,
+)
+DISTANCE_TRANSLATION_OPS: Tuple[str, ...] = (DISTANCE_EQ,)
+POSITION_TRANSLATION_OPS: Tuple[str, ...] = (
+    AT_HOUSE_1_BASED,
+    NOT_AT_HOUSE_1_BASED,
+)
+
+TRANSLATION_TO_CANONICAL: Dict[str, str] = {
+    SAME_ENTITY: "eq",
+    NOT_SAME_ENTITY: "neq",
+    ADJACENT: "adjacent",
+    ANYWHERE_LEFT_OF: "left_of",
+    ANYWHERE_RIGHT_OF: "right_of",
+    IMMEDIATELY_LEFT_OF: "immediately_left_of",
+    IMMEDIATELY_RIGHT_OF: "immediately_right_of",
+    DISTANCE_EQ: "distance_eq",
+    AT_HOUSE_1_BASED: "pos_eq",
+    NOT_AT_HOUSE_1_BASED: "pos_neq",
+}
+CANONICAL_TO_TRANSLATION: Dict[str, str] = {
+    v: k for k, v in TRANSLATION_TO_CANONICAL.items()
+}
+
+# Tolerated legacy/alias operator tokens mapped into the compact vocabulary.
+_OP_ALIASES: Dict[str, str] = {
+    "eq": SAME_ENTITY,
+    "neq": NOT_SAME_ENTITY,
+    "left_of": ANYWHERE_LEFT_OF,
+    "right_of": ANYWHERE_RIGHT_OF,
+    "pos_eq": AT_HOUSE_1_BASED,
+    "pos_neq": NOT_AT_HOUSE_1_BASED,
+    "at_house": AT_HOUSE_1_BASED,
+    **{op: op for op in TRANSLATION_OPS},
+}
+
+_POS_HEADER_RE = re.compile(
+    r"puzzle\s+with\s+(\d+)\s+positions\s+numbered\s+1\s+to\s+(\d+)",
+    re.IGNORECASE,
+)
+_CAT_LINE_RE = re.compile(r"^\s*-\s*([A-Za-z][A-Za-z0-9_ ]*?)\s*:\s*(.+?)\s*$")
+_CLUE_LINE_RE = re.compile(r"^\s*(?:\[(\d+)\]|(\d+)\.)\s+(.*\S)\s*$")
+
+
+class HeaderParseError(ValueError):
+    """Raised when a prompt lacks a deterministically parseable puzzle header."""
+
+
+class TranslationError(ValueError):
+    """Structured compact-translation validation error."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        details: Optional[Mapping[str, Any]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = str(code)
+        self.message = str(message)
+        self.details = dict(details or {})
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"code": self.code, "message": self.message, "details": self.details}
+
+
+@dataclass(frozen=True)
+class CategorySpec:
+    name: str          # canonical category name used by compiler/truth table
+    display_name: str  # exact label shown in the prompt/header
+    values: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PuzzleHeader:
+    num_positions: int
+    position_base: int
+    categories: Tuple[CategorySpec, ...]
+    clues: Tuple[str, ...]
+    raw_prompt: str = ""
+    source: str = "header"
+
+    def category_map(self) -> Dict[str, CategorySpec]:
+        return {cat.name: cat for cat in self.categories}
+
+    def entity_pairs(self) -> List[str]:
+        """Exact valid ``"Category:value"`` pairs for this header."""
+        return [
+            f"{cat.display_name}:{value}"
+            for cat in self.categories
+            for value in cat.values
+        ]
+
+    def entity_mode(self) -> str:
+        """Use bare entity values when globally unique, else Category:value pairs."""
+        all_values = [value for cat in self.categories for value in cat.values]
+        keys = [_norm_key(value) for value in all_values]
+        if (
+            len(keys) == len(set(keys))
+            and all(":" not in value and "=" not in value for value in all_values)
+        ):
+            return "value"
+        return "pair"
+
+    def entity_strings(self) -> List[str]:
+        """Strict enum strings used by the per-puzzle translation schema."""
+        if self.entity_mode() == "value":
+            return [value for cat in self.categories for value in cat.values]
+        return self.entity_pairs()
+
+    def format_entity(self, canonical_name: str, value: str) -> str:
+        if self.entity_mode() == "value":
+            return str(value)
+        return f"{self.display_for(canonical_name)}:{value}"
+
+    def display_for(self, canonical_name: str) -> str:
+        for cat in self.categories:
+            if cat.name == canonical_name:
+                return cat.display_name
+        return canonical_name
+
+    def cid_for_clue(self, clue: str) -> Optional[int]:
+        normalized = _norm_text(clue)
+        for idx, candidate in enumerate(self.clues, 1):
+            if _norm_text(candidate) == normalized:
+                return idx
+        return None
+
+
+def _norm_text(text: Any) -> str:
+    return " ".join(str(text or "").strip().casefold().split())
+
+
+def _norm_key(text: Any) -> str:
+    return re.sub(r"[\s\-]+", "_", _norm_text(text))
+
+
+def _parse_header_lines(
+    prompt: str,
+    *,
+    fallback_num_positions: Optional[int] = None,
+    fallback_categories: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> PuzzleHeader:
+    text = str(prompt or "")
+    lines = text.splitlines()
+    num_positions: Optional[int] = None
+    m_pos = _POS_HEADER_RE.search(text)
+    if m_pos:
+        a, b = int(m_pos.group(1)), int(m_pos.group(2))
+        if a != b:
+            raise HeaderParseError(
+                f"inconsistent position range {a}..{b} in puzzle header"
+            )
+        num_positions = a
+    elif fallback_num_positions is not None:
+        num_positions = int(fallback_num_positions)
+
+    raw_categories: List[Tuple[str, List[str]]] = []
+    clues: List[str] = []
+    in_clues = False
+    for line in lines:
+        stripped = line.strip()
+        if _norm_text(stripped).rstrip(":") == "clues":
+            in_clues = True
+            continue
+        if not in_clues:
+            m_cat = _CAT_LINE_RE.match(line)
+            if m_cat:
+                label = m_cat.group(1).strip()
+                values = [
+                    item.strip()
+                    for item in m_cat.group(2).split(",")
+                    if item.strip()
+                ]
+                if values:
+                    raw_categories.append((label, values))
+            continue
+        m_clue = _CLUE_LINE_RE.match(line)
+        if m_clue:
+            clue_text = m_clue.group(3).strip()
+            if clue_text:
+                clues.append(clue_text)
+
+    if not raw_categories and fallback_categories:
+        for cat in fallback_categories:
+            if not isinstance(cat, Mapping):
+                continue
+            label = str(cat.get("name", "")).strip()
+            vals = [str(v).strip() for v in cat.get("values", []) if str(v).strip()]
+            if label and vals:
+                raw_categories.append((label, vals))
+
+    if num_positions is None and raw_categories:
+        lengths = {len(vals) for _, vals in raw_categories}
+        if len(lengths) == 1:
+            num_positions = next(iter(lengths))
+
+    if not num_positions or num_positions < 2:
+        raise HeaderParseError("could not parse num_positions >= 2 from puzzle prompt")
+    if not raw_categories:
+        raise HeaderParseError("could not parse categories/values from puzzle prompt")
+    if not clues:
+        raise HeaderParseError("could not parse numbered clues from puzzle prompt")
+
+    categories: List[CategorySpec] = []
+    seen_names: set[str] = set()
+    seen_values: set[str] = set()
+    for label, values in raw_categories:
+        canonical = _norm_key(label)
+        if canonical in seen_names:
+            raise HeaderParseError(f"duplicate category {label!r} in puzzle header")
+        if len(values) != num_positions:
+            raise HeaderParseError(
+                f"category {label!r} has {len(values)} values but num_positions={num_positions}"
+            )
+        cleaned: List[str] = []
+        for value in values:
+            if value in cleaned:
+                raise HeaderParseError(
+                    f"category {label!r} has duplicate value {value!r}"
+                )
+            cleaned.append(value)
+        # Entity pairs use the display label; values stay exact.
+        categories.append(
+            CategorySpec(name=canonical, display_name=label, values=tuple(cleaned))
+        )
+        seen_names.add(canonical)
+        seen_values.update(_norm_key(v) for v in cleaned)
+
+    return PuzzleHeader(
+        num_positions=int(num_positions),
+        position_base=1,
+        categories=tuple(categories),
+        clues=tuple(clues),
+        raw_prompt=text,
+        source="header",
+    )
+
+
+def parse_puzzle_header(
+    prompt: str,
+    *,
+    fallback_num_positions: Optional[int] = None,
+    fallback_categories: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> PuzzleHeader:
+    """Deterministically parse a structured ZebraLogic prompt header.
+
+    The structured header is expected for evaluation puzzles.  ``fallback_*``
+    parameters support callers that already hold the parsed puzzle spec; if
+    the prompt truly lacks a structured header and no fallback is supplied,
+    :class:`HeaderParseError` is raised (a model-backed header extractor can
+    be layered by the caller as a last-resort fallback).
+    """
+    try:
+        return _parse_header_lines(
+            prompt,
+            fallback_num_positions=fallback_num_positions,
+            fallback_categories=fallback_categories,
+        )
+    except HeaderParseError:
+        # Fallback: allow a header that starts with the categories block and
+        # numbered clues without the leading position sentence.
+        lines = str(prompt or "").splitlines()
+        clues: List[str] = []
+        cats: List[Dict[str, Any]] = []
+        in_clues = False
+        for line in lines:
+            stripped = line.strip()
+            if _norm_text(stripped).rstrip(":") == "clues":
+                in_clues = True
+                continue
+            if not in_clues:
+                m_cat = _CAT_LINE_RE.match(line)
+                if m_cat:
+                    vals = [v.strip() for v in m_cat.group(2).split(",") if v.strip()]
+                    if vals:
+                        cats.append({"name": m_cat.group(1).strip(), "values": vals})
+                continue
+            m_clue = _CLUE_LINE_RE.match(line)
+            if m_clue:
+                clues.append(m_clue.group(3).strip())
+        if cats and clues:
+            return _parse_header_lines(
+                "ZebraLogic puzzle with "
+                f"{len(cats[0]['values'])} positions numbered 1 to "
+                f"{len(cats[0]['values'])}.\n"
+                "Clues:\n" + "\n".join(f"[{i}] {c}" for i, c in enumerate(clues, 1)),
+            )
+        raise
+
+
+def number_clues(header: PuzzleHeader) -> List[str]:
+    return [f"[{i}] {clue}" for i, clue in enumerate(header.clues, 1)]
+
+
+def build_translation_prompt(header: PuzzleHeader) -> str:
+    """Compact model prompt with ``[cid]`` clue numbering and op examples."""
+    lines = [
+        f"ZebraLogic puzzle with {header.num_positions} positions numbered 1 to {header.num_positions}.",
+        f"There are {len(header.categories)} categories. Every category uses each of its {header.num_positions} values exactly once:",
+    ]
+    for cat in header.categories:
+        lines.append(f"- {cat.display_name}: {', '.join(cat.values)}")
+    lines.append("Clues (the number in brackets is cid):")
+    lines.extend(number_clues(header))
+    mode = header.entity_mode()
+    if mode == "value":
+        entity_rule = "exact entity value from the categories, e.g. \"red\""
+    else:
+        entity_rule = "exact \"Category:value\" pair, e.g. \"Color:red\""
+    # Format-only examples use placeholder names that are not valid entries in
+    # any puzzle enum so the host cannot copy example entities as answers.
+    c0 = header.categories[0]
+    c1 = header.categories[1] if len(header.categories) > 1 else c0
+    if mode == "value":
+        ex_a, ex_b = "VALUE_A", "VALUE_B"
+    else:
+        ex_a = f"{c0.display_name}:VALUE_A"
+        ex_b = f"{c1.display_name}:VALUE_B"
+    ex_json_a = json.dumps(ex_a)
+    ex_json_b = json.dumps(ex_b)
+    lines.extend([
+        "Translate every clue into one compact JSON constraint. Output only {\"constraints\":[...]}.",
+        f"Fields: cid (clue number), op, a/b ({entity_rule}), k (1-based house number or distance).",
+        "Operators (left/right are from a to b): same_entity = same position (with); not_same_entity = different positions (not with); "
+        "anywhere_left_of = a is somewhere left of b; anywhere_right_of = a is somewhere right of b; "
+        "immediately_left_of = a is directly one position left of b (a+1=b); immediately_right_of = a is directly one position right of b (a=b+1); "
+        "adjacent = next to (distance 1 either way); distance_eq = exactly k positions apart; "
+        "at_house_1_based = a is at house position k (positions are 1 to N); not_at_house_1_based = a is not at house position k.",
+        "Example clue wording -> JSON (format only; VALUE_A/VALUE_B are placeholders):",
+        f"- \"The VALUE_A {c0.display_name.lower()} is somewhere to the left of the VALUE_B {c1.display_name.lower()}.\" -> "
+        f"{{\"cid\":1,\"op\":\"anywhere_left_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {c0.display_name.lower()} is immediately to the left of the VALUE_B {c1.display_name.lower()}.\" -> "
+        f"{{\"cid\":2,\"op\":\"immediately_left_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {c0.display_name.lower()} is immediately to the right of the VALUE_B {c1.display_name.lower()}.\" -> "
+        f"{{\"cid\":3,\"op\":\"immediately_right_of\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {c0.display_name.lower()} is with the VALUE_B {c1.display_name.lower()}.\" -> "
+        f"{{\"cid\":4,\"op\":\"same_entity\",\"a\":{ex_json_a},\"b\":{ex_json_b}}}",
+        f"- \"The VALUE_A {c0.display_name.lower()} is in position 1.\" -> "
+        f"{{\"cid\":5,\"op\":\"at_house_1_based\",\"a\":{ex_json_a},\"k\":1}}",
+        "Note: anywhere_left_of is NOT immediately_left_of; choose immediately_right_of when a is to the right of b. "
+        "Emit exactly one constraint for every clue with its matching cid (1..N), compact single-line JSON only.",
+    ])
+    return "\n".join(lines)
+
+
+def _entity_pairs_enum(header: PuzzleHeader) -> List[str]:
+    return header.entity_strings()
+
+
+def _op_variant(
+    header: PuzzleHeader,
+    op: str,
+    cids: Sequence[int],
+    entities: Sequence[str],
+) -> Dict[str, Any]:
+    props: Dict[str, Any] = {
+        "cid": {"type": "integer", "enum": list(cids)},
+        "op": {"const": op},
+        "a": {"type": "string", "enum": list(entities)},
+    }
+    required = ["cid", "op", "a"]
+    if op in BINARY_TRANSLATION_OPS or op in DISTANCE_TRANSLATION_OPS:
+        props["b"] = {"type": "string", "enum": list(entities)}
+        required.append("b")
+    if op in POSITION_TRANSLATION_OPS:
+        props["k"] = {
+            "type": "integer",
+            "enum": list(range(1, header.num_positions + 1)),
+        }
+        required.append("k")
+    elif op in DISTANCE_TRANSLATION_OPS:
+        props["k"] = {
+            "type": "integer",
+            "enum": list(range(1, max(2, header.num_positions))),
+        }
+        required.append("k")
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": required,
+        "properties": props,
+    }
+
+
+def build_translation_schema(
+    header: PuzzleHeader,
+    *,
+    cids: Optional[Sequence[int]] = None,
+    max_clauses: int = 128,
+) -> Dict[str, Any]:
+    """Compile the compact per-puzzle Constrained JSON schema.
+
+    Strict enums mask out hallucinated entity spellings and out-of-range
+    clue ids / houses during XGrammar decoding.
+    """
+    all_cids = list(range(1, len(header.clues) + 1))
+    if cids is None:
+        used_cids = all_cids
+    else:
+        used_cids = sorted({int(c) for c in cids if 1 <= int(c) <= len(header.clues)})
+        if not used_cids:
+            raise ValueError("repair schema requires at least one valid cid")
+    entities = _entity_pairs_enum(header)
+    variants = [
+        _op_variant(header, op, used_cids, entities) for op in TRANSLATION_OPS
+    ]
+    max_items = min(max(1, int(max_clauses)), max(1, len(used_cids)))
+    schema: Dict[str, Any] = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": TRANSLATION_SCHEMA_ID,
+        "title": "ONB Logic Copilot Compact Translation AST v2",
+        "description": (
+            "Compact per-puzzle clue-id constraint AST. Python attaches the "
+            "parsed categories table and maps cid -> source_clue."
+        ),
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["constraints"],
+        "properties": {
+            "constraints": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": max_items,
+                "items": {"$ref": "#/$defs/constraint"},
+            }
+        },
+        "$defs": {
+            "constraint": {"anyOf": variants},
+        },
+    }
+    return schema
+
+
+def build_repair_schema(
+    header: PuzzleHeader,
+    target_cids: Sequence[int],
+    *,
+    max_clauses: int = 128,
+) -> Dict[str, Any]:
+    return build_translation_schema(header, cids=target_cids, max_clauses=max_clauses)
+
+
+def translation_schema_summary(header: PuzzleHeader) -> Dict[str, Any]:
+    return {
+        "schema": TRANSLATION_SCHEMA_VERSION,
+        "fields": ["cid", "op", "a", "b", "k"],
+        "operators": list(TRANSLATION_OPS),
+        "num_positions": header.num_positions,
+        "num_categories": len(header.categories),
+        "num_entities": sum(len(c.values) for c in header.categories),
+        "num_clues": len(header.clues),
+        "entity_mode": header.entity_mode(),
+        "entity_enum": header.entity_strings(),
+        "cid_enum": list(range(1, len(header.clues) + 1)),
+        "source_clue_in_schema": False,
+        "categories_in_schema": False,
+        "position_normalization": "at_house_1_based k -> canonical pos_eq position k-1 (0-indexed)",
+    }
+
+
+def is_canonical_ast(obj: Any) -> bool:
+    if not isinstance(obj, Mapping):
+        return False
+    if not {"num_positions", "categories", "constraints"}.issubset(obj.keys()):
+        return False
+    constraints = obj.get("constraints")
+    if not isinstance(constraints, list) or not constraints:
+        return False
+    return any(
+        isinstance(c, Mapping) and "source_clue" in c for c in constraints
+    )
+
+
+def is_compact_translation(obj: Any) -> bool:
+    if not isinstance(obj, Mapping):
+        return False
+    if is_canonical_ast(obj):
+        return False
+    if "constraints" not in obj:
+        return False
+    constraints = obj.get("constraints")
+    if not isinstance(constraints, list) or not constraints:
+        return False
+    return any(isinstance(c, Mapping) and "cid" in c for c in constraints)
+
+
+def _category_lookup(header: PuzzleHeader) -> Dict[str, CategorySpec]:
+    lookup: Dict[str, CategorySpec] = {}
+    for cat in header.categories:
+        for candidate in (cat.name, cat.display_name):
+            lookup[_norm_text(candidate)] = cat
+            lookup[_norm_key(candidate)] = cat
+    return lookup
+
+
+def _value_lookup(cat: CategorySpec) -> Dict[str, str]:
+    lookup: Dict[str, str] = {}
+    for value in cat.values:
+        lookup[value] = value
+        lookup[_norm_text(value)] = value
+        lookup[_norm_key(value)] = value
+    return lookup
+
+
+def resolve_entity(
+    raw_entity: Any,
+    header: PuzzleHeader,
+    *,
+    path: str = "",
+) -> Tuple[str, str, str]:
+    """Resolve a compact entity reference to ``(category, value, display_pair)``.
+
+    Accepts ``"Category:value"`` (case/whitespace/underscore tolerant) and an
+    unambiguous value-only reference.  Returns canonical category/value plus
+    the display pair rendered for diagnostics/repair prompts.
+    """
+    if not isinstance(raw_entity, str) or not raw_entity.strip():
+        raise TranslationError(
+            "invalid_entity",
+            f"{path} must be a non-empty entity string",
+            {"path": path, "entity": raw_entity},
+        )
+    text = raw_entity.strip()
+    cat_lookup = _category_lookup(header)
+    raw_cat = ""
+    raw_val = text
+    if ":" in text:
+        raw_cat, raw_val = text.split(":", 1)
+        raw_cat = raw_cat.strip()
+        raw_val = raw_val.strip()
+    elif "=" in text:
+        raw_cat, raw_val = text.split("=", 1)
+        raw_cat = raw_cat.strip()
+        raw_val = raw_val.strip()
+
+    if raw_cat:
+        cat = cat_lookup.get(_norm_text(raw_cat)) or cat_lookup.get(_norm_key(raw_cat))
+        if cat is None:
+            raise TranslationError(
+                "unknown_symbol",
+                f"unknown category {raw_cat!r} in {path}",
+                {"path": path, "category": raw_cat, "value": raw_val},
+            )
+        values = _value_lookup(cat)
+        value = values.get(raw_val) or values.get(_norm_text(raw_val)) or values.get(_norm_key(raw_val))
+        if value is None:
+            raise TranslationError(
+                "unknown_symbol",
+                f"unknown value {raw_val!r} for category {cat.display_name!r} in {path}",
+                {"path": path, "category": cat.display_name, "value": raw_val},
+            )
+        return cat.name, value, header.format_entity(cat.name, value)
+
+    # Value-only fallback: accept only an unambiguous match across categories.
+    val_norm = _norm_key(raw_val)
+    matches: List[Tuple[CategorySpec, str]] = []
+    for cat in header.categories:
+        for value in cat.values:
+            if value == raw_val or _norm_text(value) == _norm_text(raw_val) or _norm_key(value) == val_norm:
+                matches.append((cat, value))
+    unique = {(cat.name, value): (cat, value) for cat, value in matches}
+    if len(unique) == 1:
+        cat, value = next(iter(unique.values()))
+        return cat.name, value, header.format_entity(cat.name, value)
+    raise TranslationError(
+        "unknown_symbol" if not unique else "ambiguous_symbol",
+        f"could not resolve entity {raw_entity!r} in {path}",
+        {"path": path, "entity": raw_entity, "matches": len(unique)},
+    )
+
+
+def normalize_compact_constraint(
+    node: Any,
+    header: PuzzleHeader,
+    *,
+    index: int,
+    allowed_cids: Optional[Sequence[int]] = None,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Return ``(canonical_constraint, compact_constraint)`` for one node."""
+    path = f"constraints[{index}]"
+    if not isinstance(node, Mapping):
+        raise TranslationError("invalid_constraint", f"{path} must be an object", {"path": path})
+    allowed_keys = {"cid", "op", "a", "b", "k"}
+    extra = sorted(set(node.keys()) - allowed_keys)
+    if extra:
+        raise TranslationError(
+            "unknown_field",
+            f"{path} has unknown field(s): {extra}",
+            {"path": path, "unknown_fields": extra},
+        )
+    if "cid" not in node:
+        raise TranslationError("missing_field", f"{path}.cid is required", {"path": path})
+    cid_raw = node.get("cid")
+    if isinstance(cid_raw, bool):
+        raise TranslationError("invalid_cid", f"{path}.cid must be an integer", {"path": path})
+    try:
+        cid = int(cid_raw)
+    except (TypeError, ValueError):
+        raise TranslationError(
+            "invalid_cid", f"{path}.cid must be an integer", {"path": path, "cid": cid_raw}
+        )
+    if not (1 <= cid <= len(header.clues)):
+        raise TranslationError(
+            "cid_out_of_range",
+            f"{path}.cid={cid} outside 1..{len(header.clues)}",
+            {"path": path, "cid": cid, "num_clues": len(header.clues)},
+        )
+    if allowed_cids is not None and cid not in set(int(c) for c in allowed_cids):
+        raise TranslationError(
+            "cid_not_targeted",
+            f"{path}.cid={cid} is not in repair target set",
+            {"path": path, "cid": cid, "target_cids": sorted(int(c) for c in allowed_cids)},
+        )
+    op_raw = node.get("op")
+    if not isinstance(op_raw, str):
+        raise TranslationError("invalid_operator", f"{path}.op must be a string", {"path": path})
+    op = _OP_ALIASES.get(op_raw.strip())
+    if op is None:
+        # Tolerate case/space variants of the self-explanatory names.
+        op = _OP_ALIASES.get(_norm_key(op_raw))
+    if op is None:
+        raise TranslationError(
+            "invalid_operator",
+            f"{path}.op={op_raw!r} is not a supported translation operator",
+            {"path": path, "op": op_raw, "supported": list(TRANSLATION_OPS)},
+        )
+    canonical_op = TRANSLATION_TO_CANONICAL[op]
+
+    if "a" not in node:
+        raise TranslationError("missing_field", f"{path}.a is required", {"path": path})
+    cat_a, val_a, pair_a = resolve_entity(node.get("a"), header, path=f"{path}.a")
+    canonical: Dict[str, Any] = {
+        "source_clue": header.clues[cid - 1],
+        "op": canonical_op,
+        "category_a": cat_a,
+        "value_a": val_a,
+    }
+    compact: Dict[str, Any] = {
+        "cid": cid,
+        "op": op,
+        "a": pair_a,
+    }
+
+    if op in BINARY_TRANSLATION_OPS or op in DISTANCE_TRANSLATION_OPS:
+        if "b" not in node:
+            raise TranslationError("missing_field", f"{path}.b is required", {"path": path})
+        cat_b, val_b, pair_b = resolve_entity(node.get("b"), header, path=f"{path}.b")
+        canonical["category_b"] = cat_b
+        canonical["value_b"] = val_b
+        compact["b"] = pair_b
+    if op in POSITION_TRANSLATION_OPS:
+        if "k" not in node:
+            raise TranslationError("missing_field", f"{path}.k is required", {"path": path})
+        k_raw = node.get("k")
+        if isinstance(k_raw, bool) or not isinstance(k_raw, int):
+            raise TranslationError("invalid_position", f"{path}.k must be an integer", {"path": path, "k": k_raw})
+        if not (1 <= int(k_raw) <= header.num_positions):
+            raise TranslationError(
+                "position_out_of_range",
+                f"{path}.k={k_raw} outside 1..{header.num_positions}",
+                {"path": path, "k": k_raw, "num_positions": header.num_positions},
+            )
+        canonical["position"] = int(k_raw) - 1  # normalize 1-based -> 0-based
+        compact["k"] = int(k_raw)
+    if op in DISTANCE_TRANSLATION_OPS:
+        if "k" not in node:
+            raise TranslationError("missing_field", f"{path}.k is required", {"path": path})
+        k_raw = node.get("k")
+        if isinstance(k_raw, bool) or not isinstance(k_raw, int):
+            raise TranslationError("invalid_distance", f"{path}.k must be an integer", {"path": path, "k": k_raw})
+        if not (1 <= int(k_raw) <= header.num_positions - 1):
+            raise TranslationError(
+                "distance_out_of_range",
+                f"{path}.k={k_raw} outside 1..{header.num_positions - 1}",
+                {"path": path, "k": k_raw, "num_positions": header.num_positions},
+            )
+        canonical["distance"] = int(k_raw)
+        compact["k"] = int(k_raw)
+    # Reject stray b/k fields for operators that do not take them.
+    if op in POSITION_TRANSLATION_OPS:
+        if "b" in node:
+            raise TranslationError("unknown_field", f"{path} operator {op!r} does not take b", {"path": path})
+    elif op in BINARY_TRANSLATION_OPS:
+        if "k" in node:
+            raise TranslationError("unknown_field", f"{path} operator {op!r} does not take k", {"path": path})
+    return canonical, compact
+
+
+def normalize_compact_ast(
+    compact_ast: Mapping[str, Any],
+    header: PuzzleHeader,
+    *,
+    allowed_cids: Optional[Sequence[int]] = None,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Convert a compact translation document into a canonical verifier AST.
+
+    Returns ``(canonical_ast, metadata)`` where metadata records the normalized
+    compact constraints, present/missing clue ids and dropped exact duplicates.
+    """
+    if not isinstance(compact_ast, Mapping):
+        raise TranslationError("invalid_ast", "compact translation must be a JSON object")
+    extra_top = sorted(set(compact_ast.keys()) - {"constraints"})
+    if extra_top:
+        raise TranslationError(
+            "unknown_field",
+            f"compact translation has unknown top-level field(s): {extra_top}",
+            {"unknown_fields": extra_top},
+        )
+    constraints = compact_ast.get("constraints")
+    if not isinstance(constraints, list) or not constraints:
+        raise TranslationError("missing_constraints", "constraints must be a non-empty list", {})
+    if len(constraints) > 128:
+        raise TranslationError("too_many_constraints", "constraints exceed 128", {"count": len(constraints)})
+
+    canonical_nodes: List[Dict[str, Any]] = []
+    compact_nodes: List[Dict[str, Any]] = []
+    seen_exact: set[str] = set()
+    duplicates = 0
+    for idx, node in enumerate(constraints):
+        canonical, compact = normalize_compact_constraint(
+            node, header, index=idx, allowed_cids=allowed_cids
+        )
+        marker = json.dumps(compact, sort_keys=True, separators=(",", ":"))
+        if marker in seen_exact:
+            duplicates += 1
+            continue
+        seen_exact.add(marker)
+        canonical_nodes.append(canonical)
+        compact_nodes.append(compact)
+
+    present_cids = sorted({int(c["cid"]) for c in compact_nodes})
+    all_cids = list(range(1, len(header.clues) + 1))
+    missing_cids = [cid for cid in all_cids if cid not in set(present_cids)]
+    ast = {
+        "num_positions": header.num_positions,
+        "position_base": 0,
+        "categories": [
+            {"name": cat.name, "values": list(cat.values)}
+            for cat in header.categories
+        ],
+        "constraints": canonical_nodes,
+    }
+    metadata = {
+        "translation_schema": TRANSLATION_SCHEMA_VERSION,
+        "compact_constraints": compact_nodes,
+        "present_cids": present_cids,
+        "missing_cids": missing_cids,
+        "dropped_duplicate_constraints": duplicates,
+        "num_constraints": len(canonical_nodes),
+        "clue_id_map": {cid: header.clues[cid - 1] for cid in present_cids},
+    }
+    return ast, metadata
+
+
+def build_repair_prompt(
+    header: PuzzleHeader,
+    target_cids: Sequence[int],
+    parsed_by_cid: Mapping[int, Mapping[str, Any]],
+) -> str:
+    """Targeted repair prompt containing only the selected cid clues."""
+    lines = [
+        f"ZebraLogic constraint repair for {header.num_positions} positions numbered 1 to {header.num_positions}.",
+        "Fix ONLY these clue ids so each JSON constraint matches its clue:",
+    ]
+    for cid in sorted({int(c) for c in target_cids}):
+        clue = header.clues[cid - 1]
+        parsed = parsed_by_cid.get(cid)
+        parsed_text = (
+            json.dumps(parsed, sort_keys=True, separators=(",", ":"))
+            if parsed is not None else "(missing)"
+        )
+        lines.append(f"[{cid}] {clue}")
+        lines.append(f"  parsed: {parsed_text}")
+    lines.extend([
+        "Output only {\"constraints\":[...]} with a corrected compact constraint for each listed cid.",
+        "Operators (left/right from a to b): same_entity = same position; not_same_entity = different positions; "
+        "anywhere_left_of = a somewhere left of b; anywhere_right_of = a somewhere right of b; "
+        "immediately_left_of = a directly left of b; immediately_right_of = a directly right of b; "
+        "adjacent = next to; distance_eq = k positions apart; at_house_1_based = a at house k; not_at_house_1_based = a not at house k.",
+        (
+            "a/b use exact entity values from the allowed schema; positions are 1 to N."
+            if header.entity_mode() == "value"
+            else "a/b use \"Category:value\" pairs from the allowed schema; positions are 1 to N."
+        ),
+    ])
+    return "\n".join(lines)
+
+
+__all__ = [
+    "TRANSLATION_OPS",
+    "BINARY_TRANSLATION_OPS",
+    "DISTANCE_TRANSLATION_OPS",
+    "POSITION_TRANSLATION_OPS",
+    "TRANSLATION_TO_CANONICAL",
+    "CANONICAL_TO_TRANSLATION",
+    "TRANSLATION_SCHEMA_VERSION",
+    "TRANSLATION_SCHEMA_ID",
+    "HeaderParseError",
+    "TranslationError",
+    "CategorySpec",
+    "PuzzleHeader",
+    "parse_puzzle_header",
+    "number_clues",
+    "build_translation_prompt",
+    "build_translation_schema",
+    "build_repair_schema",
+    "translation_schema_summary",
+    "is_canonical_ast",
+    "is_compact_translation",
+    "resolve_entity",
+    "normalize_compact_constraint",
+    "normalize_compact_ast",
+    "build_repair_prompt",
+]

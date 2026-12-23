@@ -10,4 +10,5 @@ __all__ = [
     "policy",
     "safety",
     "sensor",
+    "translation",
 ]

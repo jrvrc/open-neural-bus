@@ -138,8 +138,48 @@ def _schema_types(schema: Mapping[str, Any]) -> List[str]:
     return [str(value)]
 
 
-def validate_instance(value: Any, schema: Mapping[str, Any]) -> bool:
+def _lookup_local_ref(ref: Any, root: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
+    if not isinstance(ref, str) or not ref.startswith("#/"):
+        return None
+    cur: Any = root
+    for part in ref[2:].split("/"):
+        part = part.replace("~1", "/").replace("~0", "~")
+        if not isinstance(cur, Mapping):
+            return None
+        cur = cur.get(part)
+    return cur if isinstance(cur, Mapping) else None
+
+
+def validate_instance(
+    value: Any,
+    schema: Mapping[str, Any],
+    *,
+    _root: Optional[Mapping[str, Any]] = None,
+    _depth: int = 0,
+) -> bool:
     """Validate a decoded JSON value against the supported schema subset."""
+    if _depth > 64 or not isinstance(schema, Mapping):
+        return False
+    root = schema if _root is None else _root
+    if "$ref" in schema:
+        target = _lookup_local_ref(schema["$ref"], root)
+        if target is None or not validate_instance(
+            value, target, _root=root, _depth=_depth + 1
+        ):
+            return False
+    for combinator in ("anyOf", "oneOf"):
+        variants = schema.get(combinator)
+        if isinstance(variants, list):
+            matches = 0
+            for variant in variants:
+                if isinstance(variant, Mapping) and validate_instance(
+                    value, variant, _root=root, _depth=_depth + 1
+                ):
+                    matches += 1
+            if combinator == "anyOf" and matches < 1:
+                return False
+            if combinator == "oneOf" and matches != 1:
+                return False
     if "enum" in schema and value not in schema["enum"]:
         return False
     if "const" in schema and value != schema["const"]:
@@ -172,17 +212,24 @@ def validate_instance(value: Any, schema: Mapping[str, Any]) -> bool:
         additional = schema.get("additionalProperties", True)
         for key, item in value.items():
             if key in props:
-                if not validate_instance(item, props[key]):
+                if not validate_instance(
+                    item, props[key], _root=root, _depth=_depth + 1
+                ):
                     return False
             elif additional is False:
                 return False
             elif isinstance(additional, dict):
-                if not validate_instance(item, additional):
+                if not validate_instance(
+                    item, additional, _root=root, _depth=_depth + 1
+                ):
                     return False
     if isinstance(value, list):
         items = schema.get("items")
         if isinstance(items, dict):
-            if not all(validate_instance(v, items) for v in value):
+            if not all(
+                validate_instance(v, items, _root=root, _depth=_depth + 1)
+                for v in value
+            ):
                 return False
         if "minItems" in schema and len(value) < int(schema["minItems"]):
             return False
@@ -283,6 +330,7 @@ def _string_prefix_matches_enum(raw: str, allowed: Sequence[Any]) -> bool:
 class _PrefixParser:
     def __init__(self, schema: Mapping[str, Any]) -> None:
         self.schema = schema
+        self.root = schema
 
     def check(self, text: str) -> str:
         status, pos = self._parse_value(text, 0, self.schema)
@@ -299,6 +347,11 @@ class _PrefixParser:
         return "invalid"
 
     def _variants(self, schema: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+        if "$ref" in schema:
+            target = _lookup_local_ref(schema["$ref"], self.root)
+            if target is None:
+                return [{"type": "never"}]
+            return self._variants(target)
         variants: List[Mapping[str, Any]] = []
         if "anyOf" in schema and isinstance(schema["anyOf"], list):
             variants.extend(schema["anyOf"])
@@ -639,10 +692,17 @@ class _XGrammarMask:
                 compiler = xgr.GrammarCompiler(tok_info)
                 try:
                     compiled = compiler.compile_json_schema(
-                        schema_text, any_whitespace=False
+                        schema_text,
+                        any_whitespace=False,
+                        separators=(",", ":"),
                     )
                 except TypeError:  # pragma: no cover - older xgrammar fallback
-                    compiled = compiler.compile_json_schema(schema_text)
+                    try:
+                        compiled = compiler.compile_json_schema(
+                            schema_text, any_whitespace=False
+                        )
+                    except TypeError:
+                        compiled = compiler.compile_json_schema(schema_text)
                 self._compile_ms = (_time.perf_counter() - t0) * 1000.0
                 _XGRAMMAR_COMPILED_CACHE[cache_key] = compiled
                 _XGRAMMAR_CACHE_STATS["compile_calls"] += 1

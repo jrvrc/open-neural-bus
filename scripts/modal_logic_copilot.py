@@ -26,7 +26,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 REPORT_LOCAL = REPO_ROOT / "examples" / "logic_copilot" / "eval" / "benchmark_qwen2.5_1.5b_modal.json"
 OUT_DIR = Path("/out/logic_copilot_benchmark")
-ESTIMATED_USD = 0.50
+ESTIMATED_USD = 0.25
+TASK_RUN_CAP_USD = 0.25
 
 _HF_VOLUME = modal.Volume.from_name("onb-hf-cache", create_if_missing=True)
 _OUT_VOLUME = modal.Volume.from_name("onb-moe-out", create_if_missing=True)
@@ -95,7 +96,7 @@ def run_logic_benchmark() -> dict:
             "--baseline", "direct,cot",
             "--sizes", "3x3,4x4,5x5,5x6,6x6",
             "--per-size", "1",
-            "--max-new-tokens", "1536",
+            "--max-new-tokens", "1024",
             "--baseline-max-new-tokens", "384",
             "--out-json", str(out_json),
             "--out-md", str(out_md),
@@ -147,6 +148,8 @@ def main() -> None:
             f"refusing to launch: used {used} + estimated {ESTIMATED_USD} "
             f">= effective cap {effective_limit}"
         )
+    if ESTIMATED_USD > TASK_RUN_CAP_USD:
+        raise SystemExit("refusing to launch: estimated run exceeds task cap $0.25")
     result = run_logic_benchmark.remote()
     REPORT_LOCAL.parent.mkdir(parents=True, exist_ok=True)
     REPORT_LOCAL.write_text(
@@ -159,10 +162,15 @@ def main() -> None:
     usd = round(max(0.02, mins * 0.04), 2)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     report = result["report"]
+    repair = report['copilot'].get('repair_hops', {})
+    tokens = report['copilot'].get('generated_tokens', {})
     summary = (
-        f"logic_copilot benchmark: copilot={report['copilot']['correct']}/"
+        f"logic_copilot compact-v2 benchmark: copilot={report['copilot']['correct']}/"
         f"{report['copilot']['n']} ({100.0 * report['copilot']['accuracy']:.1f}%), "
         f"taxonomy={report['copilot']['failure_taxonomy']}, "
+        f"initial={report['copilot'].get('initial_statuses')}, "
+        f"repair_hops={repair.get('total')}, "
+        f"tokens_mean={round(float(tokens.get('mean', 0.0)), 1)}, "
         f"baselines={ {k: round(v['accuracy'], 3) for k, v in report.get('baselines', {}).items()} }, "
         f"idle_fpr={report.get('idle_fpr', {}).get('false_fire_rate') if report.get('idle_fpr') else None}"
     )

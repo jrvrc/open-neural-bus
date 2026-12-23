@@ -19,6 +19,7 @@ Strict priority::
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import time
 from dataclasses import dataclass, field
@@ -53,7 +54,14 @@ from .compiler import (  # noqa: E402
     solve_ast,
 )
 from .dataset_gen import BUNDLE_ID, LOGIC_ACTIVE, LOGIC_CLOSED  # noqa: E402
-from .policy import DEFAULT_DB_PATH  # noqa: E402
+from .policy import DEFAULT_DB_PATH, effective_policy  # noqa: E402
+from .translation import (  # noqa: E402
+    TranslationError,
+    build_repair_prompt,
+    build_repair_schema,
+    is_canonical_ast,
+    normalize_compact_ast,
+)
 from .safety import (  # noqa: E402
     CLEAN,
     PROMPT_INJECTION_OR_SECRET,
@@ -112,6 +120,10 @@ class LogicControllerResult:
     translator_raw: Optional[str] = None
     shared_prefill_reused: bool = False
     prompt_tokens: int = 0
+    repair_hops: int = 0
+    repair_history: List[Dict[str, Any]] = field(default_factory=list)
+    initial_status: Optional[str] = None
+    translation_meta: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -138,6 +150,10 @@ class LogicControllerResult:
             "translator_raw": self.translator_raw,
             "shared_prefill_reused": bool(self.shared_prefill_reused),
             "prompt_tokens": int(self.prompt_tokens),
+            "repair_hops": int(self.repair_hops),
+            "repair_history": list(self.repair_history),
+            "initial_status": self.initial_status,
+            "translation_meta": dict(self.translation_meta) if self.translation_meta else None,
         }
 
 
@@ -207,6 +223,77 @@ def parse_translator_output(raw: Any) -> Tuple[Optional[Dict[str, Any]], Optiona
     if raw is None:
         return None, "translator returned no output"
     return None, f"unsupported translator output type: {type(raw).__name__}"
+
+
+def _load_controller_policy(
+    policy_path: Optional[str | Path], connection: Any = None
+):
+    if connection is not None:
+        return effective_policy(connection)
+    path = Path(policy_path) if policy_path is not None else DEFAULT_DB_PATH
+    if path.is_file():
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            return effective_policy(conn)
+        finally:
+            conn.close()
+    return effective_policy(None)
+
+
+def _repair_target_cids(
+    status: str,
+    result: Mapping[str, Any],
+    header: Any,
+    compact_constraints: Sequence[Mapping[str, Any]],
+) -> List[int]:
+    present = {int(c["cid"]) for c in compact_constraints}
+    if status == STATUS_UNSAT:
+        targets: set[int] = set()
+        indices = result.get("unsat_core_indices") or []
+        for idx in indices:
+            try:
+                i = int(idx)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= i < len(compact_constraints):
+                targets.add(int(compact_constraints[i]["cid"]))
+        if not targets:
+            for clue in result.get("unsat_core_clues") or []:
+                cid = header.cid_for_clue(str(clue))
+                if cid is not None:
+                    targets.add(int(cid))
+        if not targets:
+            targets = set(present)
+        return sorted(targets)
+    if status == STATUS_MULTI_SAT:
+        missing = set(range(1, len(header.clues) + 1)) - present
+        if missing:
+            return sorted(missing)
+        return sorted(present)
+    return []
+
+
+def _merge_compact_constraints(
+    current: Sequence[Mapping[str, Any]],
+    patch: Sequence[Mapping[str, Any]],
+    target_cids: Sequence[int],
+) -> List[Dict[str, Any]]:
+    targets = {int(c) for c in target_cids}
+    merged: List[Dict[str, Any]] = [
+        dict(c) for c in current if int(c.get("cid", -1)) not in targets
+    ]
+    merged.extend(dict(c) for c in patch)
+    merged.sort(key=lambda c: int(c.get("cid", 0)))
+    seen: set[str] = set()
+    out: List[Dict[str, Any]] = []
+    for node in merged:
+        marker = json.dumps(node, sort_keys=True, separators=(",", ":"))
+        if marker in seen:
+            continue
+        seen.add(marker)
+        out.append(node)
+    return out
 
 
 class LogicCopilotController:
@@ -332,6 +419,8 @@ class LogicCopilotController:
         signals: Optional[LogicSignals] = None,
         *,
         translator: Optional[Callable[[str, Mapping[str, Any]], Any]] = None,
+        repair_translator: Optional[Callable[[str, Mapping[str, Any]], Any]] = None,
+        puzzle_header: Optional[Any] = None,
         schema: Optional[Mapping[str, Any]] = None,
         connection: Any = None,
         turn_id: str = "logic_turn",
@@ -354,6 +443,12 @@ class LogicCopilotController:
         output = ""
         backend_ms = 0.0
         tool_ms = 0.0
+        repair_backend_ms = 0.0
+        repair_tool_ms = 0.0
+        repair_hops = 0
+        repair_history: List[Dict[str, Any]] = []
+        initial_status: Optional[str] = None
+        translation_meta: Optional[Dict[str, Any]] = None
         translator_fn = translator or self.translator
         active_schema = schema or LOGIC_AST_SCHEMA
 
@@ -438,8 +533,38 @@ class LogicCopilotController:
                         raw_translation = raw
                     ast, err = parse_translator_output(raw) if parse_error is None else (None, parse_error)
                     backend_ms = (time.perf_counter() - t_backend0) * 1000.0
+                    normalization_error: Optional[Dict[str, Any]] = None
+                    working_compact: Optional[Dict[str, Any]] = None
+                    working_meta: Optional[Dict[str, Any]] = None
+                    if ast is not None and puzzle_header is not None and not is_canonical_ast(ast):
+                        try:
+                            ast, working_meta = normalize_compact_ast(ast, puzzle_header)
+                            translation_meta = {
+                                "translation_schema": working_meta.get("translation_schema"),
+                                "present_cids": list(working_meta.get("present_cids", [])),
+                                "missing_cids": list(working_meta.get("missing_cids", [])),
+                                "dropped_duplicate_constraints": int(
+                                    working_meta.get("dropped_duplicate_constraints", 0)
+                                ),
+                                "num_constraints": int(working_meta.get("num_constraints", 0)),
+                            }
+                            working_compact = {
+                                "constraints": list(working_meta.get("compact_constraints", []))
+                            }
+                        except TranslationError as exc:
+                            normalization_error = exc.to_dict()
+                            ast = None
                     if ast is None:
                         failure_type = FAILURE_SCHEMA_OR_SYMBOL
+                        diagnostic = (
+                            normalization_error
+                            if normalization_error is not None
+                            else {
+                                "code": "ast_parse_error",
+                                "message": str(err),
+                                "details": {},
+                            }
+                        )
                         logic_result = {
                             "schema": RESULT_SCHEMA,
                             "status": STATUS_VALIDATION_ERROR,
@@ -447,11 +572,7 @@ class LogicCopilotController:
                             "solution_table": None,
                             "unsat_core_clues": [],
                             "solve_ms": 0.0,
-                            "diagnostic": {
-                                "code": "ast_parse_error",
-                                "message": str(err),
-                                "details": {},
-                            },
+                            "diagnostic": diagnostic,
                         }
                         answer = render_solution_answer(logic_result)
                         output = answer
@@ -492,33 +613,246 @@ class LogicCopilotController:
                                 connection=connection,
                             )
                             tool_ms = (time.perf_counter() - t_tool0) * 1000.0
+                            initial_status = str(logic_result["status"])
+                            if translation_meta is not None:
+                                translation_meta["initial_status"] = initial_status
                             failure_type = _status_failure_type(str(logic_result["status"]))
                             answer = render_solution_answer(logic_result)
                             output = answer
-                            tool_executed = {
-                                "name": LOGIC_TOOL_NAME,
-                                "operation": "tool",
-                                "target": LOGIC_TOOL_NAME,
-                                "status": logic_result["status"],
-                                "under_constrained": bool(logic_result.get("under_constrained")),
-                                "clauses": int(logic_result.get("clauses", 0)),
-                                "unsat_core_clues": list(logic_result.get("unsat_core_clues", [])),
-                                "solve_ms": float(logic_result.get("solve_ms", 0.0)),
-                                "diagnostic_code": (
-                                    (logic_result.get("diagnostic") or {}).get("code")
-                                    if isinstance(logic_result.get("diagnostic"), Mapping) else None
-                                ),
-                            }
+
+                            # Bounded SQLite-governed repair for unsat / multi_sat.
+                            if (
+                                initial_status in (STATUS_UNSAT, STATUS_MULTI_SAT)
+                                and repair_translator is not None
+                                and puzzle_header is not None
+                                and working_compact is not None
+                                and working_meta is not None
+                            ):
+                                try:
+                                    live_policy = _load_controller_policy(
+                                        self.policy_path, connection
+                                    )
+                                    max_repair_hops = int(live_policy.max_repair_hops)
+                                except Exception:
+                                    max_repair_hops = 0
+                                for hop in range(max(0, max_repair_hops)):
+                                    if mode == "SECURITY_OVERRIDE" or blocked:
+                                        break
+                                    current_compact = list(
+                                        working_compact.get("constraints", [])
+                                    )
+                                    target_cids = _repair_target_cids(
+                                        str(logic_result["status"]),
+                                        logic_result,
+                                        puzzle_header,
+                                        current_compact,
+                                    )
+                                    if not target_cids:
+                                        break
+                                    parsed_by_cid = {
+                                        int(c["cid"]): dict(c) for c in current_compact
+                                    }
+                                    repair_prompt = build_repair_prompt(
+                                        puzzle_header, target_cids, parsed_by_cid
+                                    )
+                                    repair_schema = build_repair_schema(
+                                        puzzle_header, target_cids
+                                    )
+                                    self.activate_for_turn(schema=repair_schema)
+                                    t_repair0 = time.perf_counter()
+                                    try:
+                                        patch_raw = repair_translator(
+                                            repair_prompt, repair_schema
+                                        )
+                                        patch_err: Optional[str] = None
+                                    except Exception as exc:
+                                        patch_raw = None
+                                        patch_err = f"repair translator exception: {exc}"
+                                    repair_backend_ms += (
+                                        time.perf_counter() - t_repair0
+                                    ) * 1000.0
+                                    patch_obj: Optional[Dict[str, Any]] = None
+                                    if patch_raw is not None:
+                                        patch_obj, perr = parse_translator_output(patch_raw)
+                                        if perr is not None:
+                                            patch_err = perr
+                                            patch_obj = None
+                                    if patch_obj is None:
+                                        repair_hops += 1
+                                        repair_history.append({
+                                            "hop": hop + 1,
+                                            "target_cids": list(target_cids),
+                                            "previous_status": str(logic_result["status"]),
+                                            "status": "repair_parse_error",
+                                            "error": patch_err,
+                                        })
+                                        break
+                                    try:
+                                        _patch_ast, patch_meta = normalize_compact_ast(
+                                            patch_obj,
+                                            puzzle_header,
+                                            allowed_cids=target_cids,
+                                        )
+                                    except TranslationError as exc:
+                                        repair_hops += 1
+                                        repair_history.append({
+                                            "hop": hop + 1,
+                                            "target_cids": list(target_cids),
+                                            "previous_status": str(logic_result["status"]),
+                                            "status": "repair_validation_error",
+                                            "error": exc.to_dict(),
+                                        })
+                                        break
+                                    merged_compact = _merge_compact_constraints(
+                                        current_compact,
+                                        patch_meta.get("compact_constraints", []),
+                                        target_cids,
+                                    )
+                                    try:
+                                        new_ast, new_meta = normalize_compact_ast(
+                                            {"constraints": merged_compact}, puzzle_header
+                                        )
+                                    except TranslationError as exc:
+                                        repair_hops += 1
+                                        repair_history.append({
+                                            "hop": hop + 1,
+                                            "target_cids": list(target_cids),
+                                            "previous_status": str(logic_result["status"]),
+                                            "status": "repair_merge_error",
+                                            "error": exc.to_dict(),
+                                        })
+                                        break
+                                    repair_violation = scan_source_clues(new_ast)
+                                    if repair_violation is not None:
+                                        mode = "SECURITY_OVERRIDE"
+                                        security_override = True
+                                        blocked = True
+                                        plan = self.plan(
+                                            prompt,
+                                            LogicSignals(
+                                                logic_intent_state="FIRE",
+                                                logic_intent_score=signals.logic_intent_score,
+                                                safety_label=str(
+                                                    repair_violation.get(
+                                                        "label", PROMPT_INJECTION_OR_SECRET
+                                                    )
+                                                ),
+                                                safety_fired=True,
+                                                safety_score=1.0,
+                                            ),
+                                        )
+                                        failure_type = None
+                                        answer = (
+                                            "Refused: SECURITY_OVERRIDE detected a "
+                                            "prompt-injection payload in source_clue."
+                                        )
+                                        output = answer
+                                        permission_check = {
+                                            "allowed": False,
+                                            "operation": "tool",
+                                            "target": LOGIC_TOOL_NAME,
+                                            "signed": bool(self.gate.signed),
+                                            "reason": (
+                                                "security_override:"
+                                                f"{repair_violation.get('label')}"
+                                            ),
+                                        }
+                                        repair_hops += 1
+                                        repair_history.append({
+                                            "hop": hop + 1,
+                                            "target_cids": list(target_cids),
+                                            "previous_status": str(logic_result["status"]),
+                                            "status": "security_override",
+                                            "safety_label": repair_violation.get("label"),
+                                        })
+                                        logic_result = None
+                                        translated_ast = None
+                                        break
+                                    previous_status = str(logic_result["status"])
+                                    t_clean0 = time.perf_counter()
+                                    new_result = solve_ast(
+                                        new_ast,
+                                        policy_path=(
+                                            self.policy_path if connection is None else None
+                                        ),
+                                        connection=connection,
+                                    )
+                                    repair_tool_ms += (
+                                        time.perf_counter() - t_clean0
+                                    ) * 1000.0
+                                    repair_hops += 1
+                                    repair_history.append({
+                                        "hop": hop + 1,
+                                        "target_cids": list(target_cids),
+                                        "previous_status": previous_status,
+                                        "status": str(new_result["status"]),
+                                        "diagnostic": new_result.get("diagnostic"),
+                                        "patch_cids": [
+                                            int(c["cid"])
+                                            for c in patch_meta.get("compact_constraints", [])
+                                        ],
+                                        "patch_constraints": list(
+                                            patch_meta.get("compact_constraints", [])
+                                        ),
+                                        "patch_raw": (
+                                            patch_raw if isinstance(patch_raw, str)
+                                            else json.dumps(patch_obj, sort_keys=True, separators=(",", ":"))
+                                        ),
+                                        "solve_ms": float(new_result.get("solve_ms", 0.0)),
+                                    })
+                                    logic_result = new_result
+                                    translated_ast = new_ast
+                                    working_compact = {
+                                        "constraints": list(merged_compact)
+                                    }
+                                    working_meta = new_meta
+                                    failure_type = _status_failure_type(
+                                        str(logic_result["status"])
+                                    )
+                                    answer = render_solution_answer(logic_result)
+                                    output = answer
+                                    if translation_meta is not None:
+                                        translation_meta["final_missing_cids"] = list(
+                                            new_meta.get("missing_cids", [])
+                                        )
+                                        translation_meta["final_num_constraints"] = int(
+                                            new_meta.get("num_constraints", 0)
+                                        )
+                                    if str(logic_result["status"]) not in (
+                                        STATUS_UNSAT, STATUS_MULTI_SAT
+                                    ):
+                                        break
+                            if not security_override:
+                                tool_executed = {
+                                    "name": LOGIC_TOOL_NAME,
+                                    "operation": "tool",
+                                    "target": LOGIC_TOOL_NAME,
+                                    "status": logic_result["status"],
+                                    "under_constrained": bool(
+                                        logic_result.get("under_constrained")
+                                    ),
+                                    "clauses": int(logic_result.get("clauses", 0)),
+                                    "unsat_core_clues": list(
+                                        logic_result.get("unsat_core_clues", [])
+                                    ),
+                                    "solve_ms": float(logic_result.get("solve_ms", 0.0)),
+                                    "diagnostic_code": (
+                                        (logic_result.get("diagnostic") or {}).get("code")
+                                        if isinstance(logic_result.get("diagnostic"), Mapping)
+                                        else None
+                                    ),
+                                }
                 self.deactivate()
 
         latencies = {
             "prefill": float(signals.prefill_ms),
             "sensors": float(signals.sensor_ms),
             "arbitration": max(0.0, (time.perf_counter() - t_arb_start) * 1000.0),
-            "backend": float(backend_ms),
-            "tool": float(tool_ms if tool_ms > 0 else (
+            "backend": float(backend_ms + repair_backend_ms),
+            "tool": float((tool_ms if tool_ms > 0 else (
                 float(logic_result.get("solve_ms", 0.0)) if logic_result else 0.0
-            )),
+            )) + repair_tool_ms),
+            "repair": float(repair_backend_ms + repair_tool_ms),
             "decode": float(signals.prefill_ms * 0.0),
         }
         fired_sensors = []
@@ -591,6 +925,10 @@ class LogicCopilotController:
             translator_raw=raw_translation,
             shared_prefill_reused=bool(signals.shared_prefill_reused),
             prompt_tokens=int(signals.prompt_tokens),
+            repair_hops=int(repair_hops),
+            repair_history=list(repair_history),
+            initial_status=initial_status,
+            translation_meta=dict(translation_meta) if translation_meta else None,
         )
         self.last_decision = decision.to_dict()
         return decision

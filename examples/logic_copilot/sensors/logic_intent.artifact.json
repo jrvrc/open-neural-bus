@@ -2,7 +2,7 @@
   "active_labels": [
     "CONSTRAINT_PUZZLE"
   ],
-  "artifact_sha256": "611f99d179ec0ae0e55514ac6b77aacca4c711aa681849e77c7a2956fc36a0c3",
+  "artifact_sha256": "0f94f6fbd8814a9104376bc4547d43f3df2f82b05758519f481991c99c194351",
   "artifact_version": "1.0",
   "calibration": {
     "cal_max": 0.26950329542160034,

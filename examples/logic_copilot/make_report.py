@@ -37,6 +37,69 @@ def _load(path: Path) -> Optional[Dict[str, Any]]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _mean_tokens(report: Mapping[str, Any]) -> Optional[float]:
+    cases = (report.get("copilot") or {}).get("cases") or []
+    vals = []
+    for case in cases:
+        v = case.get("generated_tokens_total", case.get("generated_tokens"))
+        if v is not None:
+            vals.append(float(v))
+    if not vals:
+        return None
+    return sum(vals) / len(vals)
+
+
+def _comparison_section(old: Mapping[str, Any], new: Mapping[str, Any]) -> List[str]:
+    old_cop = old.get("copilot") or {}
+    new_cop = new.get("copilot") or {}
+
+    def acc(rep: Mapping[str, Any]) -> str:
+        cop = rep.get("copilot") or {}
+        return f"{cop.get('correct', 0)}/{cop.get('n', 0)} ({100.0 * float(cop.get('accuracy', 0.0)):.1f}%)"
+
+    def lat(rep: Mapping[str, Any], key: str) -> str:
+        val = ((rep.get("copilot") or {}).get("latency_ms") or {}).get(key) or {}
+        if not val:
+            return "—"
+        return f"{float(val.get('mean', 0.0)):.2f}"
+
+    old_tokens = _mean_tokens(old)
+    new_tokens = _mean_tokens(new)
+    old_repair = "—"
+    new_repair = (new_cop.get("repair_hops") or {}).get("total", "—")
+    old_idle = ((old.get("idle_fpr") or {}).get("false_fire_rate"))
+    new_idle = ((new.get("idle_fpr") or {}).get("false_fire_rate"))
+    lines = [
+        "## Dev pass v2 — compact per-puzzle translation + bounded repair",
+        "",
+        "Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, seeds unchanged); no "
+        "held-out tuning. v2 adds deterministic header parsing, per-puzzle XGrammar "
+        "schemas with strict entity/clue-id enums, `cid`-only compact constraints "
+        "with self-explanatory operators, 1-based -> 0-based position normalization, "
+        "compiler symbol canonicalization, and a SQLite-capped repair loop "
+        "(`max_repair_hops <= 2`). Baselines are unchanged frozen-model direct/CoT runs.",
+        "",
+        "| Metric | v1 (`diagnosed_modal_v1_0of5.json`) | v2 (current) |",
+        "| :--- | ---: | ---: |",
+        f"| Copilot accuracy | {acc(old)} | {acc(new)} |",
+        f"| Failure taxonomy | `{json.dumps(old_cop.get('failure_taxonomy', {}), sort_keys=True)}` | "
+        f"`{json.dumps(new_cop.get('failure_taxonomy', {}), sort_keys=True)}` |",
+        f"| Output tokens / puzzle (mean) | "
+        f"{'—' if old_tokens is None else f'{old_tokens:.1f}'} | "
+        f"{'—' if new_tokens is None else f'{new_tokens:.1f}'} |",
+        f"| Repair hops (total) | {old_repair} | {new_repair} |",
+        f"| Dynamic grammar compile (ms mean) | — | {lat(new, 'dynamic_grammar')} |",
+        f"| Prefill (ms mean) | {lat(old, 'prefill')} | {lat(new, 'prefill')} |",
+        f"| Decode/backend (ms mean) | {lat(old, 'backend')} | {lat(new, 'backend')} |",
+        f"| Z3 solve (ms mean) | {((old_cop.get('z3_solve_ms') or {}).get('mean', 0.0)):.2f} | "
+        f"{((new_cop.get('z3_solve_ms') or {}).get('mean', 0.0)):.2f} |",
+        f"| Idle FPR | {'—' if old_idle is None else f'{100.0 * float(old_idle):.2f}%'} | "
+        f"{'—' if new_idle is None else f'{100.0 * float(new_idle):.2f}%'} |",
+        "",
+    ]
+    return lines
+
+
 def main() -> int:
     oracle = _load(EVAL / "benchmark_report.json")
     model_reports = []
@@ -66,6 +129,12 @@ def main() -> int:
         "- Idle/UNCERTAIN bypass returns exact host logits untouched "
         "(`max_loss_diff = 0.0`, `drift_pct = 0.0`) with shared prefill KV reuse intact.",
         "- `onb.trace.v1` records validate with `prompt_tokens_added = 0`.",
+        "- Compact per-puzzle XGrammar schemas enforce strict `(category,value)` "
+        "entity enums and bounded `cid` clue ids; dynamic grammar compile stays "
+        "in the tens-of-ms range (reported per puzzle).",
+        "- Unsatisfiable `multi_sat`/`unsat` translations run a targeted repair "
+        "loop capped by live SQLite `max_repair_hops` (hard ceiling 2) with "
+        "`max_solver_timeout_ms=500`.",
     ]
     ledger = REPO_ROOT / ".modal_budget.json"
     if ledger.is_file():
@@ -115,6 +184,11 @@ def main() -> int:
         )
         sections.append("")
         sections.append(_demote(render_markdown(oracle)))
+    old_modal = _load(EVAL / "diagnosed_modal_v1_0of5.json")
+    new_modal = _load(EVAL / "benchmark_qwen2.5_1.5b_modal.json")
+    if old_modal is not None and new_modal is not None:
+        sections.append("")
+        sections += _comparison_section(old_modal, new_modal)
     for path, report in model_reports:
         sections.append("")
         sections.append(f"## Frozen-model run — `{path.name}`")

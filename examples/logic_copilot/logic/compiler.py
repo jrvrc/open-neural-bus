@@ -25,6 +25,7 @@ and uses one of the frozen statuses::
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -214,23 +215,93 @@ def _validate_categories(
     return n_pos, position_base, names, cat_values
 
 
-def _atoms_in_node(node: Any, cat_values: Mapping[str, Tuple[str, ...]], path: str,
-                   unknown: List[Dict[str, Any]]) -> None:
-    if not isinstance(node, Mapping):
-        return
-    if node.get("op") in COMBINATOR_OPS:
-        for idx, arg in enumerate(node.get("args") or []):
-            _atoms_in_node(arg, cat_values, f"{path}.args[{idx}]", unknown)
-        return
-    for suffix in ("a", "b"):
-        cat_key = f"category_{suffix}"
-        val_key = f"value_{suffix}"
-        if cat_key in node or val_key in node:
-            cat = node.get(cat_key)
-            val = node.get(val_key)
-            if isinstance(cat, str) and isinstance(val, str):
-                if cat not in cat_values or val not in cat_values.get(cat, ()):
-                    unknown.append({"path": path, "category": cat, "value": val})
+def _norm_symbol_key(text: Any) -> str:
+    return re.sub(r"[\s\-]+", "_", str(text or "").strip().casefold())
+
+
+def _canonical_category_name(raw_cat: str, cat_values: Mapping[str, Tuple[str, ...]]) -> Optional[str]:
+    if raw_cat in cat_values:
+        return raw_cat
+    stripped = raw_cat.strip()
+    if stripped in cat_values:
+        return stripped
+    key = _norm_symbol_key(stripped)
+    matches = [
+        name for name in cat_values
+        if name.strip() == stripped or _norm_symbol_key(name) == key
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _canonical_value_name(
+    cat: str, raw_val: str, cat_values: Mapping[str, Tuple[str, ...]]
+) -> Optional[str]:
+    values = cat_values[cat]
+    if raw_val in values:
+        return raw_val
+    stripped = raw_val.strip()
+    if stripped in values:
+        return stripped
+    key = _norm_symbol_key(stripped)
+    matches = [
+        value for value in values
+        if value.strip() == stripped or _norm_symbol_key(value) == key
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _resolve_entity_pair(
+    raw_cat: Any,
+    raw_val: Any,
+    cat_values: Mapping[str, Tuple[str, ...]],
+) -> Optional[Tuple[str, str]]:
+    """Defense-in-depth canonicalization before rejecting an unknown symbol.
+
+    Trims/case-folds category and value names, normalizes whitespace/hyphens
+    to underscores, accepts an embedded ``Category:value`` string, and falls
+    back to an unambiguous value match across categories.
+    """
+    if not isinstance(raw_cat, str) or not isinstance(raw_val, str):
+        return None
+    cat_candidate = raw_cat.strip()
+    val_candidate = raw_val.strip()
+    if ":" in val_candidate and not cat_candidate:
+        left, right = val_candidate.split(":", 1)
+        cat_candidate, val_candidate = left.strip(), right.strip()
+
+    cat = _canonical_category_name(cat_candidate, cat_values)
+    if cat is not None:
+        value = _canonical_value_name(cat, val_candidate, cat_values)
+        if value is not None:
+            return cat, value
+
+    # Tolerate a compact "Category:value" placed in value_a/value_b.
+    if ":" in val_candidate:
+        left, right = val_candidate.split(":", 1)
+        cat2 = _canonical_category_name(left.strip(), cat_values)
+        if cat2 is not None:
+            value2 = _canonical_value_name(cat2, right.strip(), cat_values)
+            if value2 is not None:
+                return cat2, value2
+
+    # Unambiguous value-only match across all categories.
+    key = _norm_symbol_key(val_candidate)
+    matches: set[Tuple[str, str]] = set()
+    for name, values in cat_values.items():
+        for value in values:
+            if (
+                value == val_candidate
+                or value.strip() == val_candidate
+                or _norm_symbol_key(value) == key
+            ):
+                matches.add((name, value))
+    if len(matches) == 1:
+        return next(iter(matches))
+    return None
 
 
 def _validate_constraint_node(
@@ -243,7 +314,7 @@ def _validate_constraint_node(
     policy: LogicPolicy,
     cat_values: Mapping[str, Tuple[str, ...]],
     unknown: List[Dict[str, Any]],
-) -> None:
+) -> Dict[str, Any]:
     if not isinstance(node, Mapping):
         raise ASTValidationError("invalid_constraint", f"{path} must be an object",
                                  {"path": path})
@@ -292,7 +363,7 @@ def _validate_constraint_node(
                 f"{path}.args for {op!r} must have {min_args}..{max_args} items, got {len(args)}",
                 {"path": path, "op": op, "len": len(args), "min": min_args, "max": max_args},
             )
-        for idx, arg in enumerate(args):
+        normalized_args = [
             _validate_constraint_node(
                 arg,
                 path=f"{path}.args[{idx}]",
@@ -303,7 +374,9 @@ def _validate_constraint_node(
                 cat_values=cat_values,
                 unknown=unknown,
             )
-        return
+            for idx, arg in enumerate(args)
+        ]
+        return {"source_clue": clue, "op": op, "args": normalized_args}
 
     # Atomic operators.
     required = {"source_clue", "op", "category_a", "value_a"}
@@ -330,6 +403,10 @@ def _validate_constraint_node(
     if "category_b" in required:
         _require_str(node.get("category_b"), f"{path}.category_b", max_len=64)
         _require_str(node.get("value_b"), f"{path}.value_b", max_len=64)
+    normalized: Dict[str, Any] = {
+        "source_clue": clue,
+        "op": op,
+    }
     if "position" in required:
         pos = node.get("position")
         if not _is_int(pos):
@@ -337,14 +414,15 @@ def _validate_constraint_node(
                 "invalid_position", f"{path}.position must be an integer",
                 {"path": path, "position": pos},
             )
-        normalized = int(pos) - position_base
-        if not (0 <= normalized < n_pos):
+        normalized_pos = int(pos) - position_base
+        if not (0 <= normalized_pos < n_pos):
             raise ASTValidationError(
                 "position_out_of_range",
                 f"{path}.position={pos} (base {position_base}) is outside 0..{n_pos - 1}",
                 {"path": path, "position": pos, "position_base": position_base,
                  "num_positions": n_pos},
             )
+        normalized["position"] = int(pos)
     if "distance" in required:
         dist = node.get("distance")
         if not _is_int(dist) or int(dist) < 1 or int(dist) > policy.max_domain_size:
@@ -353,15 +431,32 @@ def _validate_constraint_node(
                 f"{path}.distance must be an integer in 1..{policy.max_domain_size}",
                 {"path": path, "distance": dist},
             )
-    cat_a = str(node.get("category_a")).strip()
-    val_a = str(node.get("value_a")).strip()
-    if cat_a not in cat_values or val_a not in cat_values.get(cat_a, ()):
+        normalized["distance"] = int(dist)
+
+    resolved_a = _resolve_entity_pair(
+        node.get("category_a"), node.get("value_a"), cat_values
+    )
+    if resolved_a is None:
+        cat_a = str(node.get("category_a")).strip()
+        val_a = str(node.get("value_a")).strip()
         unknown.append({"path": path, "category": cat_a, "value": val_a})
+        normalized["category_a"] = cat_a
+        normalized["value_a"] = val_a
+    else:
+        normalized["category_a"], normalized["value_a"] = resolved_a
     if "category_b" in required:
-        cat_b = str(node.get("category_b")).strip()
-        val_b = str(node.get("value_b")).strip()
-        if cat_b not in cat_values or val_b not in cat_values.get(cat_b, ()):
+        resolved_b = _resolve_entity_pair(
+            node.get("category_b"), node.get("value_b"), cat_values
+        )
+        if resolved_b is None:
+            cat_b = str(node.get("category_b")).strip()
+            val_b = str(node.get("value_b")).strip()
             unknown.append({"path": path, "category": cat_b, "value": val_b})
+            normalized["category_b"] = cat_b
+            normalized["value_b"] = val_b
+        else:
+            normalized["category_b"], normalized["value_b"] = resolved_b
+    return normalized
 
 
 def validate_ast(
@@ -404,16 +499,19 @@ def validate_ast(
             {"clauses": len(constraints), "max_clauses": policy.max_clauses},
         )
     unknown: List[Dict[str, Any]] = []
+    normalized_constraints: List[Dict[str, Any]] = []
     for idx, clause in enumerate(constraints):
-        _validate_constraint_node(
-            clause,
-            path=f"constraints[{idx}]",
-            depth=0,
-            n_pos=n_pos,
-            position_base=position_base,
-            policy=policy,
-            cat_values=cat_values,
-            unknown=unknown,
+        normalized_constraints.append(
+            _validate_constraint_node(
+                clause,
+                path=f"constraints[{idx}]",
+                depth=0,
+                n_pos=n_pos,
+                position_base=position_base,
+                policy=policy,
+                cat_values=cat_values,
+                unknown=unknown,
+            )
         )
     if unknown:
         unknown_sorted = sorted(
@@ -434,7 +532,7 @@ def validate_ast(
         "position_base": position_base,
         "category_names": names,
         "category_values": cat_values,
-        "constraints": constraints,
+        "constraints": normalized_constraints,
     }
 
 

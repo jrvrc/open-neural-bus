@@ -46,6 +46,7 @@ HARD_LIMITS: Dict[str, Any] = {
     "max_clauses": SCHEMA_MAX_CLAUSES,
     "max_nesting_depth": SCHEMA_MAX_NESTING_DEPTH,
     "max_source_clue_chars": SCHEMA_MAX_CLUE_CHARS,
+    "max_repair_hops": 2,
     "allowed_logic": "QF_LIA",
     "allow_quantifiers": False,
     "allow_nonlinear": False,
@@ -60,6 +61,7 @@ DEFAULT_POLICIES: Dict[str, Any] = {
     "max_clauses": 128,
     "max_nesting_depth": 2,
     "max_source_clue_chars": 400,
+    "max_repair_hops": 2,
     "allowed_logic": "QF_LIA",
     "allow_quantifiers": False,
     "allow_nonlinear": False,
@@ -74,6 +76,7 @@ _INT_POLICY_KEYS = (
     "max_clauses",
     "max_nesting_depth",
     "max_source_clue_chars",
+    "max_repair_hops",
 )
 _BOOL_POLICY_KEYS = (
     "allow_quantifiers",
@@ -104,6 +107,7 @@ class LogicPolicy:
     max_clauses: int
     max_nesting_depth: int
     max_source_clue_chars: int
+    max_repair_hops: int
     allowed_logic: str
     allow_quantifiers: bool
     allow_nonlinear: bool
@@ -120,6 +124,7 @@ class LogicPolicy:
             "max_clauses": int(self.max_clauses),
             "max_nesting_depth": int(self.max_nesting_depth),
             "max_source_clue_chars": int(self.max_source_clue_chars),
+            "max_repair_hops": int(self.max_repair_hops),
             "allowed_logic": str(self.allowed_logic),
             "allow_quantifiers": bool(self.allow_quantifiers),
             "allow_nonlinear": bool(self.allow_nonlinear),
@@ -286,6 +291,10 @@ def effective_policy(conn: Optional[sqlite3.Connection] = None) -> LogicPolicy:
         values["max_solver_timeout_ms"] = max(
             1, min(int(values["max_solver_timeout_ms"]), int(HARD_LIMITS["max_solver_timeout_ms"]))
         )
+        # Repair hops may be disabled (0) but never exceed the hard ceiling.
+        values["max_repair_hops"] = max(
+            0, min(int(values["max_repair_hops"]), int(HARD_LIMITS["max_repair_hops"]))
+        )
         # v1 fails closed: quantifiers/nonlinear/unbounded strings are never
         # allowed even if a DB row flips the flag.
         values["allowed_logic"] = "QF_LIA"
@@ -300,6 +309,7 @@ def effective_policy(conn: Optional[sqlite3.Connection] = None) -> LogicPolicy:
             max_clauses=int(values["max_clauses"]),
             max_nesting_depth=int(values["max_nesting_depth"]),
             max_source_clue_chars=int(values["max_source_clue_chars"]),
+            max_repair_hops=int(values["max_repair_hops"]),
             allowed_logic="QF_LIA",
             allow_quantifiers=False,
             allow_nonlinear=False,

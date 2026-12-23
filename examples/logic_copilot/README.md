@@ -19,27 +19,46 @@ SECURITY_OVERRIDE > PHASE_SCHEDULE (logic_copilot) > IDLE_PASSTHROUGH
    `cartridge.yaml`; permissions allow read-only policy SQLite + the `logic_solver`
    tool only (`fs_read=[]`, `fs_write=[]`, `shell=[]`, `network=[]`,
    `sqlite_write=false`).
-3. **Constrained JSON (XGrammar) AST decoder**: flat, unambiguous JSON Schema
-   (`json_schema.json`) where every constraint requires `source_clue` **first**
-   (before `op` and arguments).
+3. **Constrained JSON (XGrammar) compact translation decoder**
+   (`logic/translation.py`): Python deterministically parses the puzzle header
+   (`num_positions`, categories/values) and pre-numbers clues `[1] ... [N]`,
+   then compiles a **per-puzzle** compact JSON Schema with strict `enum`
+   constraints over every valid `"Category:value"` entity pair and clue id
+   `cid`. The model emits only `{"constraints":[{"cid","op","a","b","k"}]}`
+   using self-explanatory operators (`same_entity`, `not_same_entity`,
+   `anywhere_left_of`, `immediately_left_of`, `immediately_right_of`,
+   `adjacent`, `distance_eq`, `at_house_1_based`, ...). Python attaches the
+   categories table, maps `cid -> source_clue`, and normalizes 1-based house
+   positions to 0-indexed positions before canonical AST validation.
 4. **SQLite policy envelope**: live-capped before Z3 is invoked
    (`max_solver_timeout_ms=500`, `max_domain_size=12`, `max_categories=10`,
-   `max_entities=120`, `max_clauses=128`, `max_nesting_depth=2`, `QF_LIA` only).
+   `max_entities=120`, `max_clauses=128`, `max_nesting_depth=2`,
+   `max_repair_hops=2`, `QF_LIA` only).
 5. **Deterministic Z3 compiler/verifier** (`logic/compiler.py`):
    `(category, value) -> z3.Int` in `[0, N-1]`, automatic `Distinct` per
-   category, tracked clues for minimal `unsat_core_clues`, and a second
-   `solver.check()` with a blocking clause to flag `multi_sat` /
+   category, defense-in-depth symbol canonicalization (case/whitespace and
+   unambiguous entity matching), tracked clues for minimal `unsat_core_clues`,
+   and a second `solver.check()` with a blocking clause to flag `multi_sat` /
    `under_constrained`.
-6. **Structured result / trace**: deterministic JSON statuses
+6. **Bounded repair loop** (`logic/controller.py`): when Z3 returns `unsat`
+   (targeted by `unsat_core` clue ids) or `multi_sat` (targeted by missing /
+   under-constraining clue ids), the controller prompts the frozen model with
+   only those `cid` clues and their parsed JSON constraints for a corrected
+   patch, up to the live SQLite `max_repair_hops` cap (hard ceiling `2`).
+7. **Structured result / trace**: deterministic JSON statuses
    (`unique_sat | multi_sat | unsat | timeout | policy_rejected | validation_error`)
    plus `onb.trace.v1` emission.
 
 ## Supported AST operators (Phase 1)
 
-`eq`, `neq`, `pos_eq`, `pos_neq`, `adjacent`, `left_of`, `right_of`,
-`immediately_left_of`, `immediately_right_of`, `distance_eq`, and shallow
-combinators `xor` / `or` / `implies` (nesting depth ≤ 2).
-`position_base` (0 or 1) normalizes fixed-position clues consistently.
+Canonical verifier AST (`json_schema.json`): `eq`, `neq`, `pos_eq`, `pos_neq`,
+`adjacent`, `left_of`, `right_of`, `immediately_left_of`,
+`immediately_right_of`, `distance_eq`, and shallow combinators `xor` / `or` /
+`implies` (nesting depth ≤ 2). Compact model-facing translation operators map
+deterministically to these (`same_entity -> eq`, `anywhere_left_of -> left_of`,
+`at_house_1_based -> pos_eq` with 1-based -> 0-based normalization, ...).
+Canonical AST constraints still require `source_clue` first for traceability,
+injection scanning and `unsat_core_clues`; the model never emits it.
 
 ## Layout
 
@@ -58,8 +77,9 @@ examples/logic_copilot/
 │   └── policy_manifest.json
 ├── writers/logic_backend/         # Constrained JSON backend descriptor (no native weights)
 ├── logic/
-│   ├── ast_schema.py              # XGrammar-optimized JSON Schema
-│   ├── policy.py                  # SQLite policy + hard DoS ceilings
+│   ├── ast_schema.py              # canonical verifier JSON Schema
+│   ├── translation.py             # header parser + per-puzzle compact enum schema/cid normalizer
+│   ├── policy.py                  # SQLite policy + hard DoS ceilings (incl. max_repair_hops)
 │   ├── compiler.py                # Z3 compiler, unsat core, uniqueness check
 │   ├── controller.py              # deterministic arbiter + trace/permission gate
 │   ├── sensor.py                  # logic_intent 3-state reader

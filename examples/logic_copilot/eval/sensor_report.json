@@ -165,6 +165,6 @@
   "artifact": {
     "pt": "sensors/logic_intent.pt",
     "envelope": "sensors/logic_intent.artifact.json",
-    "sha256": "611f99d179ec0ae0e55514ac6b77aacca4c711aa681849e77c7a2956fc36a0c3"
+    "sha256": "0f94f6fbd8814a9104376bc4547d43f3df2f82b05758519f481991c99c194351"
   }
 }

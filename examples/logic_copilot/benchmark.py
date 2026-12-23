@@ -42,7 +42,12 @@ from onb.backends import CONSTRAINED_JSON, ConstrainedJSONBackend  # noqa: E402
 from onb.chat import render_chat_prompt  # noqa: E402
 from onb.trace import TraceRecorder  # noqa: E402
 
-from examples.logic_copilot.logic import ast_schema, dataset_gen, zebra_dataset  # noqa: E402
+from examples.logic_copilot.logic import (  # noqa: E402
+    ast_schema,
+    dataset_gen,
+    translation,
+    zebra_dataset,
+)
 from examples.logic_copilot.logic.controller import (  # noqa: E402
     FAILURE_SCHEMA_OR_SYMBOL,
     FAILURE_SENSOR_MISS,
@@ -254,6 +259,7 @@ def _decode_constrained_ast(
     backend: ConstrainedJSONBackend,
     prompt: str,
     *,
+    schema: Optional[Mapping[str, Any]] = None,
     max_new_tokens: int,
     device: str,
 ) -> Dict[str, Any]:
@@ -264,11 +270,16 @@ def _decode_constrained_ast(
         ids = ids[0]
     input_ids = torch.tensor([list(ids)], dtype=torch.long, device=device)
     generated: List[int] = []
-    schema = ast_schema.build_logic_ast_schema()
-    backend.activate(route_tag="PHASE_SCHEDULE", schema=schema)
+    active_schema = (
+        copy.deepcopy(dict(schema))
+        if schema is not None
+        else ast_schema.build_logic_ast_schema()
+    )
+    backend.activate(route_tag="PHASE_SCHEDULE", schema=active_schema)
     t0 = time.perf_counter()
     prefill_ms = 0.0
     backend_ms = 0.0
+    finished = False
     try:
         with torch.inference_mode():
             out = model(input_ids=input_ids, use_cache=True)
@@ -277,8 +288,6 @@ def _decode_constrained_ast(
             logits = out.logits[:, -1, :]
             eos_ids = {int(tokenizer.eos_token_id)} if tokenizer.eos_token_id is not None else set()
             t_b0 = time.perf_counter()
-            next_ids = None
-            finished = False
             for _ in range(int(max_new_tokens)):
                 masked = backend.mask_logits(logits, prefix_ids=generated)
                 token = int(masked.argmax(dim=-1).item())
@@ -288,7 +297,7 @@ def _decode_constrained_ast(
                 generated.append(token)
                 backend.accept_token(token)
                 text_so_far = tokenizer.decode(generated, skip_special_tokens=True)
-                if backend.is_valid_output(text_so_far, schema=schema):
+                if backend.is_valid_output(text_so_far, schema=active_schema):
                     finished = True
                     break
                 next_ids = torch.tensor([[token]], dtype=torch.long, device=device)
@@ -299,12 +308,14 @@ def _decode_constrained_ast(
     finally:
         backend.deactivate()
     text = tokenizer.decode(generated, skip_special_tokens=True) if generated else ""
+    if not finished and text:
+        finished = bool(backend.is_valid_output(text, schema=active_schema))
     return {
         "text": text,
         "generated_tokens": len(generated),
         "prefill_ms": prefill_ms,
         "decode_ms": backend_ms,
-        "finished": bool('"constraints"' in text and text.rstrip().endswith("}")),
+        "finished": bool(finished),
         "prompt_tokens": int(input_ids.shape[1]),
     }
 
@@ -389,7 +400,11 @@ def run_benchmark(
     model = None
     backend = None
     model_load_ms = 0.0
-    grammar_precompile: Dict[str, Any] = {}
+    grammar_precompile: Dict[str, Any] = {
+        "precompiled": False,
+        "mode": "canonical_static_schema",
+        "schemas": [],
+    }
     if model_name:
         t0 = time.perf_counter()
         tokenizer, model = load_model(model_name, device, dtype=dtype)
@@ -400,9 +415,26 @@ def run_benchmark(
                 tokenizer=tokenizer,
                 base_schema=ast_schema.build_logic_ast_schema(),
             )
-            grammar_precompile = backend.precompile(
-                route_tag="PHASE_SCHEDULE", schema=ast_schema.build_logic_ast_schema()
+            # Warm the tokenizer-info / matcher machinery once with the
+            # canonical fallback schema so per-puzzle timing measures only the
+            # dynamic compact-schema compilation.
+            base_precompile = backend.precompile(
+                route_tag="PHASE_SCHEDULE",
+                schema=ast_schema.build_logic_ast_schema(),
             )
+            grammar_precompile = {
+                "precompiled": bool(base_precompile.get("ok", False)),
+                "mode": "per_puzzle_dynamic_enum_compact_cid",
+                "schema_version": translation.TRANSLATION_SCHEMA_VERSION,
+                "base_schema": {
+                    k: base_precompile.get(k)
+                    for k in (
+                        "provider", "ok", "cached", "compile_ms",
+                        "precompile_ms", "total_ms", "vocab_size",
+                    )
+                },
+                "schemas": [],
+            }
 
     controller = LogicCopilotController(
         cartridge_root=bundle_root,
@@ -413,7 +445,16 @@ def run_benchmark(
     per_case: List[Dict[str, Any]] = []
     baseline_cases: Dict[str, List[Dict[str, Any]]] = {m: [] for m in baseline_modes}
     for puzzle in puzzles:
-        sensor_read, sensor_ms = _sensor_read_for_prompt(sensor, puzzle.translation_prompt)
+        try:
+            header = translation.parse_puzzle_header(puzzle.prompt)
+        except translation.HeaderParseError:
+            header = translation.parse_puzzle_header(
+                puzzle.prompt,
+                fallback_num_positions=puzzle.num_positions,
+                fallback_categories=puzzle.categories,
+            )
+        translation_prompt = translation.build_translation_prompt(header)
+        sensor_read, sensor_ms = _sensor_read_for_prompt(sensor, translation_prompt)
         signals = LogicSignals(
             logic_intent_state=str(sensor_read.get("state", "IDLE")),
             logic_intent_score=float(sensor_read.get("score", 0.0)),
@@ -421,10 +462,16 @@ def run_benchmark(
             sensor_fired=bool(sensor_read.get("fired", False)),
             prefill_ms=0.0,
             sensor_ms=sensor_ms,
-            prompt_tokens=len(puzzle.translation_prompt.split()),
+            prompt_tokens=len(translation_prompt.split()),
         )
 
         translator_metrics: Dict[str, Any] = {}
+        translator_calls: List[Dict[str, Any]] = []
+        repair_translator = None
+        controller_schema: Optional[Mapping[str, Any]] = None
+        controller_header = None
+        initial_grammar_info: Dict[str, Any] = {}
+        initial_grammar_wall_ms = 0.0
         if translator == "oracle":
             def translator_fn(_prompt: str, _schema: Mapping[str, Any], p=puzzle) -> Any:
                 return copy.deepcopy(p.gold_ast)
@@ -433,23 +480,63 @@ def run_benchmark(
         elif translator == "model":
             if model is None or tokenizer is None or backend is None:
                 raise ValueError("--translator model requires --model")
-            def translator_fn(prompt_text: str, _schema: Mapping[str, Any]) -> str:
+            compact_schema = translation.build_translation_schema(header)
+            controller_schema = compact_schema
+            controller_header = header
+            t_g0 = time.perf_counter()
+            initial_grammar_info = backend.precompile(schema=compact_schema)
+            initial_grammar_wall_ms = (time.perf_counter() - t_g0) * 1000.0
+            grammar_precompile["schemas"].append({
+                "puzzle_id": puzzle.puzzle_id,
+                "schema_version": translation.TRANSLATION_SCHEMA_VERSION,
+                "num_clues": len(header.clues),
+                "entity_enum_size": len(header.entity_pairs()),
+                **{
+                    k: initial_grammar_info.get(k)
+                    for k in (
+                        "provider", "ok", "cached", "compile_ms",
+                        "precompile_ms", "total_ms", "vocab_size",
+                    )
+                },
+                "wall_ms": float(initial_grammar_wall_ms),
+            })
+            grammar_precompile["precompiled"] = bool(
+                initial_grammar_info.get("ok", False)
+            )
+
+            def translator_fn(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+                schema_dict = copy.deepcopy(dict(schema_arg))
+                g0 = time.perf_counter()
+                g_info = backend.precompile(schema=schema_dict)
+                g_wall = (time.perf_counter() - g0) * 1000.0
                 res = _decode_constrained_ast(
                     model, tokenizer, backend, prompt_text,
+                    schema=schema_dict,
                     max_new_tokens=max_new_tokens, device=device,
                 )
-                translator_metrics.update(res)
-                return res["text"]
-            translator_label = "qwen_constrained_json_xgrammar"
+                res["grammar_compile_ms"] = float(g_info.get("compile_ms", 0.0) or 0.0)
+                res["grammar_precompile_ms"] = float(
+                    g_info.get("precompile_ms", g_info.get("total_ms", 0.0)) or 0.0
+                )
+                res["grammar_precompile_wall_ms"] = float(g_wall)
+                res["grammar_cached"] = bool(g_info.get("cached", False))
+                translator_calls.append(res)
+                return str(res["text"])
+
+            repair_translator = translator_fn
+            translator_label = "qwen_constrained_json_xgrammar_compact_cid_enum"
             model_translation = True
         else:
             raise ValueError(f"unknown translator {translator!r}")
 
         t_case = time.perf_counter()
         decision = controller.run(
-            puzzle.translation_prompt,
+            translation_prompt,
             signals,
             translator=translator_fn,
+            repair_translator=repair_translator,
+            puzzle_header=controller_header,
+            schema=controller_schema,
             turn_id=f"bench_{puzzle.puzzle_id}",
         )
         case_wall_ms = (time.perf_counter() - t_case) * 1000.0
@@ -474,18 +561,60 @@ def run_benchmark(
         else:
             failure = FAILURE_SCHEMA_OR_SYMBOL
 
+        if model_translation:
+            translator_metrics = translator_calls[0] if translator_calls else {}
+            first_call = translator_calls[0] if translator_calls else {}
+            repair_calls = translator_calls[1:] if len(translator_calls) > 1 else []
+            total_prefill_ms = sum(
+                float(c.get("prefill_ms", 0.0)) for c in translator_calls
+            )
+            total_decode_ms = sum(
+                float(c.get("decode_ms", 0.0)) for c in translator_calls
+            )
+            initial_tokens = int(first_call.get("generated_tokens", 0))
+            repair_tokens = sum(
+                int(c.get("generated_tokens", 0)) for c in repair_calls
+            )
+            dynamic_grammar_ms = float(initial_grammar_wall_ms) + sum(
+                float(c.get("grammar_precompile_wall_ms", 0.0))
+                for c in translator_calls
+            )
+            dynamic_grammar_compile_ms = float(
+                initial_grammar_info.get("compile_ms", 0.0) or 0.0
+            ) + sum(
+                float(c.get("grammar_compile_ms", 0.0)) for c in repair_calls
+            )
+            latency_overrides = {
+                "prefill": total_prefill_ms,
+                "backend": total_decode_ms,
+                "decode": 0.0,
+            }
+        else:
+            total_prefill_ms = 0.0
+            total_decode_ms = 0.0
+            initial_tokens = 0
+            repair_tokens = 0
+            dynamic_grammar_ms = 0.0
+            dynamic_grammar_compile_ms = 0.0
+            latency_overrides = {}
+
         case = {
             "puzzle_id": puzzle.puzzle_id,
             "size": puzzle.size_label,
             "num_positions": puzzle.num_positions,
             "num_categories": puzzle.num_categories,
             "clauses": len(puzzle.constraints),
+            "num_clues": len(header.clues),
             "sensor_state": sensor_read.get("state"),
             "sensor_fired": bool(sensor_read.get("fired")),
             "sensor_score": float(sensor_read.get("score", 0.0)),
             "status": status,
+            "initial_status": decision.initial_status,
             "correct": correct,
             "failure_type": failure,
+            "repair_hops": int(decision.repair_hops),
+            "repair_history": list(decision.repair_history),
+            "translation_meta": decision.translation_meta,
             "mode": decision.mode,
             "backend": decision.backend,
             "security_override": bool(decision.security_override),
@@ -493,17 +622,19 @@ def run_benchmark(
             "unsat_core_clues": solver.get("unsat_core_clues", []),
             "diagnostic": solver.get("diagnostic"),
             "solve_ms": float(solver.get("solve_ms", 0.0) or 0.0),
-            "generated_tokens": int(translator_metrics.get("generated_tokens", 0)),
+            "generated_tokens": initial_tokens,
+            "repair_generated_tokens": repair_tokens,
+            "generated_tokens_total": initial_tokens + repair_tokens,
+            "dynamic_grammar_ms": dynamic_grammar_ms,
+            "dynamic_grammar_compile_ms": dynamic_grammar_compile_ms,
             "translator_raw": decision.translator_raw,
             "latencies_ms": {
                 **{k: float(v) for k, v in decision.latencies_ms.items()},
-                # For model translation, report the model prompt prefill and
-                # Constrained JSON decode separately from Z3 tool time.
                 **(
                     {
-                        "prefill": float(translator_metrics.get("prefill_ms", 0.0)),
-                        "backend": float(translator_metrics.get("decode_ms", 0.0)),
-                        "decode": 0.0,
+                        **latency_overrides,
+                        "dynamic_grammar": float(dynamic_grammar_ms),
+                        "repair": float(decision.latencies_ms.get("repair", 0.0)),
                     }
                     if model_translation else {}
                 ),
@@ -571,7 +702,10 @@ def run_benchmark(
     for case in per_case:
         key = case["failure_type"] or "correct"
         failure_counts[key] = failure_counts.get(key, 0) + 1
-    latency_keys = ("prefill", "sensors", "arbitration", "backend", "tool", "decode", "case_wall")
+    latency_keys = (
+        "prefill", "sensors", "arbitration", "backend", "tool", "decode",
+        "dynamic_grammar", "repair", "case_wall",
+    )
     latency_summary = {
         key: _summary([
             float(case["latencies_ms"].get(key, 0.0)) for case in per_case
@@ -579,6 +713,9 @@ def run_benchmark(
         for key in latency_keys
     }
     z3_summary = _summary([float(case["solve_ms"]) for case in per_case])
+    z3_total_summary = _summary([
+        float(case.get("latencies_ms", {}).get("tool", 0.0)) for case in per_case
+    ])
     idle = evaluate_idle_fpr(sensor) if idle_fpr else None
 
     baseline_summary = {}
@@ -621,6 +758,30 @@ def run_benchmark(
             "failure_taxonomy": failure_counts,
             "latency_ms": latency_summary,
             "z3_solve_ms": z3_summary,
+            "z3_total_ms": z3_total_summary,
+            "generated_tokens": _summary([
+                float(c.get("generated_tokens_total", 0)) for c in per_case
+            ]),
+            "initial_statuses": {
+                status: sum(
+                    1 for c in per_case
+                    if (c.get("initial_status") or c.get("status")) == status
+                )
+                for status in sorted({
+                    (c.get("initial_status") or c.get("status")) for c in per_case
+                })
+            },
+            "repair_hops": {
+                "total": sum(int(c.get("repair_hops", 0)) for c in per_case),
+                "mean": sum(int(c.get("repair_hops", 0)) for c in per_case) / max(1, len(per_case)),
+                "max": max([int(c.get("repair_hops", 0)) for c in per_case] or [0]),
+                "cases_with_repair": sum(
+                    1 for c in per_case if int(c.get("repair_hops", 0)) > 0
+                ),
+            },
+            "translation_schema": (
+                translation.TRANSLATION_SCHEMA_VERSION if model_translation else None
+            ),
             "by_size": by_size,
             "cases": per_case,
         },
@@ -669,6 +830,28 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     ]
     for key, count in sorted(cop["failure_taxonomy"].items()):
         lines.append(f"| `{key}` | {count} |")
+    repair = cop.get("repair_hops")
+    tokens = cop.get("generated_tokens")
+    if repair or tokens:
+        lines += [
+            "",
+            "## Translation / repair summary",
+            "",
+            f"- Translation schema: `{cop.get('translation_schema')}`",
+        ]
+        if tokens:
+            lines.append(
+                f"- Output tokens per puzzle (mean): `{tokens.get('mean', 0.0):.1f}` "
+                f"(max `{tokens.get('max', 0.0):.0f}`)"
+            )
+        if repair:
+            lines.append(
+                f"- Repair hops: total `{repair.get('total', 0)}`, "
+                f"cases with repair `{repair.get('cases_with_repair', 0)}`, "
+                f"max per case `{repair.get('max', 0)}`"
+            )
+        if cop.get("initial_statuses"):
+            lines.append(f"- First-attempt statuses: `{cop['initial_statuses']}`")
     lines += [
         "",
         "## Latency breakdown (ms, per puzzle)",
@@ -685,6 +868,12 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     lines.append(
         f"| `z3_solve` | {z3['mean']:.2f} | {z3['p50']:.2f} | {z3['p95']:.2f} | {z3['max']:.2f} |"
     )
+    z3_total = cop.get("z3_total_ms")
+    if z3_total:
+        lines.append(
+            f"| `z3_total` | {z3_total['mean']:.2f} | {z3_total['p50']:.2f} | "
+            f"{z3_total['p95']:.2f} | {z3_total['max']:.2f} |"
+        )
     idle = report.get("idle_fpr")
     if idle:
         lines += [

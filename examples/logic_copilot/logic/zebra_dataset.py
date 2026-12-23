@@ -367,25 +367,11 @@ def generate_puzzle(
         "constraints": selected,
     }
     prompt = _render_prompt(num_positions, names, truth, selected)
-    translation_prompt = (
-        prompt
-        + "\n\nConvert this puzzle into the ONB Logic AST JSON.\n"
-        + "Rules:\n"
-        + "- Put source_clue FIRST in every constraint object and copy the exact clue sentence from a numbered clue above.\n"
-        + "- category_a/category_b must be exact category names from the categories list; "
-        + "value_a/value_b must be values listed under that same category.\n"
-        + "- Operators: eq = same position (with); neq = different positions (not with); "
-        + "pos_eq/pos_neq = fixed position with position_base=1; adjacent = next to (distance 1 either direction); "
-        + "left_of = somewhere to the left; right_of = somewhere to the right; "
-        + "immediately_left_of = directly to the left (b is one position right of a); "
-        + "immediately_right_of = directly to the right (a is one position right of b); "
-        + "distance_eq = exactly k positions away with distance=k.\n"
-        + "- Emit exactly one constraint per numbered clue; keep the operator that matches the clue wording.\n"
-        + "Unrelated format example: {\"source_clue\": \"The red color is next to the dog pet.\", "
-        + "\"op\": \"adjacent\", \"category_a\": \"Color\", \"value_a\": \"red\", "
-        + "\"category_b\": \"Pet\", \"value_b\": \"dog\"}.\n"
-        + "Output JSON only."
-    )
+    # Compact per-puzzle translation prompt: deterministic [cid] clue numbers,
+    # explicit operators, and no request to re-emit the categories table.
+    from .translation import build_translation_prompt, parse_puzzle_header
+
+    translation_prompt = build_translation_prompt(parse_puzzle_header(prompt))
     return Puzzle(
         puzzle_id=puzzle_id,
         num_positions=num_positions,
@@ -416,7 +402,7 @@ def _render_prompt(
         lines.append(f"- {display}: {', '.join(truth[name])}")
     lines.append("Clues:")
     for i, node in enumerate(constraints, 1):
-        lines.append(f"{i}. {node['source_clue']}")
+        lines.append(f"[{i}] {node['source_clue']}")
     lines.append(
         "Find the unique assignment and return the value for every category at each position."
     )
