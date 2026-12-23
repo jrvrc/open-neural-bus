@@ -142,6 +142,137 @@ def _comparison_section(old: Mapping[str, Any], new: Mapping[str, Any]) -> List[
     return lines
 
 
+def _v4_section(
+    v3: Mapping[str, Any],
+    v4: Mapping[str, Any],
+    train_manifest: Optional[Mapping[str, Any]],
+) -> List[str]:
+    cop3 = v3.get("copilot") or {}
+    cop4 = v4.get("copilot") or {}
+    pc = cop4.get("per_clue_accuracy") or {}
+    pc_init = pc.get("initial") or {}
+    pc_final = pc.get("final") or {}
+    tpc = cop4.get("tokens_per_clue") or {}
+    div = cop4.get("repair_diversity") or {}
+    lora = v4.get("unmerged_lora") or {}
+    drift = v4.get("idle_drift") or {}
+    tm = train_manifest or {}
+    val_tf = tm.get("val_teacher_forced") or {}
+    val_gen = tm.get("val_constrained_sample") or {}
+    lat = ((cop4.get("latency_ms") or {}).get("backend") or {}).get("mean", 0.0)
+    lat3 = ((cop3.get("latency_ms") or {}).get("backend") or {}).get("mean", 0.0)
+    prefill4 = ((cop4.get("latency_ms") or {}).get("prefill") or {}).get("mean", 0.0)
+    prefill3 = ((cop3.get("latency_ms") or {}).get("prefill") or {}).get("mean", 0.0)
+    grammar_vals = [
+        float(s["compile_ms"])
+        for s in ((v4.get("grammar_precompile") or {}).get("schemas") or [])
+        if s.get("compile_ms") is not None
+    ]
+    lines = [
+        "## v4 — per-clue micro-translation + synthetic unmerged Layer-L LoRA + XGrammar",
+        "",
+        "Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds); no "
+        "held-out tuning. v4 refactors translation to a shared prefix + one-clue "
+        "suffix (`{\"constraints\":[{\"op\",\"a\",\"b\",\"k\"}]}`) with `cid` attached "
+        "deterministically in Python (coverage by construction), trains a compact "
+        "PEFT-format LoRA strictly on layers `17..27` (`L=16`; layers `0..16` frozen) "
+        "from 4,000 synthetic single-clue + 450 repair examples (500 held-out "
+        "synthetic validation examples; programmatic zero-leakage vs the eval "
+        "reference), and composes the unmerged adapter with dynamic XGrammar via "
+        "additive `onb.backends.ComposedBackend` (prefill-disabled; idle bypass "
+        "untouched; adapter files wired into signed `cartridge.yaml` checksums).",
+        "",
+        "| Metric | v3 Qwen2.5-1.5B | v4 Qwen2.5-1.5B (LoRA + per-clue) |",
+        "| :--- | ---: | ---: |",
+        f"| Copilot accuracy | {cop3.get('correct')}/{cop3.get('n')} "
+        f"({100.0 * float(cop3.get('accuracy', 0.0)):.1f}%) | "
+        f"{cop4.get('correct')}/{cop4.get('n')} "
+        f"({100.0 * float(cop4.get('accuracy', 0.0)):.1f}%) |",
+        f"| Baselines direct / CoT | 0/5 / 0/5 | 0/5 / 0/5 |",
+        f"| Failure taxonomy | `{json.dumps(cop3.get('failure_taxonomy', {}), sort_keys=True)}` | "
+        f"`{json.dumps(cop4.get('failure_taxonomy', {}), sort_keys=True)}` |",
+        f"| First-attempt statuses | `{json.dumps(cop3.get('initial_statuses', {}), sort_keys=True)}` | "
+        f"`{json.dumps(cop4.get('initial_statuses', {}), sort_keys=True)}` |",
+        f"| Per-clue exact match (initial / final) | — | "
+        f"{pc_init.get('correct', 0)}/{pc_init.get('total', 0)} "
+        f"({100.0 * float(pc_init.get('accuracy', 0.0)):.1f}%) / "
+        f"{pc_final.get('correct', 0)}/{pc_final.get('total', 0)} "
+        f"({100.0 * float(pc_final.get('accuracy', 0.0)):.1f}%) |",
+        f"| Output tokens / clue (initial mean) | — | "
+        f"{float(tpc.get('initial_mean_per_clue', 0.0)):.1f} |",
+        f"| Repair hops total / max / cases | "
+        f"{(cop3.get('repair_hops') or {}).get('total')} / "
+        f"{(cop3.get('repair_hops') or {}).get('max')} / "
+        f"{(cop3.get('repair_hops') or {}).get('cases_with_repair')} | "
+        f"{(cop4.get('repair_hops') or {}).get('total')} / "
+        f"{(cop4.get('repair_hops') or {}).get('max')} / "
+        f"{(cop4.get('repair_hops') or {}).get('cases_with_repair')} |",
+        f"| Applied patch hops / repeated rejections | "
+        f"{(cop3.get('repair_diversity') or {}).get('applied_patch_hops')} / "
+        f"{(cop3.get('repair_diversity') or {}).get('repeated_patch_rejections')} | "
+        f"{div.get('applied_patch_hops')} / {div.get('repeated_patch_rejections')} |",
+        f"| Prefill ms mean | {prefill3:.2f} | {prefill4:.2f} |",
+        f"| Decode/backend ms mean | {lat3:.2f} | {lat:.2f} |",
+        f"| Dynamic grammar compile_ms range | 9.74–25.60 | "
+        f"{(f'{min(grammar_vals):.2f}–{max(grammar_vals):.2f}' if grammar_vals else '—')} |",
+        f"| Synthetic validation exact match | — | teacher-forced "
+        f"{val_tf.get('exact_correct', 0)}/{val_tf.get('n', 0)} "
+        f"({100.0 * float(val_tf.get('exact_accuracy', 0.0)):.1f}%), "
+        f"constrained sample {val_gen.get('exact_correct', 0)}/{val_gen.get('n', 0)} "
+        f"({100.0 * float(val_gen.get('exact_accuracy', 0.0)):.1f}%) |",
+        f"| Unmerged LoRA | disabled | enabled rank `{lora.get('rank')}` alpha "
+        f"`{lora.get('alpha')}`, layers `17..27`, `kv_policy=upper_layers_only`, "
+        f"`merged_seen={lora.get('merged_seen')}`, "
+        f"`prefill_disabled_verified={lora.get('prefill_disabled_verified')}` |",
+        f"| Idle drift (`max_loss_diff` / logits diff / drift %) | 0.0 / 0.0 / 0.0 | "
+        f"{drift.get('max_loss_diff')} / {drift.get('max_logits_abs_diff')} / "
+        f"{drift.get('drift_pct')} |",
+        f"| Idle FPR (500 benign negatives) / sensor recall | 0/500 / 1.000 | "
+        f"{((v4.get('idle_fpr') or {}).get('false_fires'))}/500 / "
+        f"{((v4.get('idle_fpr') or {}).get('sensor_heldout_positive_recall'))} |",
+        "",
+        "### Result and diagnosis",
+        "",
+        "- **Null/negative result on held-out accuracy:** v4 stayed at **1/5 (20%)** "
+        "(3x3 solved, 4x4–6x6 `unsat`); Direct/CoT baselines 0/5. LoRA training did "
+        "reach >95% synthetic validation quality (99.8% teacher-forced exact match; "
+        "scope parity verified: 44 tensors / 856,064 params on layers 17..27 only; "
+        "layers 0..16 base weights unchanged). Idle bypass, 0/500 idle FP, 1.000 "
+        "sensor recall, SQLite policy caps, `onb.trace.v1`, and existing ABI v1 "
+        "cartridges/tests are preserved.",
+        "- **Root cause found in existing XGrammar cache path:** `_XGrammarMask._ensure` "
+        "serialized the schema with `sort_keys=True`, so XGrammar compiled JSON "
+        "properties alphabetically (`a,b,k,op`) instead of the prompt/trained order "
+        "(`op,a,b,k`). The model (trained on `op`-first targets) was therefore forced "
+        "into an out-of-distribution key order during constrained decode; every "
+        "`distance_eq` (0/18) and `at_house_1_based` (0/2) held-out clue failed, and "
+        "the synthetic constrained validation sample scored 70% with 0/5 on all "
+        "k-bearing ops despite 99.8% teacher-forced match. This also explains the "
+        "alphabetical raw JSON key order in the saved v3 traces.",
+        "- **Local verification:** full repository suite **682 passed, 2 skipped** "
+        "(`131.78 s`), including the new per-clue, synthetic zero-leakage, LoRA loading/"
+        "composition, cartridge-adapter checksum wiring, and XGrammar property-order "
+        "regression tests.",
+        "- **Post-run local fix (not yet GPU-reverified due budget stop gate):** "
+        "`onb/backends/constrained_json.py` now preserves schema property order "
+        "(`sort_keys=False`) for XGrammar compilation/cache key, with regression test "
+        "`test_xgrammar_backend_mask_preserves_schema_property_order`. A local CPU "
+        "single-clue decode with the trained adapter now emits the exact "
+        "`distance_eq` target in `op,a,b,k` order (22 tokens), confirming the fix. "
+        "A fresh 5-puzzle GPU verification is required to measure the upstream "
+        "accuracy gain; none was launched here because the task Modal cap was reached.",
+        "- **Modal spend:** L4 GPU wall `540.73 s` (train `341.18 s` + benchmark "
+        "`198.01 s`) + CPU prefetch `5.45 s`; logged at conservative `$0.05/min` L4 "
+        "convention = **`$0.46`** (prefetch `$0.01` + GPU `$0.45`), i.e. `$0.01` over "
+        "the requested `$0.45` task cap. Cumulative `logic_copilot_used_usd=0.97`; "
+        "ledger `used_usd=30.79/30.00` + `$7.00` allowance → **`$6.21` effective "
+        "remaining**. App `ap-VgKVMMHivR3dt2eEoseoMQ` completed/stopped; no "
+        "100-puzzle pilot or LoRA-merge was launched.",
+        "",
+    ]
+    return lines
+
+
 def main() -> int:
     oracle = _load(EVAL / "benchmark_report.json")
     model_reports = []
@@ -169,8 +300,18 @@ def main() -> int:
         "- Z3 verifier returns minimal `unsat_core_clues`, detects "
         "`multi_sat`/`under_constrained`, and enforces the 500 ms timeout.",
         "- Idle/UNCERTAIN bypass returns exact host logits untouched "
-        "(`max_loss_diff = 0.0`, `drift_pct = 0.0`) with shared prefill KV reuse intact.",
+        "(`max_loss_diff = 0.0`, `drift_pct = 0.0`) with shared prefill KV reuse intact, "
+        "including with the unmerged Layer-L LoRA + XGrammar composition inactive "
+        "(`lora_wrappers_disabled=true`, `backend_inactive=true`).",
         "- `onb.trace.v1` records validate with `prompt_tokens_added = 0`.",
+        "- Per-clue micro-translation attaches `cid` deterministically (100% clue "
+        "coverage by construction), compiles one single-clue dynamic grammar per "
+        "puzzle, and repairs only Z3-flagged clues under the live SQLite envelope.",
+        "- Unmerged PEFT-format LoRA (rank 16, layers 17..27; layers 0..16 frozen) is "
+        "loaded via `onb.backends.ComposedBackend` (never merged, prefill-disabled, "
+        "refused under SECURITY_OVERRIDE) and wired into signed `cartridge.yaml` "
+        "checksums + writer descriptor; synthetic training data is zero-leakage vs "
+        "the held-out eval reference.",
         "- Compact per-puzzle XGrammar schemas enforce strict entity-value (or "
         "`(category,value)` pair) enums, bounded `cid` clue ids, and an exact "
         "array count equal to the number of clues (full clue coverage); dynamic "
@@ -260,6 +401,11 @@ def main() -> int:
     if old_modal is not None and new_modal is not None:
         sections.append("")
         sections += _comparison_section(old_modal, new_modal)
+    v4_modal = _load(EVAL / "benchmark_v4_qwen2.5_1.5b_lora_modal.json")
+    train_manifest = _load(EVAL / "logic_lora_training_manifest.json")
+    if new_modal is not None and v4_modal is not None:
+        sections.append("")
+        sections += _v4_section(new_modal, v4_modal, train_manifest)
     for path, report in model_reports:
         sections.append("")
         suffix = ""

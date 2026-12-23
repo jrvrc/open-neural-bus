@@ -1,0 +1,209 @@
+{
+  "adapter_dir": "/tmp/logic_lora",
+  "adapter_files": [
+    "README.md",
+    "adapter_config.json",
+    "adapter_model.safetensors"
+  ],
+  "adapter_name": "logic_lora",
+  "base_layers_0_16_unchanged": true,
+  "elapsed_sec": 336.1,
+  "epochs_completed": 1,
+  "epochs_planned": 2,
+  "freeze_through": 16,
+  "kv_cache_policy": "upper_layers_only",
+  "layers_to_transform": [
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27
+  ],
+  "lora_alpha": 32.0,
+  "merged": false,
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "peft_format": true,
+  "rank": 16,
+  "schema": "onb.logic_copilot_lora_train.v1",
+  "scope_parity_ok": true,
+  "steps_done": 226,
+  "stop_reason": "val_threshold_met",
+  "synthetic_dataset": {
+    "generator": "examples/logic_copilot/logic/synth_dataset.py",
+    "op_counts": {
+      "adjacent": 625,
+      "anywhere_left_of": 375,
+      "anywhere_right_of": 375,
+      "at_house_1_based": 250,
+      "distance_eq": 875,
+      "immediately_left_of": 500,
+      "immediately_right_of": 500,
+      "not_at_house_1_based": 250,
+      "not_same_entity": 500,
+      "same_entity": 750
+    },
+    "repair": 500,
+    "repair_total": 500,
+    "seed": 20261227,
+    "single_clue": 4500,
+    "size_counts": {
+      "2x2": 40,
+      "2x3": 77,
+      "2x4": 99,
+      "2x5": 90,
+      "2x6": 57,
+      "3x2": 81,
+      "3x3": 173,
+      "3x4": 246,
+      "3x5": 253,
+      "3x6": 159,
+      "4x2": 118,
+      "4x3": 257,
+      "4x4": 349,
+      "4x5": 378,
+      "4x6": 236,
+      "5x2": 127,
+      "5x3": 276,
+      "5x4": 370,
+      "5x5": 367,
+      "5x6": 256,
+      "6x2": 88,
+      "6x3": 181,
+      "6x4": 257,
+      "6x5": 289,
+      "6x6": 176
+    },
+    "total": 5000,
+    "train": 4450,
+    "train_single": 4000,
+    "val": 550,
+    "val_single": 500,
+    "zero_leakage": {
+      "clue_overlap_count": 0,
+      "entity_set_overlap_count": 0,
+      "eval_reference_puzzles": 5,
+      "ok": true,
+      "pool_overlap_count": 0,
+      "prompt_overlap_count": 0,
+      "synthetic_clue_hashes": 5000,
+      "synthetic_examples": 5000,
+      "synthetic_values": 62,
+      "value_overlap_count": 0
+    }
+  },
+  "target_modules": [
+    "q_proj",
+    "v_proj"
+  ],
+  "train_examples": 4450,
+  "train_loss_last": 0.020927051082253456,
+  "train_loss_mean": 0.03618723204082153,
+  "trainable_params": 856064,
+  "training_budget_max_seconds": 270.0,
+  "utc": "2026-12-23T23:14:43Z",
+  "val_constrained_sample": {
+    "by_operator": {
+      "adjacent": {
+        "correct": 5,
+        "total": 5
+      },
+      "anywhere_left_of": {
+        "correct": 5,
+        "total": 5
+      },
+      "anywhere_right_of": {
+        "correct": 5,
+        "total": 5
+      },
+      "at_house_1_based": {
+        "correct": 0,
+        "total": 5
+      },
+      "distance_eq": {
+        "correct": 0,
+        "total": 5
+      },
+      "immediately_left_of": {
+        "correct": 5,
+        "total": 5
+      },
+      "immediately_right_of": {
+        "correct": 5,
+        "total": 5
+      },
+      "not_at_house_1_based": {
+        "correct": 0,
+        "total": 5
+      },
+      "not_same_entity": {
+        "correct": 5,
+        "total": 5
+      },
+      "same_entity": {
+        "correct": 5,
+        "total": 5
+      }
+    },
+    "exact_accuracy": 0.7,
+    "exact_correct": 35,
+    "max_new_tokens": 96,
+    "n": 50
+  },
+  "val_examples_single": 500,
+  "val_teacher_forced": {
+    "by_operator": {
+      "adjacent": {
+        "correct": 65,
+        "total": 65
+      },
+      "anywhere_left_of": {
+        "correct": 36,
+        "total": 36
+      },
+      "anywhere_right_of": {
+        "correct": 36,
+        "total": 36
+      },
+      "at_house_1_based": {
+        "correct": 24,
+        "total": 24
+      },
+      "distance_eq": {
+        "correct": 91,
+        "total": 91
+      },
+      "immediately_left_of": {
+        "correct": 47,
+        "total": 48
+      },
+      "immediately_right_of": {
+        "correct": 48,
+        "total": 48
+      },
+      "not_at_house_1_based": {
+        "correct": 24,
+        "total": 24
+      },
+      "not_same_entity": {
+        "correct": 50,
+        "total": 50
+      },
+      "same_entity": {
+        "correct": 78,
+        "total": 78
+      }
+    },
+    "exact_accuracy": 0.998,
+    "exact_correct": 499,
+    "n": 500,
+    "token_top1_accuracy": 0.9999068987989945
+  },
+  "val_threshold": 0.95,
+  "val_threshold_met": true
+}
