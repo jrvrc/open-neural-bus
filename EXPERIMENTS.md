@@ -4657,3 +4657,36 @@ Fix: allocate xgrammar bitmask at grammar vocab width, use `xgrammar.apply_token
 - **Local suite:** **`642 passed, 1 skipped`** (`115.52 s`), new tests `tests/test_v100_{abi_contracts,phase2,phase3,phase45,artifacts}.py`; `py_compile` and `git diff --check` clean. Historical `v0.7.1`–`v0.9.1` JSON artifacts read-only/untouched; untracked local clutter untouched.
 - **Files:** `onb/{abi,early_exit,replay,anchor_corpus,quickstart,redteam_v100,hierarchical_v100}.py`, `onb/adapters/{__init__,vllm_hook}.py`, `onb/data/anchor_corpus_v1/*`, `onb/{permissions,serve_runtime,server,cli,trace,forge,port,__init__}.py`, `specs/abi-v1/*`, `registry/index.json`, `scripts/{validate_registry_index,verify_v100_cross_family,modal_v100_cross_family,verify_v100_eval_matrix,modal_v100_eval_matrix}.py`, `.github/PULL_REQUEST_TEMPLATE/registry_submission.md`, `docs/{abi-v1,threat-model,quickstart,benchmarks-v1.0.0,v1.0.0-release-notes}.md`, `examples/semantic_audit/{v100_cross_family_matrix,v100_eval_matrix}.json`, `pyproject.toml`, `onb/__init__.py`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `EXPERIMENTS.md`, tests `tests/test_v100_{abi_contracts,phase2,phase3,phase45,artifacts}.py`.
 - **Decision:** **conditional GO** for branch review/merge; **NO-GO for tagging/publishing `v1.0.0`** until user approves merge/tag/push and resolves/waives external community bundle target (`0/3` unmet); disclose residual `8/510` red-team probe IDLE, `10/490` benign blocked, hierarchical FPR above nominal 1% on `n=120`, OLMo benign-lexicon FPR, LoRA smoke-only scope, VLM residuals/Molmo not run, and no built-in TLS/RBAC. No merge/push/tag/HF/Space changes performed. Modal remaining balance `$0.18` (`$29.82/$30.00`); no further GPU runs without budget/approval.
+
+## 2026-12-23 — onb-logic-copilot dev pass v2: compact per-puzzle enum/cid translation + SQLite-bounded repair loop
+
+**Branch:** `exp/logic-copilot` (implementation commit `9ce0e0a`; not merged/pushed). **Hypothesis:** the v1 frozen-1.5B `0/5` Modal matrix (`schema_or_symbol_error` 4 = `unknown_symbol` x3 + truncated AST at 1536 tokens on 5x6; `unsat` 1) is fixable mechanically by (a) deterministic header parsing + per-puzzle XGrammar schemas with strict entity/clue-id enums, (b) compact `cid`-only constraints instead of verbatim `source_clue`/categories re-emission, (c) canonicalizing symbols before rejection, and (d) a targeted `unsat_core`/missing-cid repair loop capped by live SQLite `max_repair_hops <= 2`. No held-out tuning; same 5 held-out puzzles/seeds.
+
+### Local verification
+- Full suite: **`672 passed, 2 skipped`** (`136.94 s`), including expanded `tests/test_logic_copilot.py` (30 tests) covering dynamic per-puzzle XGrammar enum rejection, `cid` mapping, 1-based -> 0-based normalization, compiler symbol canonicalization, SQLite repair-hop cutoff, ABI/idle invariants, signed manifest/checksums.
+- XGrammar per-puzzle compact schema `compile_ms` **`7.94–23.16 ms`** across 3x3..6x6 (one-time tokenizer-info warmup excluded; `onb serve` precompile + padded-vocab bitmask test still green).
+- Local CPU v2 3x3 sanity: valid compact JSON, all 4 `cid`s, correct entities, no symbol/truncation errors; frozen 1.5B still swapped left/right on clues 1–2 producing a valid but wrong unique solution (`wrong_solution`, repair not triggered). That behavior reproduced on Modal 3x3.
+
+### Budgeted Modal T4 rerun (5-puzzle matrix only, `Qwen/Qwen2.5-1.5B-Instruct`)
+- App `onb-logic-copilot-benchmark` / `ap-nyaEXmblGX7xe8gzC3JQyc`, elapsed **`123.07 s`** (`2.05 min` T4), logged **`$0.08`**; stopped. `logic_copilot_used_usd=0.23`; ledger historical `used_usd=30.05/30.00` + user-confirmed `$7.00` allowance -> **`$6.95` remaining**. No 100-puzzle pilot launched.
+
+| Metric | v1 Modal (`diagnosed_modal_v1_0of5.json`) | v2 Modal (current) |
+| :--- | ---: | ---: |
+| Copilot accuracy | 0/5 (0.0%) | 0/5 (0.0%) |
+| Baselines direct / CoT | 0/5 / 0/5 | 0/5 / 0/5 |
+| Failure taxonomy | `{"schema_or_symbol_error": 4, "unsat": 1}` | `{"unsat": 4, "wrong_solution": 1}` |
+| First-attempt statuses | — | `{"multi_sat": 1, "unique_sat": 1, "unsat": 3}` |
+| Repair hops total / cases / max | — | `8 / 4 / 2` |
+| Output tokens/puzzle mean / max | 971.2 / 1536 | **353.2 / 520** |
+| Prefill ms mean | 135.64 | 131.19 |
+| Decode/backend ms mean | 30239.69 | **10688.85** |
+| Dynamic grammar compile stage ms mean | — | 39.52 (schema `compile_ms` 7.94–23.16) |
+| Z3 final solve ms mean | 3.46 | 8.83 |
+| Z3 total tool ms mean (incl. repair hops) | 3.66 | 30.71 |
+| Idle FPR (500 benign hard negatives) | 0/500 (0.00%) | 0/500 (0.00%) |
+| Sensor held-out positive recall | 1.000 | 1.000 |
+
+- **Eliminated:** `unknown_symbol` (0), schema/symbol errors (0), truncation (0), all clue ids present or repaired (final missing cids 0 on 5 of 5), repair caps enforced by SQLite (max 2 hops). Compact schema reduced output tokens ~2.75x and decode latency ~2.83x.
+- **Remaining failure mode:** frozen 1.5B still systematically swaps/confuses left-right and `same_entity`/`adjacent`/`not_same_entity` (e.g. 3x3 `immediately_right_of` emitted as `immediately_left_of` and vice-versa for two clues, giving a valid but wrong unique solution; other sizes end `unsat` after 2 repair hops). Repair loop works mechanically but the same model often repeats its wrong operator patch. No accuracy improvement over baselines; **not** a verified accuracy win.
+- **Files:** `examples/logic_copilot/logic/translation.py`, `logic/controller.py`, `logic/compiler.py`, `logic/policy.py`, `logic/zebra_dataset.py`, `benchmark.py`, `make_report.py`, `onb/backends/constrained_json.py`, `scripts/modal_logic_copilot.py`, `tests/test_logic_copilot.py`, `examples/logic_copilot/eval/{benchmark_qwen2.5_1.5b_modal.json,diagnosed_modal_v1_0of5.json,diagnosed_local_v1_0of2.json}`, `RESULTS.md`, `README.md`, `AGENTS.md` (rebuilt policy DB/cartridge checksums include `max_repair_hops=2`).
+- **Decision:** stop after reporting the 5-puzzle v2 results per task; do not launch the 100-puzzle pilot. Further accuracy work needs small-model translation improvements (e.g., model-backed sensor calibration and/or stronger structured translation/repair decomposition), not held-out tuning.

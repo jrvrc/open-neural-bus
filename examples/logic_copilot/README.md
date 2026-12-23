@@ -23,8 +23,8 @@ SECURITY_OVERRIDE > PHASE_SCHEDULE (logic_copilot) > IDLE_PASSTHROUGH
    (`logic/translation.py`): Python deterministically parses the puzzle header
    (`num_positions`, categories/values) and pre-numbers clues `[1] ... [N]`,
    then compiles a **per-puzzle** compact JSON Schema with strict `enum`
-   constraints over every valid `"Category:value"` entity pair and clue id
-   `cid`. The model emits only `{"constraints":[{"cid","op","a","b","k"}]}`
+   constraints over every valid entity string (`value` when globally unique, else
+   `"Category:value"` pairs) and clue id `cid`. The model emits only `{"constraints":[{"cid","op","a","b","k"}]}`
    using self-explanatory operators (`same_entity`, `not_same_entity`,
    `anywhere_left_of`, `immediately_left_of`, `immediately_right_of`,
    `adjacent`, `distance_eq`, `at_house_1_based`, ...). Python attaches the

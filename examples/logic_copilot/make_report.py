@@ -91,12 +91,24 @@ def _comparison_section(old: Mapping[str, Any], new: Mapping[str, Any]) -> List[
         f"| Dynamic grammar compile (ms mean) | — | {lat(new, 'dynamic_grammar')} |",
         f"| Prefill (ms mean) | {lat(old, 'prefill')} | {lat(new, 'prefill')} |",
         f"| Decode/backend (ms mean) | {lat(old, 'backend')} | {lat(new, 'backend')} |",
-        f"| Z3 solve (ms mean) | {((old_cop.get('z3_solve_ms') or {}).get('mean', 0.0)):.2f} | "
+        f"| Z3 solve final (ms mean) | {((old_cop.get('z3_solve_ms') or {}).get('mean', 0.0)):.2f} | "
         f"{((new_cop.get('z3_solve_ms') or {}).get('mean', 0.0)):.2f} |",
+        f"| Z3 total tool (ms mean) | {lat(old, 'tool')} | {lat(new, 'tool')} |",
         f"| Idle FPR | {'—' if old_idle is None else f'{100.0 * float(old_idle):.2f}%'} | "
         f"{'—' if new_idle is None else f'{100.0 * float(new_idle):.2f}%'} |",
         "",
     ]
+    schemas = (new.get("grammar_precompile") or {}).get("schemas") or []
+    compile_vals = [
+        float(s["compile_ms"]) for s in schemas if s.get("compile_ms") is not None
+    ]
+    if compile_vals:
+        lines += [
+            f"Per-puzzle XGrammar schema compile_ms ranged "
+            f"`{min(compile_vals):.2f}–{max(compile_vals):.2f} ms` across the 5 puzzles "
+            "(one-time tokenizer-info warmup excluded from the per-case stage).",
+            "",
+        ]
     return lines
 
 
@@ -129,9 +141,9 @@ def main() -> int:
         "- Idle/UNCERTAIN bypass returns exact host logits untouched "
         "(`max_loss_diff = 0.0`, `drift_pct = 0.0`) with shared prefill KV reuse intact.",
         "- `onb.trace.v1` records validate with `prompt_tokens_added = 0`.",
-        "- Compact per-puzzle XGrammar schemas enforce strict `(category,value)` "
-        "entity enums and bounded `cid` clue ids; dynamic grammar compile stays "
-        "in the tens-of-ms range (reported per puzzle).",
+        "- Compact per-puzzle XGrammar schemas enforce strict entity-value (or "
+        "`(category,value)` pair) enums and bounded `cid` clue ids; dynamic "
+        "grammar compile stays in the tens-of-ms range (reported per puzzle).",
         "- Unsatisfiable `multi_sat`/`unsat` translations run a targeted repair "
         "loop capped by live SQLite `max_repair_hops` (hard ceiling 2) with "
         "`max_solver_timeout_ms=500`.",
@@ -191,7 +203,10 @@ def main() -> int:
         sections += _comparison_section(old_modal, new_modal)
     for path, report in model_reports:
         sections.append("")
-        sections.append(f"## Frozen-model run — `{path.name}`")
+        suffix = ""
+        if path.name == "benchmark_qwen2.5_1.5b_local.json" and not report.get("copilot", {}).get("translation_schema"):
+            suffix = " (prior v1 subset)"
+        sections.append(f"## Frozen-model run — `{path.name}`{suffix}")
         sections.append("")
         sections.append(_demote(render_markdown(report)))
     if not model_reports:

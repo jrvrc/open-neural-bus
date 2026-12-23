@@ -20,7 +20,7 @@ deterministic QF_LIA Z3 verifier under a live SQLite policy envelope.
   arithmetic, unbounded strings).
 - **AST schemas:** canonical verifier AST keeps `source_clue` first in every
   constraint object; the model-facing translation schema is compact per-puzzle
-  (`cid` bounded 1..num_clues, strict entity-pair enums, no categories table)
+  (`cid` bounded 1..num_clues, strict entity-value / entity-pair enums, no categories table)
   and normalized deterministically before validation. Keep XGrammar precompile
   and padded-vocab bitmask tests green (`onb serve`).
 - **Repair loop:** bounded by live SQLite `max_repair_hops` (hard ceiling 2),
