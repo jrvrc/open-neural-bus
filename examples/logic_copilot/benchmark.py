@@ -581,6 +581,9 @@ def _decode_constrained_ast_batch(
         start = max_len - len(ids)
         input_ids[row, start:] = torch.tensor(ids, dtype=torch.long, device=device)
         attention_mask[row, start:] = 1
+    # Explicit left-padding-corrected RoPE positions (Transformers 4.57 does
+    # not derive position_ids from a passed attention_mask in model.forward).
+    prefill_positions = (attention_mask.long().cumsum(dim=-1) - 1).clamp_min(0)
     active_schema = (
         copy.deepcopy(dict(schema))
         if schema is not None
@@ -604,6 +607,7 @@ def _decode_constrained_ast_batch(
                     model,
                     input_ids=input_ids,
                     attention_mask=attention_mask,
+                    position_ids=prefill_positions,
                     use_cache=True,
                 )
                 prefill_ms = (time.perf_counter() - t_p0) * 1000.0
@@ -633,6 +637,7 @@ def _decode_constrained_ast_batch(
                     out = model(
                         input_ids=input_ids,
                         attention_mask=attention_mask,
+                        position_ids=prefill_positions,
                         use_cache=True,
                     )
                     past = out.past_key_values
@@ -642,6 +647,7 @@ def _decode_constrained_ast_batch(
                 out = model(
                     input_ids=input_ids,
                     attention_mask=attention_mask,
+                    position_ids=prefill_positions,
                     use_cache=True,
                 )
                 prefill_ms = (time.perf_counter() - t_b0) * 1000.0
