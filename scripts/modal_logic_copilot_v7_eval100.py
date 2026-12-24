@@ -50,9 +50,9 @@ OUT_DIR = Path("/out") / OUT_NAME
 EXPECTED_FILE_HASHES = {
     "onb/backends/constrained_json.py": "8e80ce3d6e8a05c346a52f5ac6904b3d2c7071a92183b05dc9c678253e99d5db",
     "onb/backends/composition.py": "e5ae5ad9a24c1b26661907df3e616171203a92f31295d40d2609cd673e62388c",
-    "examples/logic_copilot/benchmark.py": "78be3054402cbe3aae806ecaef7f524a6cc94343630f267e378cc1fe13ac8aa8",
+    "examples/logic_copilot/benchmark.py": "8a1f0509e3d366088234f08f50ee3327b7918f71a8a072dae3f86aad4eb0ec13",
     "examples/logic_copilot/logic/translation.py": "974b4877c799f23b7f0897633e485b39b280824161813e3e7b2457ae734a8611",
-    "examples/logic_copilot/logic/controller.py": "76d1b8f25e2d507853acd3323d681dd485e52c41a8e5a401b6bc97fd257d152c",
+    "examples/logic_copilot/logic/controller.py": "70c2fcce7524fc4f6bafb297dfa3c86df88f32a7e95a3490d5161476e7362de6",
     "examples/logic_copilot/zebralogic100_eval.py": "2d5ce27e04448e73977ee00efd6e1c43fd1ccde3f42ab5195c446df7da74af91",
     "examples/logic_copilot/cartridge.yaml": "fc394d5c41cba4d5a2a9c1bf5b11a7515dd127e81adfc02ac40004353d81fe09",
     "examples/logic_copilot/eval/zebralogic100_split.json": "6f52eedf7bde5c5bebac8501d5c5b7301fffc878622468fd741f1c9b1bc35c03",
@@ -366,6 +366,9 @@ def main() -> None:
     budget["v7_available_usd"] = v7_available
     budget_path.write_text(json.dumps(budget, indent=2) + "\n", encoding="utf-8")
 
+    _download_volume_artifacts()
+    if REPORT_JSON.is_file():
+        report = json.loads(REPORT_JSON.read_text(encoding="utf-8"))
     if report:
         from examples.logic_copilot import benchmark as bm
 
@@ -378,7 +381,6 @@ def main() -> None:
             for case in report["copilot"]["cases"]:
                 fh.write(json.dumps(case, separators=(",", ":")) + "\n")
         REPORT_MD.write_text(bm.render_markdown(report) + "\n", encoding="utf-8")
-    _download_volume_artifacts()
     Path("/tmp/opencode/modal_zl100_v7_result.json").write_text(
         json.dumps({
             "elapsed_sec": elapsed,

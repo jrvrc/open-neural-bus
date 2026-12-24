@@ -2115,10 +2115,11 @@ def test_controller_per_clue_repair_multisat_cap_and_non_destructive_rollback(tm
         logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True
     )
 
-    # (a) Under-constrained (multi_sat) with full coverage: repair is capped to
-    # one Scatter [M] batched hop over all clues and never uses temperature
-    # fallback; repeated no-op patches are rejected without changing clues.
-    multi_variant = dict(gold_by_cid[1], op="not_same_entity")
+    # (a) Under-constrained (multi_sat) with full coverage and a suspect
+    # clue (position op on a clue with no position phrase): repair targets only
+    # the suspect clue in one Scatter [M] batched hop, never uses temperature
+    # fallback, and rejects the repeated no-op patch without changing clues.
+    multi_variant = {"cid": 1, "op": "at_house_1_based", "a": "ivory", "k": 1}
 
     def initial_multi(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
         cid = int(_re.search(r"Clue \[(\d+)\]", prompt_text).group(1))
@@ -2162,11 +2163,50 @@ def test_controller_per_clue_repair_multisat_cap_and_non_destructive_rollback(tm
     assert dec_multi.status == "multi_sat"
     assert dec_multi.repair_hops == 1
     assert len(multi_batches) == 1
-    assert len(multi_batches[0]) == len(header.clues)
+    assert len(multi_batches[0]) == 1
+    assert "Repair clue [1]:" in multi_batches[0][0]
     assert dec_multi.translation_meta["final_compact_constraints"] == (
         dec_multi.translation_meta["initial_compact_constraints"]
     )
-    assert dec_multi.translation_meta["repeated_patch_rejections"] == len(header.clues)
+    assert dec_multi.translation_meta["repeated_patch_rejections"] == 1
+
+    # (a2) Under-constrained multi_sat with no suspect signals: skip blind
+    # all-clue re-translation entirely (0 repair calls / 0 hops).
+    non_suspect_variant = dict(gold_by_cid[1], op="not_same_entity")
+
+    def initial_multi_no_suspect(
+        prompt_text: str, schema_arg: Mapping[str, Any]
+    ) -> str:
+        cid = int(_re.search(r"Clue \[(\d+)\]", prompt_text).group(1))
+        node = non_suspect_variant if cid == 1 else gold_by_cid[cid]
+        return json.dumps(
+            {"constraints": [{k: v for k, v in node.items() if k != "cid"}]},
+            separators=(",", ":"),
+        )
+
+    no_suspect_calls: List[str] = []
+
+    def no_suspect_repair(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        no_suspect_calls.append(prompt_text)
+        return json.dumps({"constraints": []})
+
+    dec_multi_skip = _repair_test_controller().run(
+        prompt,
+        signals,
+        translator=initial_multi_no_suspect,
+        repair_translator=no_suspect_repair,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="per_clue_multisat_no_suspect",
+        per_clue=True,
+    )
+    assert dec_multi_skip.initial_status == "multi_sat"
+    assert dec_multi_skip.status == "multi_sat"
+    assert dec_multi_skip.repair_hops == 0
+    assert no_suspect_calls == []
+    assert dec_multi_skip.translation_meta["final_compact_constraints"] == (
+        dec_multi_skip.translation_meta["initial_compact_constraints"]
+    )
 
     # (b) Non-destructive rollback: an accepted/batched patch that stays
     # multi_sat (does not resolve to unique_sat) is rejected and the original
@@ -2242,6 +2282,34 @@ def test_controller_per_clue_repair_multisat_cap_and_non_destructive_rollback(tm
         dec_rollback.translation_meta["initial_compact_constraints"]
     )
     validate_trace_record(dec_rollback.trace_record)
+
+
+def test_suspect_repair_cid_signals_detect_operator_cue_contradictions():
+    from examples.logic_copilot.logic.controller import _suspect_repair_cids
+
+    prompt_text = (
+        "ZebraLogic puzzle with 3 positions numbered 1 to 3.\n"
+        "There are 2 categories. Every category uses each of its 3 values exactly once:\n"
+        "- Name: Bob, Alice, Carol\n"
+        "- Food: soup, stew, pasta\n"
+        "Clues:\n"
+        "[1] The person who loves the soup is Bob.\n"
+        "[2] The person who loves the stew is not in the first house.\n"
+        "[3] The person who loves the pasta is in the second house.\n"
+        "[4] The person who loves the stew is Alice.\n"
+    )
+    header = translation.parse_puzzle_header(prompt_text)
+    constraints = [
+        # cid 1: identity clue misread as at-house -> suspect.
+        {"cid": 1, "op": "at_house_1_based", "a": "soup", "k": 1},
+        # cid 2: positional clue misread as not-same-entity -> suspect.
+        {"cid": 2, "op": "not_same_entity", "a": "stew", "b": "Alice"},
+        # cid 3: at-house matches explicit "second house" -> not suspect.
+        {"cid": 3, "op": "at_house_1_based", "a": "pasta", "k": 2},
+        # cid 4: identity clue correctly same_entity -> not suspect.
+        {"cid": 4, "op": "same_entity", "a": "stew", "b": "Alice"},
+    ]
+    assert _suspect_repair_cids(header, constraints) == [1, 2]
 
 
 def test_batched_per_clue_decode_parity_preserves_lora_and_idle_invariants():
@@ -2341,6 +2409,18 @@ def test_batched_per_clue_decode_parity_preserves_lora_and_idle_invariants():
     assert all(r["batch_size"] == 3 for r in batch)
     assert all(r["decode_refresh_reused_shared_prefill"] for r in batch)
     assert [r["prompt_tokens"] for r in batch] == [len(p) for p in prompts]
+    # Batched sampled fallback path (temperature > 0) stays batched with a
+    # per-row seeded generator and produces valid constrained outputs.
+    sampled = bm._decode_constrained_ast_batch(
+        model, tok, backend, prompts,
+        schema=schema, max_new_tokens=24, device="cpu",
+        no_think=False, temperature=0.3,
+    )
+    assert len(sampled) == 3
+    assert all(r["batch_size"] == 3 for r in sampled)
+    assert all(r["temperature"] == 0.3 for r in sampled)
+    assert all(isinstance(r["text"], str) for r in sampled)
+    assert all(r["generated_tokens"] > 0 for r in sampled)
     desc = lora.describe()
     assert desc["merged_seen"] is False
     assert desc["prefill_disabled_verified"] is True

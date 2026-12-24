@@ -516,13 +516,15 @@ def _decode_constrained_ast_batch(
     Layer-L LoRA adapter for all rows and one XGrammar matcher state per row
     (``ConstrainedJSONBackend.mask_logits_batch``); positions are derived
     from the attention mask so padding never shifts RoPE or schema property
-    order.  A single prompt or sampling temperature delegates to the exact
-    verified batch=1 path for bit-identical parity.
+    order.  Greedy (temperature 0) is bit-identical to batch=1; sampled
+    (temperature > 0) repair fallbacks stay batched too with a per-row seeded
+    generator.  A single prompt delegates to the exact verified batch=1 path.
     """
     prompt_list = [str(p) for p in prompts]
     if not prompt_list:
         return []
-    if len(prompt_list) == 1 or float(temperature or 0.0) > 0.0:
+    temp = float(temperature or 0.0)
+    if len(prompt_list) == 1:
         return [
             _decode_constrained_ast(
                 model,
@@ -533,7 +535,7 @@ def _decode_constrained_ast_batch(
                 max_new_tokens=max_new_tokens,
                 device=device,
                 no_think=no_think,
-                temperature=float(temperature or 0.0),
+                temperature=temp,
             )
             for prompt in prompt_list
         ]
@@ -658,6 +660,14 @@ def _decode_constrained_ast_batch(
                 if tokenizer.eos_token_id is not None
                 else set()
             )
+            samplers = (
+                [
+                    torch.Generator(device=logits.device).manual_seed(0)
+                    for _ in range(batch)
+                ]
+                if temp > 0.0
+                else None
+            )
             current_mask = attention_mask
             for _ in range(int(max_new_tokens)):
                 active_rows = [
@@ -680,7 +690,30 @@ def _decode_constrained_ast_batch(
                             prefix_ids=list(generated[r]),
                         )
                         masked[r : r + 1, :] = row_masked
-                tokens = masked.argmax(dim=-1)
+                if temp > 0.0:
+                    probs = torch.softmax(
+                        masked.float() / temp, dim=-1
+                    ).clamp_min(0.0)
+                    tokens = torch.zeros(
+                        batch, dtype=torch.long, device=logits.device
+                    )
+                    for r in active_rows:
+                        row_probs = probs[r].reshape(-1)
+                        if (
+                            not bool(torch.isfinite(row_probs).all())
+                            or float(row_probs.sum().item()) <= 0.0
+                        ):
+                            tokens[r] = int(masked[r].argmax(dim=-1).item())
+                        else:
+                            tokens[r] = int(
+                                torch.multinomial(
+                                    row_probs,
+                                    1,
+                                    generator=samplers[r],
+                                ).item()
+                            )
+                else:
+                    tokens = masked.argmax(dim=-1)
                 for r in range(batch):
                     if finished_flags[r]:
                         continue
@@ -751,7 +784,7 @@ def _decode_constrained_ast_batch(
             "decode_refresh_reused_shared_prefill": bool(decode_refresh_reused),
             "finished": bool(finished),
             "prompt_tokens": int(len(id_lists[row])),
-            "temperature": 0.0,
+            "temperature": float(temp),
             "batch_size": int(batch),
         })
     return results

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -57,6 +58,10 @@ from .compiler import (  # noqa: E402
 from .dataset_gen import BUNDLE_ID, LOGIC_ACTIVE, LOGIC_CLOSED  # noqa: E402
 from .policy import DEFAULT_DB_PATH, effective_policy  # noqa: E402
 from .translation import (  # noqa: E402
+    AT_HOUSE_1_BASED,
+    NOT_AT_HOUSE_1_BASED,
+    NOT_SAME_ENTITY,
+    SAME_ENTITY,
     TranslationError,
     assemble_per_clue_constraints,
     build_repair_prompt,
@@ -352,6 +357,56 @@ def _repair_target_cids(
     if issues:
         return sorted(issues)
     return []
+
+
+_POSITION_CUE_RE = re.compile(
+    r"\b(first|second|third|fourth|fifth|sixth|leftmost|rightmost|"
+    r"house\s*(?:#\s*)?[1-6]|house\s+(?:one|two|three|four|five|six))\b",
+    re.IGNORECASE,
+)
+
+
+def _suspect_repair_cids(
+    header: Any,
+    compact_constraints: Sequence[Mapping[str, Any]],
+) -> List[int]:
+    """Deterministic suspect signals for per-clue repair targeting.
+
+    Flags clues whose parsed operator contradicts the surface position cue:
+    an ``at_house_1_based`` / ``not_at_house_1_based`` operator on a clue with
+    no positional phrase (e.g. "X is Bob" misread as "X in first house"), or a
+    ``same_entity`` / ``not_same_entity`` operator on a clue that explicitly
+    names a house position (e.g. "X is not in the first house").  Only flagged
+    clues are re-decoded during blind multi_sat / huge-core repair, instead of
+    blindly re-translating every clue.
+    """
+    ops_by_cid: Dict[int, List[str]] = {}
+    for constraint in compact_constraints:
+        try:
+            cid = int(constraint.get("cid", -1))
+        except (TypeError, ValueError):
+            continue
+        ops_by_cid.setdefault(cid, []).append(
+            str(constraint.get("op", ""))
+        )
+    suspects: List[int] = []
+    clues = list(getattr(header, "clues", []) or [])
+    for cid, ops in ops_by_cid.items():
+        if not (1 <= cid <= len(clues)):
+            continue
+        has_position_cue = bool(_POSITION_CUE_RE.search(str(clues[cid - 1])))
+        if any(
+            op in (AT_HOUSE_1_BASED, NOT_AT_HOUSE_1_BASED)
+            and not has_position_cue
+            for op in ops
+        ):
+            suspects.append(cid)
+        elif any(
+            op in (SAME_ENTITY, NOT_SAME_ENTITY) and has_position_cue
+            for op in ops
+        ):
+            suspects.append(cid)
+    return sorted(set(suspects))
 
 
 def _merge_compact_constraints(
@@ -1039,6 +1094,7 @@ class LogicCopilotController:
                                     return out
 
                                 blind_multi_sat_done = False
+                                blind_all_clue_done = False
                                 for hop in range(max(0, max_repair_hops)):
                                     if mode == "SECURITY_OVERRIDE" or blocked:
                                         break
@@ -1066,15 +1122,6 @@ class LogicCopilotController:
                                         and not duplicate_now
                                         and not current_grounding
                                     )
-                                    # Tightened multi_sat repair: blind
-                                    # re-translation of every clue (under-
-                                    # constrained but fully covered/grounded) is
-                                    # capped to one batched hop; unsat / missing
-                                    # / grounding repairs keep the full bound.
-                                    if blind_multi_sat_hop:
-                                        if blind_multi_sat_done:
-                                            break
-                                        blind_multi_sat_done = True
                                     default_targets = _repair_target_cids(
                                         current_status,
                                         logic_result,
@@ -1085,6 +1132,14 @@ class LogicCopilotController:
                                     grounding_cids = sorted({
                                         int(issue["cid"]) for issue in current_grounding
                                     })
+                                    suspect_cids = (
+                                        _suspect_repair_cids(
+                                            puzzle_header, current_compact
+                                        )
+                                        if per_clue_mode
+                                        else []
+                                    )
+                                    blind_unsat_hop = False
                                     if grounding_cids:
                                         # Pre-Z3 grounding guard: re-extract
                                         # entities on the ungrounded clues first
@@ -1094,8 +1149,56 @@ class LogicCopilotController:
                                             | set(missing_now)
                                             | set(duplicate_now)
                                         )
+                                    elif (
+                                        per_clue_mode
+                                        and current_status == STATUS_MULTI_SAT
+                                    ):
+                                        # Tightened multi_sat repair: only
+                                        # re-decode clues with non-empty suspect
+                                        # signals (position/identity cue
+                                        # contradiction); if no clue is suspect,
+                                        # skip blind all-clue re-translation.  At
+                                        # most one batched suspect-targeted hop.
+                                        if blind_multi_sat_hop:
+                                            if blind_multi_sat_done:
+                                                break
+                                            blind_multi_sat_done = True
+                                        target_cids = sorted(
+                                            set(suspect_cids)
+                                            | set(missing_now)
+                                            | set(duplicate_now)
+                                        )
+                                    elif (
+                                        per_clue_mode
+                                        and current_status == STATUS_UNSAT
+                                    ):
+                                        coverage_targets = (
+                                            set(missing_now) | set(duplicate_now)
+                                        )
+                                        if suspect_cids and len(default_targets) > 8:
+                                            # Non-minimal/huge unsat core (often
+                                            # all clues): narrow to suspect clues.
+                                            target_cids = sorted(
+                                                set(suspect_cids) | coverage_targets
+                                            )
+                                        elif suspect_cids:
+                                            target_cids = sorted(
+                                                set(default_targets)
+                                                | set(suspect_cids)
+                                                | coverage_targets
+                                            )
+                                        else:
+                                            target_cids = sorted(
+                                                set(default_targets) | coverage_targets
+                                            )
+                                            if len(default_targets) > 8:
+                                                blind_unsat_hop = True
                                     else:
                                         target_cids = default_targets
+                                    if per_clue_mode and blind_unsat_hop and target_cids:
+                                        if blind_all_clue_done:
+                                            break
+                                        blind_all_clue_done = True
                                     if not target_cids:
                                         break
 
@@ -1113,6 +1216,7 @@ class LogicCopilotController:
                                         allow_temperature_fallback = (
                                             supports_temperature
                                             and not blind_multi_sat_hop
+                                            and not blind_unsat_hop
                                         )
 
                                         # Build all per-clue repair prompts/schemas
