@@ -1991,6 +1991,259 @@ def test_controller_per_clue_batch_translator_protocol():
     validate_trace_record(decision.trace_record)
 
 
+def _per_clue_test_fixture():
+    import re as _re
+
+    eval_set = zebra_dataset.generate_eval_dataset(
+        sizes=[(3, 3)], per_size=1, validate=False
+    )
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    prompt = translation.build_translation_prompt(header)
+    schema = translation.build_single_clue_schema(header)
+    gold_nodes = _compact_nodes_from_gold(puzzle, header)
+    gold_by_cid = {int(n["cid"]): dict(n) for n in gold_nodes}
+    return _re, header, prompt, schema, gold_nodes, gold_by_cid
+
+
+def test_controller_per_clue_repair_batches_prompts_and_matches_sequential_parity():
+    _re, header, prompt, schema, gold_nodes, gold_by_cid = _per_clue_test_fixture()
+    gold0 = gold_by_cid[1]
+    bad_node = {
+        "cid": 1,
+        "op": (
+            "immediately_left_of"
+            if gold0["op"] == "immediately_right_of"
+            else "immediately_right_of"
+        ),
+        "a": gold0["a"],
+        "b": gold0["b"],
+    }
+
+    def initial_translator(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        cid = int(_re.search(r"Clue \[(\d+)\]", prompt_text).group(1))
+        node = bad_node if cid == 1 else gold_by_cid[cid]
+        return json.dumps(
+            {"constraints": [{k: v for k, v in node.items() if k != "cid"}]},
+            separators=(",", ":"),
+        )
+
+    def repair_one(prompt_text: str, temperature: float) -> str:
+        cid = int(_re.search(r"Repair clue \[(\d+)\]", prompt_text).group(1))
+        node = bad_node if (cid == 1 and temperature == 0.0) else gold_by_cid[cid]
+        return json.dumps(
+            {"constraints": [{k: v for k, v in node.items() if k != "cid"}]},
+            separators=(",", ":"),
+        )
+
+    class BatchedRepair:
+        def __init__(self) -> None:
+            self.batch_calls: List[Dict[str, Any]] = []
+            self.single_calls: List[Dict[str, Any]] = []
+
+        def __call__(
+            self, prompt_text: str, schema_arg: Mapping[str, Any], *, temperature: float = 0.0
+        ) -> str:
+            self.single_calls.append({"prompt": prompt_text, "temperature": temperature})
+            return repair_one(prompt_text, float(temperature))
+
+        def batch(
+            self,
+            prompts: Sequence[str],
+            schema_arg: Mapping[str, Any],
+            *,
+            temperature: float = 0.0,
+        ) -> List[str]:
+            self.batch_calls.append({
+                "prompts": list(prompts),
+                "temperature": float(temperature),
+            })
+            return [repair_one(p, float(temperature)) for p in prompts]
+
+    def sequential_repair(
+        prompt_text: str, schema_arg: Mapping[str, Any], *, temperature: float = 0.0
+    ) -> str:
+        return repair_one(prompt_text, float(temperature))
+
+    signals = LogicSignals(
+        logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True
+    )
+    batched = BatchedRepair()
+    dec_batch = _repair_test_controller().run(
+        prompt,
+        signals,
+        translator=initial_translator,
+        repair_translator=batched,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="per_clue_repair_batched",
+        per_clue=True,
+    )
+    dec_seq = _repair_test_controller().run(
+        prompt,
+        signals,
+        translator=initial_translator,
+        repair_translator=sequential_repair,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="per_clue_repair_sequential",
+        per_clue=True,
+    )
+    assert dec_batch.initial_status == "unsat"
+    assert dec_batch.status == dec_seq.status == "unique_sat"
+    assert dec_batch.repair_hops == dec_seq.repair_hops == 1
+    assert batched.single_calls == []
+    # One greedy batch for both unsat-core clues, then one bounded-temp retry
+    # batch for the repeated patch candidates.
+    assert [c["temperature"] for c in batched.batch_calls] == [0.0, 0.3]
+    assert [len(c["prompts"]) for c in batched.batch_calls] == [2, 2]
+    assert all("DO NOT repeat" in p for p in batched.batch_calls[1]["prompts"])
+    assert (
+        dec_batch.translation_meta["final_compact_constraints"]
+        == dec_seq.translation_meta["final_compact_constraints"]
+    )
+    assert (
+        dec_batch.translation_meta["repeated_patch_rejections"]
+        == dec_seq.translation_meta["repeated_patch_rejections"]
+    )
+    validate_trace_record(dec_batch.trace_record)
+
+
+def test_controller_per_clue_repair_multisat_cap_and_non_destructive_rollback(tmp_path):
+    _re, header, prompt, schema, _gold_nodes, gold_by_cid = _per_clue_test_fixture()
+    signals = LogicSignals(
+        logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True
+    )
+
+    # (a) Under-constrained (multi_sat) with full coverage: repair is capped to
+    # one Scatter [M] batched hop over all clues and never uses temperature
+    # fallback; repeated no-op patches are rejected without changing clues.
+    multi_variant = dict(gold_by_cid[1], op="not_same_entity")
+
+    def initial_multi(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        cid = int(_re.search(r"Clue \[(\d+)\]", prompt_text).group(1))
+        node = multi_variant if cid == 1 else gold_by_cid[cid]
+        return json.dumps(
+            {"constraints": [{k: v for k, v in node.items() if k != "cid"}]},
+            separators=(",", ":"),
+        )
+
+    multi_batches: List[List[str]] = []
+
+    def multi_repair(prompt_text: str, schema_arg: Mapping[str, Any], *, temperature: float = 0.0):
+        raise AssertionError("single repair translator must not be called when .batch exists")
+
+    def multi_repair_batch(prompts, schema_arg, *, temperature: float = 0.0):
+        assert float(temperature) == 0.0
+        multi_batches.append(list(prompts))
+        out = []
+        for prompt_text in prompts:
+            cid = int(_re.search(r"Repair clue \[(\d+)\]", prompt_text).group(1))
+            node = multi_variant if cid == 1 else gold_by_cid[cid]
+            # Repeat each currently parsed constraint unchanged -> no-op patch.
+            out.append(json.dumps(
+                {"constraints": [{k: v for k, v in node.items() if k != "cid"}]},
+                separators=(",", ":"),
+            ))
+        return out
+
+    multi_repair.batch = multi_repair_batch
+    dec_multi = _repair_test_controller().run(
+        prompt,
+        signals,
+        translator=initial_multi,
+        repair_translator=multi_repair,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="per_clue_multisat_cap",
+        per_clue=True,
+    )
+    assert dec_multi.initial_status == "multi_sat"
+    assert dec_multi.status == "multi_sat"
+    assert dec_multi.repair_hops == 1
+    assert len(multi_batches) == 1
+    assert len(multi_batches[0]) == len(header.clues)
+    assert dec_multi.translation_meta["final_compact_constraints"] == (
+        dec_multi.translation_meta["initial_compact_constraints"]
+    )
+    assert dec_multi.translation_meta["repeated_patch_rejections"] == len(header.clues)
+
+    # (b) Non-destructive rollback: an accepted/batched patch that stays
+    # multi_sat (does not resolve to unique_sat) is rejected and the original
+    # constraints are preserved verbatim.
+    bad_node = {
+        "cid": 1,
+        "op": (
+            "immediately_left_of"
+            if gold_by_cid[1]["op"] == "immediately_right_of"
+            else "immediately_right_of"
+        ),
+        "a": gold_by_cid[1]["a"],
+        "b": gold_by_cid[1]["b"],
+    }
+
+    def initial_unsat(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        cid = int(_re.search(r"Clue \[(\d+)\]", prompt_text).group(1))
+        node = bad_node if cid == 1 else gold_by_cid[cid]
+        return json.dumps(
+            {"constraints": [{k: v for k, v in node.items() if k != "cid"}]},
+            separators=(",", ":"),
+        )
+
+    rollback_batches: List[List[str]] = []
+
+    def rollback_repair(prompt_text: str, schema_arg: Mapping[str, Any], *, temperature: float = 0.0):
+        raise AssertionError("single repair translator must not be called when .batch exists")
+
+    def rollback_repair_batch(prompts, schema_arg, *, temperature: float = 0.0):
+        rollback_batches.append(list(prompts))
+        out = []
+        for prompt_text in prompts:
+            cid = int(_re.search(r"Repair clue \[(\d+)\]", prompt_text).group(1))
+            # Grounded, changed patch for both targeted cids that keeps the
+            # puzzle under-constrained instead of resolving it.
+            node = {
+                "cid": cid,
+                "op": "not_same_entity",
+                "a": gold_by_cid[cid]["a"],
+                "b": gold_by_cid[cid]["b"],
+            }
+            out.append(json.dumps(
+                {"constraints": [{k: v for k, v in node.items() if k != "cid"}]},
+                separators=(",", ":"),
+            ))
+        return out
+
+    rollback_repair.batch = rollback_repair_batch
+    db = tmp_path / "rollback_policy.db"
+    conn = init_db(db)
+    try:
+        set_policy(conn, "max_repair_hops", 1)
+    finally:
+        conn.close()
+    dec_rollback = _repair_test_controller(policy_path=db).run(
+        prompt,
+        signals,
+        translator=initial_unsat,
+        repair_translator=rollback_repair,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="per_clue_rollback",
+        per_clue=True,
+    )
+    assert dec_rollback.initial_status == "unsat"
+    assert dec_rollback.status == "unsat"
+    assert dec_rollback.repair_hops == 1
+    assert len(rollback_batches) == 1
+    assert len(rollback_batches[0]) == 2
+    assert dec_rollback.translation_meta["repair_rejected_non_improving"] == 1
+    assert dec_rollback.repair_history[0]["status"] == "repair_rejected_non_improving"
+    assert dec_rollback.translation_meta["final_compact_constraints"] == (
+        dec_rollback.translation_meta["initial_compact_constraints"]
+    )
+    validate_trace_record(dec_rollback.trace_record)
+
+
 def test_batched_per_clue_decode_parity_preserves_lora_and_idle_invariants():
     """Tiny Qwen2 + unmerged Layer-L LoRA + builtin constrained JSON batch=1
     vs batched left-padded parity (positions/RoPE/LoRA refresh/XGrammar rows)."""

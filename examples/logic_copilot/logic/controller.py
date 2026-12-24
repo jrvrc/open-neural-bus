@@ -898,8 +898,12 @@ class LogicCopilotController:
                                 failed_signatures: set[str] = set()
                                 failed_signatures_by_cid: Dict[int, set[str]] = {}
                                 rejected_ops_by_cid: Dict[int, set[str]] = {}
-                                supports_temperature = _translator_accepts_temperature(
-                                    repair_translator
+                                _repair_batch_fn = getattr(
+                                    repair_translator, "batch", None
+                                )
+                                supports_temperature = (
+                                    _translator_accepts_temperature(repair_translator)
+                                    or _translator_accepts_temperature(_repair_batch_fn)
                                 )
 
                                 def _run_repair_call(
@@ -927,6 +931,114 @@ class LogicCopilotController:
                                     ) * 1000.0
                                     return raw_out, err
 
+                                def _run_repair_call_batch(
+                                    call_specs: Sequence[
+                                        Tuple[int, str, Mapping[str, Any]]
+                                    ],
+                                    temperature: Optional[float] = None,
+                                ) -> Dict[int, Tuple[Optional[Any], Optional[str]]]:
+                                    """Decode one repair hop with Scatter [M].
+
+                                    Repair clue prompts are grouped by identical
+                                    grammar schema and decoded through the same
+                                    ``.batch(prompts, schema, temperature=...)``
+                                    protocol as initial per-clue translation, so a
+                                    multi_sat hop costs one left-padded batch
+                                    rather than N sequential batch=1 calls.
+                                    """
+                                    nonlocal repair_backend_ms
+                                    out: Dict[int, Tuple[Optional[Any], Optional[str]]] = {}
+                                    if not call_specs:
+                                        return out
+                                    groups: Dict[
+                                        str,
+                                        Tuple[
+                                            Mapping[str, Any],
+                                            List[Tuple[int, str]],
+                                        ],
+                                    ] = {}
+                                    group_order: List[str] = []
+                                    for cid_i, prompt_text, schema_arg in call_specs:
+                                        sig = json.dumps(
+                                            dict(schema_arg),
+                                            sort_keys=True,
+                                            separators=(",", ":"),
+                                        )
+                                        if sig not in groups:
+                                            groups[sig] = (schema_arg, [])
+                                            group_order.append(sig)
+                                        groups[sig][1].append((cid_i, prompt_text))
+                                    batch_fn = getattr(repair_translator, "batch", None)
+                                    batch_ok = callable(batch_fn)
+                                    batch_supports_temperature = (
+                                        _translator_accepts_temperature(batch_fn)
+                                        if batch_ok
+                                        else False
+                                    )
+                                    for sig in group_order:
+                                        schema_arg, items = groups[sig]
+                                        cids = [cid_i for cid_i, _p in items]
+                                        prompts = [p for _cid, p in items]
+                                        use_batch_now = batch_ok and (
+                                            temperature is None
+                                            or batch_supports_temperature
+                                        )
+                                        if use_batch_now:
+                                            self.activate_for_turn(schema=schema_arg)
+                                            t_b0 = time.perf_counter()
+                                            try:
+                                                if (
+                                                    temperature is not None
+                                                    and batch_supports_temperature
+                                                ):
+                                                    raw_batch = batch_fn(
+                                                        prompts,
+                                                        schema_arg,
+                                                        temperature=temperature,
+                                                    )
+                                                else:
+                                                    raw_batch = batch_fn(
+                                                        prompts, schema_arg
+                                                    )
+                                                batch_err: Optional[str] = None
+                                            except Exception as exc:
+                                                raw_batch = None
+                                                batch_err = (
+                                                    "repair translator batch exception: "
+                                                    f"{exc}"
+                                                )
+                                            repair_backend_ms += (
+                                                time.perf_counter() - t_b0
+                                            ) * 1000.0
+                                            if batch_err is not None:
+                                                for cid_i in cids:
+                                                    out[cid_i] = (None, batch_err)
+                                            elif (
+                                                not isinstance(raw_batch, (list, tuple))
+                                                or len(raw_batch) != len(prompts)
+                                            ):
+                                                for cid_i in cids:
+                                                    out[cid_i] = (
+                                                        None,
+                                                        "batch repair translator returned wrong number of outputs",
+                                                    )
+                                            else:
+                                                for cid_i, raw_one in zip(
+                                                    cids, raw_batch
+                                                ):
+                                                    out[cid_i] = (raw_one, None)
+                                        else:
+                                            for cid_i, p in items:
+                                                self.activate_for_turn(schema=schema_arg)
+                                                raw_one, call_err = _run_repair_call(
+                                                    p,
+                                                    schema_arg,
+                                                    temperature=temperature,
+                                                )
+                                                out[cid_i] = (raw_one, call_err)
+                                    return out
+
+                                blind_multi_sat_done = False
                                 for hop in range(max(0, max_repair_hops)):
                                     if mode == "SECURITY_OVERRIDE" or blocked:
                                         break
@@ -948,6 +1060,21 @@ class LogicCopilotController:
                                         and not current_grounding
                                     ):
                                         break
+                                    blind_multi_sat_hop = (
+                                        current_status == STATUS_MULTI_SAT
+                                        and not missing_now
+                                        and not duplicate_now
+                                        and not current_grounding
+                                    )
+                                    # Tightened multi_sat repair: blind
+                                    # re-translation of every clue (under-
+                                    # constrained but fully covered/grounded) is
+                                    # capped to one batched hop; unsat / missing
+                                    # / grounding repairs keep the full bound.
+                                    if blind_multi_sat_hop:
+                                        if blind_multi_sat_done:
+                                            break
+                                        blind_multi_sat_done = True
                                     default_targets = _repair_target_cids(
                                         current_status,
                                         logic_result,
@@ -974,7 +1101,8 @@ class LogicCopilotController:
 
                                     if per_clue_mode:
                                         # Micro-translation repair: translate ONLY
-                                        # the flagged cid clues individually using the
+                                        # the flagged cid clues in one Scatter [M]
+                                        # batched pass per grammar schema using the
                                         # anti-amnesia failed-patch history.
                                         applied_constraints: List[Dict[str, Any]] = []
                                         accepted_cids: List[int] = []
@@ -982,6 +1110,15 @@ class LogicCopilotController:
                                         per_clue_details: List[Dict[str, Any]] = []
                                         hop_parse_error = False
                                         hop_grounding_rejected = False
+                                        allow_temperature_fallback = (
+                                            supports_temperature
+                                            and not blind_multi_sat_hop
+                                        )
+
+                                        # Build all per-clue repair prompts/schemas
+                                        # first so identical-schema prompts decode in
+                                        # one batched call instead of N batch=1 loops.
+                                        target_specs: List[Dict[str, Any]] = []
                                         for cid_raw in target_cids:
                                             cid_i = int(cid_raw)
                                             current_for_cid = [
@@ -1005,34 +1142,110 @@ class LogicCopilotController:
                                                 puzzle_header,
                                                 excluded_ops=banned_ops_cid,
                                             )
-                                            self.activate_for_turn(schema=repair_schema)
+                                            target_specs.append({
+                                                "cid": cid_i,
+                                                "current_for_cid": current_for_cid,
+                                                "prompt": repair_prompt,
+                                                "schema": repair_schema,
+                                            })
 
-                                            def _parse_single_clue_patch(
-                                                raw_out: Optional[Any],
-                                                call_err: Optional[str],
-                                                _cid: int = cid_i,
-                                            ):
-                                                if call_err is not None:
-                                                    return None, None, call_err
-                                                if raw_out is None:
-                                                    return None, None, "repair translator returned no output"
-                                                obj, perr = parse_translator_output(raw_out)
-                                                if perr is not None:
-                                                    return None, None, perr
-                                                try:
-                                                    nodes, _info = normalize_single_clue_constraints(
-                                                        obj, puzzle_header, cid=_cid
-                                                    )
-                                                except TranslationError as exc:
-                                                    return obj, None, exc
-                                                return obj, nodes, None
+                                        def _parse_single_clue_patch(
+                                            raw_out: Optional[Any],
+                                            call_err: Optional[str],
+                                            _cid: int,
+                                        ):
+                                            if call_err is not None:
+                                                return None, None, call_err
+                                            if raw_out is None:
+                                                return None, None, "repair translator returned no output"
+                                            obj, perr = parse_translator_output(raw_out)
+                                            if perr is not None:
+                                                return None, None, perr
+                                            try:
+                                                nodes, _info = normalize_single_clue_constraints(
+                                                    obj, puzzle_header, cid=_cid
+                                                )
+                                            except TranslationError as exc:
+                                                return obj, None, exc
+                                            return obj, nodes, None
 
-                                            patch_raw, patch_err = _run_repair_call(
-                                                repair_prompt, repair_schema
+                                        first_results = _run_repair_call_batch([
+                                            (spec["cid"], spec["prompt"], spec["schema"])
+                                            for spec in target_specs
+                                        ])
+                                        states: List[Dict[str, Any]] = []
+                                        fallback_specs: List[
+                                            Tuple[int, str, Mapping[str, Any]]
+                                        ] = []
+                                        for spec in target_specs:
+                                            cid_i = int(spec["cid"])
+                                            raw_one, call_err = first_results.get(
+                                                cid_i,
+                                                (None, "repair translator returned no output"),
                                             )
+                                            patch_raw = raw_one
                                             patch_obj, patch_nodes, parse_or_err = _parse_single_clue_patch(
-                                                patch_raw, patch_err
+                                                raw_one, call_err, cid_i
                                             )
+                                            if patch_nodes is None:
+                                                states.append({
+                                                    "spec": spec,
+                                                    "patch_raw": patch_raw,
+                                                    "patch_obj": patch_obj,
+                                                    "patch_nodes": None,
+                                                    "parse_or_err": parse_or_err,
+                                                    "needs_fallback": False,
+                                                })
+                                                continue
+                                            current_sig = _compact_signature(
+                                                spec["current_for_cid"]
+                                            )
+                                            patch_sig = _compact_signature(patch_nodes)
+                                            repeated = (
+                                                patch_sig == current_sig
+                                                or patch_sig in failed_signatures_by_cid.get(cid_i, set())
+                                            )
+                                            needs_fallback = bool(
+                                                repeated
+                                                and allow_temperature_fallback
+                                            )
+                                            states.append({
+                                                "spec": spec,
+                                                "patch_raw": patch_raw,
+                                                "patch_obj": patch_obj,
+                                                "patch_nodes": patch_nodes,
+                                                "parse_or_err": None,
+                                                "current_sig": current_sig,
+                                                "patch_sig": patch_sig,
+                                                "repeated": repeated,
+                                                "needs_fallback": needs_fallback,
+                                            })
+                                            if needs_fallback:
+                                                fb_prompt = (
+                                                    spec["prompt"]
+                                                    + "\nYour previous patch repeated a failed or unchanged "
+                                                    "constraint. DO NOT repeat it; change at least one of "
+                                                    "op/a/b/k for this clue."
+                                                )
+                                                fallback_specs.append(
+                                                    (cid_i, fb_prompt, spec["schema"])
+                                                )
+                                        fallback_results: Dict[
+                                            int, Tuple[Optional[Any], Optional[str]]
+                                        ] = {}
+                                        if fallback_specs:
+                                            fallback_results = _run_repair_call_batch(
+                                                fallback_specs,
+                                                temperature=REPAIR_FALLBACK_TEMPERATURE,
+                                            )
+
+                                        for state in states:
+                                            spec = state["spec"]
+                                            cid_i = int(spec["cid"])
+                                            patch_raw = state["patch_raw"]
+                                            patch_obj = state["patch_obj"]
+                                            patch_nodes = state["patch_nodes"]
+                                            parse_or_err = state["parse_or_err"]
                                             if patch_nodes is None:
                                                 hop_parse_error = True
                                                 is_str = isinstance(parse_or_err, str)
@@ -1054,33 +1267,20 @@ class LogicCopilotController:
                                                     "error": error_payload,
                                                 })
                                                 continue
-                                            current_sig = _compact_signature(current_for_cid)
-                                            patch_sig = _compact_signature(patch_nodes)
-                                            repeated = (
-                                                patch_sig == current_sig
-                                                or patch_sig in failed_signatures_by_cid.get(cid_i, set())
-                                            )
+                                            current_sig = state["current_sig"]
+                                            patch_sig = state["patch_sig"]
+                                            repeated = bool(state["repeated"])
                                             fallback_temp_used: Optional[float] = None
-                                            rejected_for_cid: List[Dict[str, Any]] = []
-                                            fallback_tried = False
+                                            fallback_tried = bool(state["needs_fallback"])
                                             fallback_error: Optional[Any] = None
                                             if repeated:
-                                                rejected_for_cid = list(patch_nodes)
-                                                if supports_temperature:
-                                                    fallback_tried = True
-                                                    fb_prompt = (
-                                                        repair_prompt
-                                                        + "\nYour previous patch repeated a failed or unchanged "
-                                                        "constraint. DO NOT repeat it; change at least one of "
-                                                        "op/a/b/k for this clue."
-                                                    )
-                                                    fb_raw, fb_err = _run_repair_call(
-                                                        fb_prompt,
-                                                        repair_schema,
-                                                        temperature=REPAIR_FALLBACK_TEMPERATURE,
+                                                if state["needs_fallback"]:
+                                                    fb_raw, fb_err = fallback_results.get(
+                                                        cid_i,
+                                                        (None, "repair translator returned no output"),
                                                     )
                                                     fb_obj, fb_nodes, fb_parse_err = _parse_single_clue_patch(
-                                                        fb_raw, fb_err
+                                                        fb_raw, fb_err, cid_i
                                                     )
                                                     if fb_nodes is not None:
                                                         fb_sig = _compact_signature(fb_nodes)

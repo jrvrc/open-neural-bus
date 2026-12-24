@@ -298,13 +298,12 @@ def _run_copilot_case(
             return str(res["text"])
         return _translator
 
-    translator_fn = _make_translator("initial")
-    if batch_per_clue:
+    def _make_batch_translator(tag: str):
         def _batch_translator(
             prompts: Sequence[str],
             schema_arg: Mapping[str, Any],
             *,
-            temperature: float = 0.0,
+            temperature: Optional[float] = 0.0,
         ) -> List[str]:
             schema_dict = copy.deepcopy(dict(schema_arg))
             g0 = time.perf_counter()
@@ -319,11 +318,11 @@ def _run_copilot_case(
                 max_new_tokens=max_new_tokens,
                 device=device,
                 no_think=no_think,
-                temperature=float(temperature),
+                temperature=float(temperature or 0.0),
             )
             n_prompts = len(prompts)
             for j, res in enumerate(results):
-                res["tag"] = "initial"
+                res["tag"] = tag
                 if j == 0:
                     res["grammar_compile_ms"] = float(
                         g_info.get("compile_ms", 0.0) or 0.0
@@ -343,9 +342,14 @@ def _run_copilot_case(
                 res["batch_leader"] = bool(j == 0)
                 translator_calls.append(res)
             return [str(res["text"]) for res in results]
+        return _batch_translator
 
-        translator_fn.batch = _batch_translator
+    translator_fn = _make_translator("initial")
+    if batch_per_clue:
+        translator_fn.batch = _make_batch_translator("initial")
     repair_translator = _make_translator("repair")
+    if batch_per_clue:
+        repair_translator.batch = _make_batch_translator("repair")
     t_case = time.perf_counter()
     decision = controller.run(
         translation_prompt,
@@ -410,6 +414,17 @@ def _run_copilot_case(
         )),
         "initial_calls": int(len(initial_calls)),
         "max_batch_size": int(max(initial_batch_sizes)),
+    }
+    repair_batch_sizes = [
+        int(c.get("batch_size", 1)) for c in repair_calls
+    ] or [1]
+    repair_batching = {
+        "enabled": bool(batch_per_clue),
+        "batch_calls": int(sum(
+            1 for c in repair_calls if c.get("batch_leader")
+        )),
+        "prompt_decodes": int(len(repair_calls)),
+        "max_batch_size": int(max(repair_batch_sizes)),
     }
     dynamic_grammar_ms = float(initial_grammar_wall_ms) + sum(
         float(c.get("grammar_precompile_wall_ms", 0.0)) for c in translator_calls
@@ -485,6 +500,8 @@ def _run_copilot_case(
         "decode_refresh_ms": float(decode_refresh_ms),
         "decode_refresh_reused_shared_prefill": bool(decode_refresh_reused),
         "per_clue_batching": per_clue_batching,
+        "repair_batching": repair_batching,
+        "repair_batch_calls": int(repair_batching["batch_calls"]),
         "per_clue_accuracy": per_clue_metrics,
         "clue_outcomes": clue_outcomes,
         "dynamic_grammar_ms": dynamic_grammar_ms,
@@ -571,6 +588,7 @@ def run_eval(
     batch_per_clue: bool = True,
     max_loop_seconds: float = 2760.0,
     commit_fn: Optional[Callable[[], None]] = None,
+    commit_every: int = 20,
     bundle_root: str | Path = HERE,
     log_fn: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
@@ -587,7 +605,11 @@ def run_eval(
 
     def emit(ev: Mapping[str, Any]) -> None:
         _append_event(
-            checkpoint, ev, pending=pending, commit_fn=commit_fn, commit_every=5
+            checkpoint,
+            ev,
+            pending=pending,
+            commit_fn=commit_fn,
+            commit_every=int(commit_every),
         )
 
     model = tokenizer = backend = None
@@ -1157,6 +1179,60 @@ def _aggregate_report(
         bucket.pop("latency_wall_ms", None)
         bucket["failure_taxonomy"] = dict(sorted(bucket["failure_taxonomy"].items()))
 
+    # Official ZebraLogic complexity buckets by search-space size (N!)^M.
+    complexity_sizes = {
+        "Small": {"2x2", "2x3", "2x4", "2x5", "2x6", "3x2", "3x3", "4x2"},
+        "Medium": {"3x4", "3x5", "3x6", "4x3", "4x4", "5x2", "6x2"},
+        "Large": {"4x5", "5x3", "4x6", "5x4", "6x3"},
+        "X-Large": {"5x5", "6x4", "5x6", "6x5", "6x6"},
+    }
+    size_to_complexity = {
+        size: name
+        for name, sizes in complexity_sizes.items()
+        for size in sizes
+    }
+    by_complexity: Dict[str, Dict[str, Any]] = {}
+    for case in per_case:
+        name = size_to_complexity.get(str(case["size"]), "Other")
+        bucket = by_complexity.setdefault(name, {
+            "n": 0,
+            "copilot_correct": 0,
+            "initial_clue_correct": 0,
+            "final_clue_correct": 0,
+            "clue_total": 0,
+            "repair_hops": 0,
+            "failure_taxonomy": {},
+            "latency_wall_ms": [],
+        })
+        bucket["n"] += 1
+        bucket["copilot_correct"] += int(bool(case.get("correct")))
+        pca = case.get("per_clue_accuracy") or {}
+        bucket["initial_clue_correct"] += int(pca.get("initial_correct", 0))
+        bucket["final_clue_correct"] += int(pca.get("final_correct", 0))
+        bucket["clue_total"] += int(pca.get("initial_total", 0))
+        bucket["repair_hops"] += int(case.get("repair_hops", 0))
+        ft = str(case.get("failure_type") or "correct")
+        bucket["failure_taxonomy"][ft] = bucket["failure_taxonomy"].get(ft, 0) + 1
+        bucket["latency_wall_ms"].append(
+            float((case.get("latencies_ms") or {}).get("case_wall", 0.0))
+        )
+    for name in ("Small", "Medium", "Large", "X-Large"):
+        bucket = by_complexity.get(name)
+        if bucket is None:
+            continue
+        bucket["copilot_accuracy"] = bucket["copilot_correct"] / max(1, bucket["n"])
+        bucket["initial_clue_accuracy"] = (
+            bucket["initial_clue_correct"] / max(1, bucket["clue_total"])
+        )
+        bucket["final_clue_accuracy"] = (
+            bucket["final_clue_correct"] / max(1, bucket["clue_total"])
+        )
+        bucket["mean_wall_ms"] = (
+            sum(bucket["latency_wall_ms"]) / max(1, len(bucket["latency_wall_ms"]))
+        )
+        bucket.pop("latency_wall_ms", None)
+        bucket["failure_taxonomy"] = dict(sorted(bucket["failure_taxonomy"].items()))
+
     failure_counts: Dict[str, int] = {}
     non_solved: List[Dict[str, Any]] = []
     for case in per_case:
@@ -1327,6 +1403,39 @@ def _aggregate_report(
         ),
         "max_batch_size": max_batch_total,
     }
+    repair_prompt_total = int(sum(
+        int((case.get("repair_batching") or {}).get("prompt_decodes", 0))
+        for case in per_case
+    ))
+    repair_batch_calls_total = int(sum(
+        int((case.get("repair_batching") or {}).get("batch_calls", 0))
+        for case in per_case
+    ))
+    repair_max_batch_total = int(max(
+        [
+            int((case.get("repair_batching") or {}).get("max_batch_size", 1))
+            for case in per_case
+        ]
+        or [1]
+    ))
+    repair_batched_puzzles = int(sum(
+        1
+        for case in per_case
+        if int((case.get("repair_batching") or {}).get("batch_calls", 0)) > 0
+    ))
+    repair_batching = {
+        "enabled": bool(batch_per_clue),
+        "batched_puzzles": repair_batched_puzzles,
+        "cases_with_repair": int(sum(
+            1 for case in per_case if int(case.get("repair_hops", 0)) > 0
+        )),
+        "prompt_decodes": repair_prompt_total,
+        "batch_calls": repair_batch_calls_total,
+        "mean_batch_size": (
+            repair_prompt_total / max(1, repair_batch_calls_total)
+        ),
+        "max_batch_size": repair_max_batch_total,
+    }
     translator_label = (
         "qwen_constrained_json_xgrammar_per_clue_unmerged_lora"
         if translator == "model" and lora_info.get("enabled")
@@ -1353,13 +1462,14 @@ def _aggregate_report(
         "translator": translator_label,
         "translation_mode": "per_clue" if translator == "model" else None,
         "per_clue_batching": per_clue_batching,
+        "repair_batching": repair_batching,
         "model_translation": translator == "model",
         "unmerged_lora": dict(lora_info),
         "idle_drift": dict(idle_drift),
         "offline_surrogate_sensor": True,
         "qwen_model_backed": bool(model_name is not None),
         "sizes": [f"{n}x{c}" for n, c in zebralogic_bench.ALL_SIZES],
-        "per_size": zebralogic_bench.PER_SIZE,
+        "per_size": split_data.get("per_size", zebralogic_bench.PER_SIZE),
         "puzzle_count": len(puzzles),
         "eval_stats": split_data.get("stats", {}),
         "dataset": {
@@ -1395,6 +1505,7 @@ def _aggregate_report(
             "repair_diversity": repair_diversity,
             "repair_outcomes": repair_outcomes,
             "per_clue_batching": per_clue_batching,
+            "repair_batching": repair_batching,
             "per_clue_accuracy": per_clue_accuracy,
             "by_entity_mode": {k: by_entity_mode[k] for k in sorted(by_entity_mode)},
             "repair_clue_outcomes": repaired_outcomes,
@@ -1402,6 +1513,11 @@ def _aggregate_report(
             "tokens_per_clue": tokens_per_clue,
             "translation_schema": translation.PER_CLUE_SCHEMA_VERSION if translator == "model" else None,
             "by_size": {k: by_size[k] for k in sorted(by_size)},
+            "by_complexity_bucket": {
+                k: by_complexity[k]
+                for k in ("Small", "Medium", "Large", "X-Large")
+                if k in by_complexity
+            },
             "cases": per_case,
         },
         "baselines": baseline_summary,
