@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Budgeted Modal L4 100-puzzle unseen ZebraLogicBench pilot.
+
+Reuses the exact verified ``e520029`` inference path (frozen Qwen2.5-1.5B
+bfloat16 host, signed-cartridge unmerged Layer-L LoRA on layers 17..27,
+per-clue micro-translation, dynamic XGrammar, Z3 + SQLite policy, repair
+<= 2 hops) on 100 unseen ``allenai/ZebraLogicBench`` grid_mode puzzles
+(4 per grid size 2x2..6x6).  Task cap: <= $2.35.  Timeout 3600 s; incremental
+JSONL checkpointing on the Modal output volume (committed every 5 events).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import modal
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+EVAL = REPO_ROOT / "examples" / "logic_copilot" / "eval"
+SPLIT_PATH = EVAL / "zebralogic100_split.json"
+REPORT_JSON = EVAL / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.json"
+REPORT_MD = EVAL / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.md"
+REPORT_JSONL = EVAL / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.cases.jsonl"
+CHECKPOINT_LOCAL = EVAL / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.checkpoint.jsonl"
+MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
+TASK_RUN_CAP_USD = 2.35
+ESTIMATED_GPU_USD = 2.35
+GPU_RATE_PER_MIN = 0.05  # conservative L4 ledger convention
+MAX_LOOP_SECONDS = 2700.0  # 45 min -> $2.25 loop cap, leaving headroom under $2.35
+SOURCE_COMMIT = "e520029"
+OUT_NAME = "logic_copilot_zebralogic100"
+OUT_DIR = Path("/out") / OUT_NAME
+EXPECTED_FILE_HASHES = {
+    "onb/backends/constrained_json.py": "6ebd0786d9189e26859ae129b5f5df528b2924f88706f227fad2a8c73ca7a915",
+    "examples/logic_copilot/benchmark.py": "b5b9ed0c4776bac6c99888c052c832f12f4edba9ae5a8c4a15fa2c2c2b01b4f2",
+    "examples/logic_copilot/logic/translation.py": "0b2af5c1d29b5951aa2a1540f6e56887f382ed8aa20cc1340e3bf3ed603b4c14",
+    "examples/logic_copilot/logic/controller.py": "121ea262e5e272a7acf83d00ba2f06e2f326516cda5c50c3b082851bda31d910",
+    "examples/logic_copilot/cartridge.yaml": "d179327adc5879273f2f791cad2cdb289a5d9a6898fdfbf338467c444b333bd0",
+    "examples/logic_copilot/adapters/logic_lora/adapter_config.json": "b1ab026a39ea5e3db83e322eb97c12e614c554a9c6082673c612660d209aa605",
+    "examples/logic_copilot/adapters/logic_lora/adapter_model.safetensors": "98e34ac0b043884002b71e6e2add09d3a21b455caf6c901dbd67c2f1edae3d86",
+    "examples/logic_copilot/eval/zebralogic100_split.json": "6f52eedf7bde5c5bebac8501d5c5b7301fffc878622468fd741f1c9b1bc35c03",
+    "examples/logic_copilot/logic/zebralogic_bench.py": "7e0052a42704d15bf141551e904022fb10fb9ab23b3ea496c68cf542bbfdb85a",
+    "examples/logic_copilot/zebralogic100_eval.py": "ce02b7011314f52dfff4ee1d37d5acb11f8978ac40e906a6885edf27ded97a18",
+}
+
+_HF_VOLUME = modal.Volume.from_name("onb-hf-cache", create_if_missing=True)
+_OUT_VOLUME = modal.Volume.from_name("onb-moe-out", create_if_missing=True)
+
+
+def _ignore_build_path(path: Path) -> bool:
+    skip = {
+        ".git", ".venv", "__pycache__", "dist", "kaggle_out", "kaggle_runner",
+        "open_neural_bus.egg-info", ".pytest_cache", "demo_assets", "spaces",
+    }
+    return bool(set(path.parts) & skip)
+
+
+_IMAGE = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("git")
+    .pip_install(
+        "torch==2.5.1",
+        "transformers>=4.57.0,<5",
+        "accelerate==1.1.1",
+        "peft>=0.13",
+        "huggingface_hub>=0.34.0,<1",
+        "safetensors>=0.4.5",
+        "numpy<2.3",
+        "pyyaml>=6.0",
+        "cryptography>=42.0",
+        "xgrammar>=0.1.10",
+        "z3-solver>=4.12",
+    )
+    .env({"PYTHONPATH": "/root/open-neural-bus"})
+    .add_local_dir(
+        str(REPO_ROOT),
+        remote_path="/root/open-neural-bus",
+        copy=True,
+        ignore=_ignore_build_path,
+    )
+    .run_commands("pip install --no-deps -e /root/open-neural-bus")
+)
+
+app = modal.App("onb-logic-copilot-zebralogic100")
+
+
+def _verify_pinned_sources() -> dict:
+    root = Path("/root/open-neural-bus")
+    seen = {}
+    for rel, expected in EXPECTED_FILE_HASHES.items():
+        path = root / rel
+        if not path.is_file():
+            raise FileNotFoundError(f"pinned source missing in image: {rel}")
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual != expected:
+            raise ValueError(
+                f"pinned source hash mismatch for {rel}: {actual} != {expected}"
+            )
+        seen[rel] = actual
+    fix_text = (root / "onb/backends/constrained_json.py").read_text(encoding="utf-8")
+    if "sort_keys=False" not in fix_text:
+        raise ValueError("XGrammar property-order fix (sort_keys=False) not present")
+    split = json.loads((root / "examples/logic_copilot/eval/zebralogic100_split.json").read_text(encoding="utf-8"))
+    if len(split.get("puzzles", [])) != 100:
+        raise ValueError(f"expected 100 split puzzles, got {len(split.get('puzzles', []))}")
+    if not split.get("leakage", {}).get("ok"):
+        raise ValueError("split leakage report is not ok")
+    return {
+        "source_commit": SOURCE_COMMIT,
+        "all_hashes_match": True,
+        "split_puzzles": len(split["puzzles"]),
+        "leakage": split["leakage"],
+        "files": seen,
+    }
+
+
+@app.function(
+    image=_IMAGE,
+    gpu="L4",
+    cpu=4,
+    memory=24576,
+    timeout=3600,
+    volumes={
+        "/root/.cache/huggingface": _HF_VOLUME,
+        "/out": _OUT_VOLUME,
+    },
+)
+def run_pilot() -> dict:
+    started = time.time()
+    pinned = _verify_pinned_sources()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    checkpoint_path = OUT_DIR / "checkpoint.jsonl"
+    log_path = Path("/tmp/zebralogic100_run.log")
+
+    def log(msg: str) -> None:
+        line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+        print(line, flush=True)
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+    def commit() -> None:
+        try:
+            _OUT_VOLUME.commit()
+        except Exception as exc:
+            print(f"[warn] volume commit failed: {exc}", flush=True)
+
+    from examples.logic_copilot import benchmark as bm
+    from examples.logic_copilot.zebralogic100_eval import run_eval
+
+    log(
+        f"starting 100-puzzle pilot: model={MODEL} lora=cartridge "
+        f"checkpoint={checkpoint_path} max_loop={MAX_LOOP_SECONDS}s "
+        f"source={SOURCE_COMMIT}"
+    )
+    report = run_eval(
+        split_path="/root/open-neural-bus/examples/logic_copilot/eval/zebralogic100_split.json",
+        model_name=MODEL,
+        device="cuda",
+        dtype="bfloat16",
+        translator="model",
+        lora_adapter="cartridge",
+        adapter_name="logic_lora",
+        freeze_through=16,
+        baseline_modes=("direct", "cot"),
+        checkpoint_path=checkpoint_path,
+        resume=True,
+        max_new_tokens=512,
+        baseline_max_new_tokens=384,
+        no_think=False,
+        idle_checks=True,
+        max_loop_seconds=MAX_LOOP_SECONDS,
+        commit_fn=commit,
+        log_fn=log,
+    )
+    elapsed = round(time.time() - started, 2)
+    report["run_info"]["function_elapsed_sec"] = elapsed
+    report["run_info"]["pinned_sources"] = pinned
+    report_json_path = OUT_DIR / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.json"
+    report_jsonl_path = OUT_DIR / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.cases.jsonl"
+    report_md_path = OUT_DIR / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.md"
+    report_json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    with report_jsonl_path.open("w", encoding="utf-8") as fh:
+        for case in report["copilot"]["cases"]:
+            fh.write(json.dumps(case, separators=(",", ":")) + "\n")
+    report_md_path.write_text(bm.render_markdown(report) + "\n", encoding="utf-8")
+    if log_path.is_file():
+        shutil.copy2(log_path, OUT_DIR / "run.log")
+    commit()
+    cop = report["copilot"]
+    return {
+        "elapsed_sec": elapsed,
+        "pinned": pinned,
+        "report": report,
+        "checkpoint_file": str(checkpoint_path),
+        "summary": {
+            "copilot_correct": cop["correct"],
+            "copilot_n": cop["n"],
+            "accuracy": cop["accuracy"],
+            "failure_taxonomy": cop["failure_taxonomy"],
+            "per_clue_initial": cop["per_clue_accuracy"]["initial"],
+            "per_clue_final": cop["per_clue_accuracy"]["final"],
+            "repair_hops": cop["repair_hops"],
+            "baselines": {
+                k: {"n": v["n"], "correct": v["correct"], "accuracy": v["accuracy"]}
+                for k, v in report["baselines"].items()
+            },
+            "idle_fpr": (report.get("idle_fpr") or {}).get("false_fire_rate"),
+            "idle_drift": (report.get("idle_drift") or {}).get("max_loss_diff"),
+        },
+    }
+
+
+def _spend_usd(elapsed_sec: float) -> float:
+    mins = float(elapsed_sec) / 60.0
+    return round(max(0.02, mins * GPU_RATE_PER_MIN), 2)
+
+
+def _download_volume_artifacts() -> None:
+    try:
+        tmp = Path("/tmp/opencode/modal_zl100_out")
+        if tmp.exists():
+            shutil.rmtree(tmp)
+        tmp.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["modal", "volume", "get", "onb-moe-out", OUT_NAME, str(tmp)],
+            check=False,
+        )
+        base = tmp / OUT_NAME
+        if not base.is_dir():
+            base = tmp
+        cp = base / "checkpoint.jsonl"
+        if cp.is_file():
+            CHECKPOINT_LOCAL.write_text(cp.read_text(encoding="utf-8"), encoding="utf-8")
+        for src, dst in (
+            (base / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.json", REPORT_JSON),
+            (base / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.cases.jsonl", REPORT_JSONL),
+            (base / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.md", REPORT_MD),
+        ):
+            if src.is_file():
+                dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+    except Exception as exc:
+        print(f"[warn] volume artifact download failed: {exc}", flush=True)
+
+
+@app.local_entrypoint()
+def main() -> None:
+    budget_path = REPO_ROOT / ".modal_budget.json"
+    budget = json.loads(budget_path.read_text(encoding="utf-8"))
+    used = float(budget.get("used_usd", 0.0))
+    limit = float(budget.get("limit_usd", 30.0))
+    extra = float(budget.get("additional_budget_usd", 0.0))
+    effective_limit = limit + extra
+    remaining = round(effective_limit - used, 2)
+    print(json.dumps({
+        "budget_before": {
+            "used_usd": used,
+            "limit_usd": limit,
+            "additional_budget_usd": extra,
+            "effective_limit_usd": effective_limit,
+            "remaining_usd": remaining,
+            "estimated_gpu_usd": ESTIMATED_GPU_USD,
+            "task_run_cap_usd": TASK_RUN_CAP_USD,
+        }
+    }), flush=True)
+    if used + ESTIMATED_GPU_USD >= effective_limit:
+        raise SystemExit(
+            f"refusing to launch: used {used} + estimated {ESTIMATED_GPU_USD} "
+            f">= effective cap {effective_limit}"
+        )
+    if ESTIMATED_GPU_USD > TASK_RUN_CAP_USD:
+        raise SystemExit("refusing to launch: estimated run exceeds task cap $2.35")
+    if not SPLIT_PATH.is_file():
+        raise SystemExit(f"split file missing: {SPLIT_PATH}")
+
+    result = run_pilot.remote()
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    elapsed = float(result.get("elapsed_sec", 0.0))
+    gpu_usd = _spend_usd(elapsed)
+    report = result.get("report")
+    summary = result.get("summary") or {}
+    entry = {
+        "utc": now,
+        "app": "onb-logic-copilot-zebralogic100",
+        "app_id": None,
+        "gpu": "L4",
+        "mins": round(elapsed / 60.0, 2),
+        "elapsed_sec": elapsed,
+        "estimated_usd": gpu_usd,
+        "usd": gpu_usd,
+        "model": MODEL,
+        "source_commit": SOURCE_COMMIT,
+        "dataset": "allenai/ZebraLogicBench grid_mode 100 unseen (4 per size 2x2..6x6)",
+        "result": json.dumps(summary, sort_keys=True),
+    }
+    budget["runs"] = list(budget.get("runs", [])) + [entry]
+    budget["used_usd"] = round(used + gpu_usd, 2)
+    budget["logic_copilot_used_usd"] = round(
+        float(budget.get("logic_copilot_used_usd", 0.0)) + gpu_usd, 2
+    )
+    budget_path.write_text(json.dumps(budget, indent=2) + "\n", encoding="utf-8")
+
+    if report:
+        from examples.logic_copilot import benchmark as bm
+
+        report.setdefault("run_info", {})["function_elapsed_sec"] = elapsed
+        report["run_info"]["pinned_sources"] = result.get("pinned")
+        REPORT_JSON.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        with REPORT_JSONL.open("w", encoding="utf-8") as fh:
+            for case in report["copilot"]["cases"]:
+                fh.write(json.dumps(case, separators=(",", ":")) + "\n")
+        REPORT_MD.write_text(bm.render_markdown(report) + "\n", encoding="utf-8")
+    _download_volume_artifacts()
+    Path("/tmp/opencode/modal_zl100_result.json").write_text(
+        json.dumps({
+            "elapsed_sec": elapsed,
+            "gpu_usd": gpu_usd,
+            "pinned": result.get("pinned"),
+            "summary": summary,
+            "ledger": {
+                "used_usd": budget["used_usd"],
+                "logic_copilot_used_usd": budget.get("logic_copilot_used_usd"),
+                "remaining_usd": round(effective_limit - budget["used_usd"], 2),
+            },
+        }, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(json.dumps({
+        "elapsed_sec": elapsed,
+        "logged_run_usd": gpu_usd,
+        "ledger": {
+            "used_usd": budget["used_usd"],
+            "logic_copilot_used_usd": budget.get("logic_copilot_used_usd"),
+            "remaining_usd": round(effective_limit - budget["used_usd"], 2),
+        },
+        "summary": summary,
+    }, indent=2), flush=True)
+    print(f"[LOGIC_COPILOT_ZEBRALOGIC100] {json.dumps(summary, sort_keys=True)}", flush=True)
+    if not report:
+        raise SystemExit("no benchmark report produced")
+
+
+if __name__ == "__main__":
+    main()
