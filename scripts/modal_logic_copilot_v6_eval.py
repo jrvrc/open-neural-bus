@@ -51,7 +51,7 @@ OUT_DIR = Path("/out") / OUT_NAME
 EXPECTED_FILE_HASHES = {
     "onb/backends/constrained_json.py": "8e80ce3d6e8a05c346a52f5ac6904b3d2c7071a92183b05dc9c678253e99d5db",
     "onb/backends/composition.py": "e5ae5ad9a24c1b26661907df3e616171203a92f31295d40d2609cd673e62388c",
-    "examples/logic_copilot/benchmark.py": "669c94106f8cac71e5b7a855b864789271808996962d1919c6f071632e049767",
+    "examples/logic_copilot/benchmark.py": "78be3054402cbe3aae806ecaef7f524a6cc94343630f267e378cc1fe13ac8aa8",
     "examples/logic_copilot/logic/translation.py": "974b4877c799f23b7f0897633e485b39b280824161813e3e7b2457ae734a8611",
     "examples/logic_copilot/logic/controller.py": "7f18a12254757300414166cbcf7e38b66c513fd5c8315ca0c547b73f6fd90722",
     "examples/logic_copilot/zebralogic100_eval.py": "68445134d9968314ecefa5ee826c684e0b20122bbc53940d1d210be71c3f28c3",
