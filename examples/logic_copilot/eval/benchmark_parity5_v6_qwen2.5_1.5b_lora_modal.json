@@ -1,0 +1,75 @@
+{
+  "puzzles": 5,
+  "puzzle_ids": [
+    "lgp-test-2x2-26",
+    "lgp-test-2x2-21",
+    "lgp-test-2x2-11",
+    "lgp-test-2x2-2",
+    "lgp-test-2x3-1"
+  ],
+  "same_puzzle_order": true,
+  "single_correct": 5,
+  "batch_correct": 5,
+  "single_n": 5,
+  "batch_n": 5,
+  "all_puzzles_correct": true,
+  "case_signatures_equal": true,
+  "per_puzzle_case_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "per_clue_records_identical": true,
+  "single_clue_initial": {
+    "correct": 10,
+    "total": 10,
+    "accuracy": 1.0
+  },
+  "batch_clue_initial": {
+    "correct": 10,
+    "total": 10,
+    "accuracy": 1.0
+  },
+  "single_clue_final": {
+    "correct": 10,
+    "total": 10,
+    "accuracy": 1.0
+  },
+  "batch_clue_final": {
+    "correct": 10,
+    "total": 10,
+    "accuracy": 1.0
+  },
+  "clue_initial_equal": true,
+  "clue_final_equal": true,
+  "case_wall_sec_single": 11.119,
+  "case_wall_sec_batch": 5.258,
+  "case_wall_speedup": 2.115,
+  "single_report_elapsed_sec": 16.48,
+  "batch_report_elapsed_sec": 5.34,
+  "single_batching": {
+    "enabled": false,
+    "batched_puzzles": 0,
+    "batch_calls": 0,
+    "initial_clue_calls": 10,
+    "mean_batch_size": 10.0,
+    "max_batch_size": 1
+  },
+  "batch_batching": {
+    "enabled": true,
+    "batched_puzzles": 5,
+    "batch_calls": 5,
+    "initial_clue_calls": 10,
+    "mean_batch_size": 2.0,
+    "max_batch_size": 2
+  },
+  "parity_phase_sec": 21.82,
+  "passed": true,
+  "modal_app": "onb-logic-copilot-v6-eval",
+  "modal_app_id": "ap-cWxtxPecfcYUlRqP8vQzJO",
+  "source_commit": "079132f208cdd120c98a1ab79b1cc4c71af0cd21",
+  "phase_wall_sec": 21.82,
+  "note": "Bit-identical raw per-clue records, constraints, token counts, solutions and 5/5 correctness between batch=1 and Scatter [M] batched decoding on the first 5 frozen split puzzles (10 clues)."
+}

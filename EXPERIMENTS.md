@@ -5018,3 +5018,63 @@ Fix: allocate xgrammar bitmask at grammar vocab width, use `xgrammar.apply_token
 - **Spend / ledger:** v5 eval L4 function wall `1297.45 s` (`21.62 min`) at `$0.05/min` = **`$1.08`** (`<= $1.10` task eval cap); v5 LoRA retrain `402.2 s` (`6.7 min`) = **`$0.34`** (`<= $0.35` train cap); task total **`$1.42`** (`<= $1.45` task cap). Ledger after run: `used_usd=34.08`, `logic_copilot_used_usd=4.26`, effective remaining **`$2.92`**. Modal apps `onb-logic-copilot-v5-train` (`ap-sLkW7Xu29xFeAXWlrgpKAf`) and `onb-logic-copilot-v5-eval100` (`ap-2Vw5NO41JAWhbUgvv8YH1W`) stopped; all Modal apps stopped.
 - **Files:** `examples/logic_copilot/logic/{translation.py,synth_dataset.py,controller.py}`, `examples/logic_copilot/zebralogic100_eval.py`, `examples/logic_copilot/train/train_lora.py` (unchanged architecture; trained with 768 seq len), `examples/logic_copilot/adapters/logic_lora/*` (retrained), `examples/logic_copilot/{cartridge.yaml,bundle_manifest.json,writers/logic_backend/manifest.json,policy/policy.db,policy/policy_manifest.json}` (re-signed/consistent), `examples/logic_copilot/eval/logic_lora_training_manifest.json`, `examples/logic_copilot/eval/benchmark_zebralogic100_v5_qwen2.5_1.5b_lora_modal.{json,cases.jsonl,checkpoint.jsonl,md}`, `examples/logic_copilot/{make_report.py,RESULTS.md}`, `tests/test_logic_copilot.py`, `scripts/modal_logic_copilot_v5_{train,eval100}.py`, `.modal_budget.json` (ignored ledger).
 - **Decision:** verified improvement on the frozen 100-puzzle split; no 1,000-puzzle run or push/merge launched. Stop here for review before scaling to 1,000 puzzles. Remaining work if approved: tighten `distance_eq` (off-by-one/k phrasing), residual `same_entity` entity/operand errors (`82` missed), pair-mode entity/number handling (18/77 missed), and wrong-solution unique_sat cases (9) via broader real-phrase coverage/self-consistency checks without tuning on this frozen split.
+
+
+## 2026-12-24 — onb-logic-copilot v6: grounded templates + Scatter [M] batched per-clue decoding (92/100 frozen split; 5/5 batch parity)
+
+**Branch:** `exp/logic-copilot` (implementation `a29443e`, continuation support `39e9ed3`, template/matcher fixes `fe374eb`, retrained adapter + signed cartridge `0ea4874`, left-padding position_ids fix `77b9cc1`, eval pin `079132f`; not pushed/merged). **Hypothesis:** targeted synthetic template/matcher fixes for the three residual op gaps plus Scatter [M] batched per-clue decoding with per-sequence XGrammar masks and active unmerged Layer-L LoRA will raise frozen-split accuracy and cut 100-puzzle wall time while preserving all `e520029` invariants. **Result: verified accuracy improvement** — Copilot **`92/100` (92.0%)** vs v5 `68/100` (68.0%); per-clue exact **`1022/1037` (98.55%) initial/final** vs v5 `904/1037` (87.2%) → `909/1037` (87.7%); parity `5/5` puzzles / `10/10` clues bit-identical; eval wall `21.62 min -> 8.07 min` (**2.47x overall speedup**) but **3–6 min target missed** (sequential repair bottleneck) and **task cap overrun `$1.31` vs `$1.20`** (honest).
+
+### Step 0 local failure analysis ($0.00)
+- Inspected all 133 v5 missed-clue events from `benchmark_zebralogic100_v5_...cases.jsonl` (82 `same_entity`, 19 `distance_eq`, 16 `anywhere_left_of`, 18 pair-mode, etc.):
+  - `same_entity`: 66/82 were pure operand swaps (`a`/`b` reversed vs first mention); 11 were `same_entity -> at_house_1_based`; root cause: v5 descriptive synthetic never mixed `Name` with attribute clauses, and matched-candidate hint followed entity-table order not mention order.
+  - `distance_eq`: 15/18 mapped "two houses between" to `k=2` instead of `k=3`; synthetic templates used digits ("2 houses") while real corpus spells numbers ("two houses").
+  - `anywhere_left_of`: 13/14 were `anywhere_left_of -> immediately_left_of` on "somewhere to the left of" (asymmetric vs right).
+  - Pair-mode duplicate categories (`Pet`/`Animal`, `Color`/`HairColor`, `Name`/`Children`) and substring candidates (`very short`→`short`, `boba tea`→`tea`, `doctorate`→`doctor`) caused cue/entity mismatches.
+
+### Local implementation & zero-leakage gate ($0.00 local)
+- **`logic/translation.py`**: matched-candidates hint ordered by first mention; contained substring candidates dropped (`very short`, `boba tea`, `doctorate`); cue-proximity pair disambiguation with strong/name cues; stopword-safe and tightened fuzzy token matching (no `person`↔`persimmon`, `baseball`↔`basketball`); shared prompt rules for canonical a/b order, identity→`same_entity`, number-word distance, and symmetric anywhere/before/after. Frozen-split gold entity hint recall **`1839/1839` (100%)**.
+- **`logic/synth_dataset.py`**: expanded to **10,800** examples (10,000 single-clue + 800 repair; 9,750 train / 1,050 val): **2,165 pair-mode (21.6%)**, 894 spelled-out number-word `distance_eq`, 2,002 duplicate-category pair examples, 52.3% descriptive attr-to-attr (target >=40%), 288 alias/imperfect-match, repair `{entity_fix:402, op_fix:398}`; removed conflicting inverted-fronted templates and cross-category value injection; pet/animal/color/haircolor cues consistent; zero-leakage vs dev 5, frozen 100 split, full 1,000 ZebraLogicBench rows: **clue/entity-set/prompt overlap 0**; local full validator reports only 4 shared month tokens (`feb`,`jan`,`mar`,`may`) honestly.
+- **`logic/controller.py`**: per-clue translator protocol accepts optional `.batch(prompts, schema)` and assembles deterministic cids in order; single-path fallback unchanged.
+- **`onb/backends/constrained_json.py`** / **`onb/backends/composition.py`**: added stateless `mask_logits_batch` (one `GrammarMatcher` per active batch row, shared compiled grammar, single bitmask apply) + `accept_token_row`; idle calls return exact logits object unchanged.
+- **`examples/logic_copilot/benchmark.py`**: new `_decode_constrained_ast_batch` (Scatter [M]): left-padded prompts, explicit mask-derived `position_ids` on prefill/refresh/decode, cached shared frozen host prefill + final-token LoRA refresh, active unmerged Layer-L LoRA, per-sequence XGrammar masks, exact batch=1 parity for single prompt/temperature>0 fallback.
+- **`examples/logic_copilot/zebralogic100_eval.py`**: `batch_per_clue` default on with CLI `--[no-]batch-per-clue`, preloaded-model reuse for parity/eval phases, batching metrics in reports.
+- **Tests:** added matcher containment/mention-order/checks; synthetic word-number/pair/mixed tests; controller batch protocol test; tiny Qwen2 + unmerged LoRA composited batch=1 vs batched parity + per-sequence mask/idle test. Local full suite **688 passed, 2 skipped** before Modal; 46 logic tests pass after final adapter/cartridge updates.
+
+### LoRA retrain & budgets (Modal L4)
+- **Attempt 1 (rejected):** fresh Layer-L LoRA `layers 17..27`, rank 16, q/v, max_seq_len 768, 380 s window -> `925/1000` (92.5%) val exact, `19/20` constrained sample; script refused to update cartridge; **472.13 s = `$0.39`**.
+- **Attempt 2 (rejected):** continuation from saved adapter with seq1024; `928/1000` (92.8%) val; **312.63 s = `$0.26`**.
+- **Attempt 3 (accepted):** continuation after fixing synthetic/fronted/pair ambiguities and matcher cues; 160 s window, seq1024, skip-val-gen -> **`982/1000` (98.2%) val exact**, val token-top1 0.9990; `base_layers_0_16_unchanged=true`, `scope_parity_ok=true`, `merged=false`; **224.09 s = `$0.19`**. Adapter updated (`adapter_model.safetensors` SHA-256 `d009c0ae309ff0bc2431846ebccd9f9d025ad06911c090b5341383968c7bce7d`), cartridge/bundle/writer/policy re-signed via `build_bundle.py`. Note final continuation used `--skip-val-gen` (constrained decode sample skipped to conserve budget; `982/1000` teacher-forced synthetic validation exact verified).
+- **All v6 Modal spend:** train `$0.39` + cont `$0.26` + cont `$0.19` + failed parity `$0.03` + final combined parity+100 eval `$0.44` = **`$1.31` vs `$1.20` task cap (+`$0.11` overrun)**. Ledger after task `used_usd=35.39`, `logic_copilot_used_usd=5.57`, effective remaining `$1.61`; all Modal apps stopped (`ap-ITMtdWaozUgCxuS4ihh0BB`, `ap-YHkRjQ70K6J5diWXSPNrLC`, `ap-SwIfSiEY02z2ykes00hhtK`, `ap-RQTx5Y0UJHthzIbbJpllTV`, `ap-cWxtxPecfcYUlRqP8vQzJO`; pin-check app `ap-qQyuJggzoPoejinPwKlKNt` also stopped). No further GPU work launched after identifying overrun.
+
+### Scatter [M] parity + frozen 100-puzzle rerun (Modal L4, app `onb-logic-copilot-v6-eval`, `ap-cWxtxPecfcYUlRqP8vQzJO`, stopped)
+- **Parity (first 5 frozen split puzzles):** batch=1 vs batched **5/5 puzzles**, **10/10 clues**, `case_signatures_equal=true`, `per_clue_records_identical=true` (raw records/constraints/token counts/solutions identical); case wall `11.119 s -> 5.258 s` (`2.115x`). First attempt failed parity due missing mask-derived prefill `position_ids` under Transformers 4.57; fixed (`77b9cc1`) and re-verified bit-identical.
+- **Batching:** 100/100 puzzles in 100 batch calls for 1,037 initial clues (mean batch 10.37, max 29).
+
+| Metric | v5 baseline | v6 batched rerun | Delta |
+| :--- | ---: | ---: | ---: |
+| Copilot accuracy | 68/100 (68.0%) | **92/100 (92.0%)** | **+24 / +24.0 pp** |
+| Direct baseline (recorded v4/v5) | 0/100 | 0/100 (not re-spent) | — |
+| CoT baseline (recorded v4/v5) | 0/25 (stratified subset) | 0/25 (not re-spent) | — |
+| Failure taxonomy | correct 68 / under_constrained 11 / unsat 12 / wrong_solution 9 | `{"correct": 92, "under_constrained": 4, "unsat": 3, "wrong_solution": 1}` | — |
+| First-attempt statuses | multi_sat 11 / unique_sat 72 / unsat 17 | `{"multi_sat": 4, "unique_sat": 93, "unsat": 3}` | — |
+| Per-clue exact initial | 904/1037 (87.2%) | **1022/1037 (98.55%)** | **+11.4 pp** |
+| Per-clue exact final | 909/1037 (87.7%) | **1022/1037 (98.55%)** | **+10.9 pp** |
+| Clue outcome taxonomy | `{"correct": 904, "entity_or_k_mismatch": 103, "fixed_by_repair": 5, "operator_mismatch": 25}` | `{"correct": 1022, "entity_or_k_mismatch": 5, "operator_mismatch": 10}` | — |
+| Pair-mode solved / clues | 1/4; 59/77 (76.6%) | **3/4; 75/77 (97.4%)** | +2 puzzles / +20.8 pp |
+| Value-mode solved / clues | 67/96; 850/960 (88.5%) | **89/96; 947/960 (98.6%)** | +22 puzzles / +10.1 pp |
+| `same_entity` final | 361/443 (81.5%) | **432/443 (97.5%)** | +71 clues |
+| `distance_eq` final | 31/49 (63.3%) | **49/49 (100%)** | +18 clues |
+| `anywhere_left_of` final | 58/72 (80.6%) | **72/72 (100%)** | +14 clues |
+| `not_at_house_1_based` / `immediately_left_of` / other | v5 113/117, 107/111 | 114/117, 110/111, all others 100% | — |
+| Repair hops total / cases / degraded | 55 / 30 / 0 | 14 / 7 / **0** | 0 degraded |
+| Grounding initial/final ungrounded clues | 8 / 6 | **0 / 0** | eliminated |
+| Idle drift / logits diff / drift % | 0.0 / 0.0 / 0.0 | **0.0 / 0.0 / 0.0** | exact |
+| Idle FPR / sensor recall | 0/500 / 1.000 | **0/500 / 1.000** | exact |
+| Unmerged LoRA `merged_seen` / `prefill_disabled` / max active | false / true / 1 | **False / True / 1** | unchanged |
+
+### Honest analysis / limitations
+- **Remaining 8/100 unsolved:** 4 `under_constrained` (`multi_sat`), 3 `unsat`, 1 `wrong_solution`; no timeout/sensor/schema/security/incomplete-coverage failures.
+- **Remaining 15/1037 missed clues:** 11 `same_entity` (8 `is the person living/residing in a ... house`/`birthday in April`/`cultural tours` misread as `at_house_1_based`; 3 operand swaps incl. pair hobby), 3 `not_at_house_1_based` (`not in the first house` misread as `not_same_entity`, incl. pair `Animal:dog` vs `Pet:dog`), 1 `immediately_left_of` operand swap (mother/child). Pair-mode residual: 2 missed clues.
+- **Repair:** 7 cases / 14 hops / max 2; non-destructive gate rejected 12 patches; 0 clues fixed, **0 degraded**; initial/final ungrounded clues 0/0; 342 total repair calls (multi_sat target-all loops) dominated wall time.
+- **Speed target missed:** eval phase 484.26s = 8.07min (function total 525.97s = 8.77min) vs target 3–6min, though **2.47x overall wall speedup** vs v5 21.62min and **2.85x case-wall speedup**; 93 no-repair puzzles finished in 150.10s total (mean 1.61s), while 7 repair cases consumed 270.13s sequential. Next speed win: batch repair prompts (`Scatter [M]` repair) and/or tighter multi_sat targeting.
+- **Stop gate respected:** no 1,000-puzzle run and no push/merge launched; stop for review. Next step if approved: address residual `same_entity -> at_house_1_based` and `not_at_house -> not_same_entity` confusions, batch repair for 3–6min target, then scale to 1,000 puzzles while staying under budget.

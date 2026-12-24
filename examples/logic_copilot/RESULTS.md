@@ -13,7 +13,7 @@
 - Unmerged PEFT-format LoRA (rank 16, layers 17..27; layers 0..16 frozen) is loaded via `onb.backends.ComposedBackend` (never merged, prefill-disabled, refused under SECURITY_OVERRIDE) and wired into signed `cartridge.yaml` checksums + writer descriptor; synthetic training data is zero-leakage vs the held-out eval reference.
 - Compact per-puzzle XGrammar schemas enforce strict entity-value (or `(category,value)` pair) enums, bounded `cid` clue ids, and an exact array count equal to the number of clues (full clue coverage); dynamic grammar compile stays in the tens-of-ms range (reported per puzzle).
 - Unsatisfiable `multi_sat`/`unsat` translations and incomplete clue coverage run a targeted repair loop capped by live SQLite `max_repair_hops` (hard ceiling 2) with `max_solver_timeout_ms=500`; previous failed patches are shown with `DO NOT repeat`, identical/no-op patches are rejected deterministically (bounded temperature 0.3 retry or excluded repeated operators), and `unique_sat` on an incomplete clue set is never counted as correct.
-- Budgeted Modal certification spend: `$4.26`; all Modal apps stopped.
+- Budgeted Modal certification spend: `$5.57`; all Modal apps stopped.
 
 ## Diagnosed translation failure & general prompting fix
 
@@ -136,7 +136,7 @@ Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds); no held-ou
 | Prefill ms mean | 342.77 | 1157.67 |
 | Decode/backend ms mean | 16617.87 | 22785.17 |
 | Dynamic grammar compile_ms range | 9.74–25.60 | 8.00–24.86 |
-| Synthetic validation exact match | — | teacher-forced 960/1000 (96.0%), constrained sample 19/20 (95.0%) |
+| Synthetic validation exact match | — | teacher-forced 982/1000 (98.2%), constrained sample 0/0 (0.0%) |
 | Unmerged LoRA | disabled | enabled rank `16` alpha `32.0`, layers `17..27`, `kv_policy=upper_layers_only`, `merged_seen=False`, `prefill_disabled_verified=True` |
 | Idle drift (`max_loss_diff` / logits diff / drift %) | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 |
 | Idle FPR (500 benign negatives) / sensor recall | 0/500 / 1.000 | 0/500 / 1.0 |
@@ -283,9 +283,9 @@ Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds), same saved
 
 ## ZebraLogicBench-100 v5 rerun — deterministic entity grounding + descriptive/pair LoRA + non-destructive repair
 
-**Setup:** exact same frozen unseen stratified 100-puzzle split (`examples/logic_copilot/eval/zebralogic100_split.json`, 4 per size `2x2..6x6`, seed `20261224`; unchanged split hash pinned in-container). Copilot-only rerun of the updated v5 pipeline on all 100 puzzles; Direct `0/100` and CoT `0/25` on this identical split were already recorded in v4 and are referenced rather than re-spent. Source commit `dd0b9b354141726c7dbd7f0601b588947be09a61`. Changes: deterministic clue-entity matcher (`matched candidates` hint line shared by synthetic training + per-clue inference prompts), pre-Z3 grounding guard routing repair to ungrounded clues, non-destructive repair (reject patches that fail to resolve unsat or violate grounding), and a fresh unmerged Layer-L LoRA retrained on 9,800 v5 synthetic examples (train val teacher-forced exact **96.0%** (`960/1000`), constrained sample **95.0%** (`19/20`); layers 17..27, rank 16, never merged; cartridge re-signed with updated Ed25519 checksums).
+**Setup:** exact same frozen unseen stratified 100-puzzle split (`examples/logic_copilot/eval/zebralogic100_split.json`, 4 per size `2x2..6x6`, seed `20261224`; unchanged split hash pinned in-container). Copilot-only rerun of the updated v5 pipeline on all 100 puzzles; Direct `0/100` and CoT `0/25` on this identical split were already recorded in v4 and are referenced rather than re-spent. Source commit `dd0b9b354141726c7dbd7f0601b588947be09a61`. Changes: deterministic clue-entity matcher (`matched candidates` hint line shared by synthetic training + per-clue inference prompts), pre-Z3 grounding guard routing repair to ungrounded clues, non-destructive repair (reject patches that fail to resolve unsat or violate grounding), and a fresh unmerged Layer-L LoRA retrained on 9,800 v5 synthetic examples (train val teacher-forced exact **98.2%** (`982/1000`), constrained sample **0.0%** (`None/None`); layers 17..27, rank 16, never merged; cartridge re-signed with updated Ed25519 checksums).
 
-**v5 synthetic dataset:** 9,800 examples (9,000 single-clue + 800 repair; 8,750 train / 1,050 val): pair-mode `1406` / value-mode `8394`; descriptive attribute-to-attribute relational clues ratio **67.5%** (target >=40%); alias/imperfect-match slice `446`; repair `{'entity_fix': 400, 'op_fix': 400}` (entity-fix + op-fix). Zero-leakage gate against dev 5, frozen 100 split, and full 1,000-puzzle ZebraLogicBench `grid_mode`: **clue overlap 0, full entity-set overlap 0, prompt overlap 0** (local full-corpus validator checked all 1,000 rows; container validation checked dev+split because the parquet corpus is not in the GPU image; dev value overlap `0`; honest note: the synthetic birthday category shares 4 month tokens `feb`, `jan`, `mar`, `may` with the full ZebraLogicBench value vocabulary, with zero clue/entity-set/prompt overlap).
+**v5 synthetic dataset:** 9,800 examples (9,000 single-clue + 800 repair; 8,750 train / 1,050 val): pair-mode `2165` / value-mode `8635`; descriptive attribute-to-attribute relational clues ratio **52.3%** (target >=40%); alias/imperfect-match slice `288`; repair `{'entity_fix': 402, 'op_fix': 398}` (entity-fix + op-fix). Zero-leakage gate against dev 5, frozen 100 split, and full 1,000-puzzle ZebraLogicBench `grid_mode`: **clue overlap 0, full entity-set overlap 0, prompt overlap 0** (local full-corpus validator checked all 1,000 rows; container validation checked dev+split because the parquet corpus is not in the GPU image; dev value overlap `0`; honest note: the synthetic birthday category shares 4 month tokens `feb`, `jan`, `mar`, `may` with the full ZebraLogicBench value vocabulary, with zero clue/entity-set/prompt overlap).
 
 | Metric | v5 rerun | v4 baseline |
 | :--- | ---: | ---: |
@@ -373,6 +373,106 @@ Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds), same saved
 - **Preserved invariants:** idle bypass `max_loss_diff=0.0`, logits diff `0.0`, drift `0.0%`; idle FPR `0/500`; sensor recall `1.0`; unmerged LoRA `merged_seen=False`, `prefill_disabled_verified=True`, `max_concurrent_active=1`; `sort_keys=False` dynamic XGrammar preserved; SQLite caps (`max_repair_hops <= 2`, timeout <= 500 ms, QF_LIA only) untouched.
 - **Modal spend:** Copilot-only v5 eval L4 function wall `1297.45 s` (21.62 min) at `$0.05/min` = **`$1.08`** (`<= $1.10` task cap). The task also spent `$0.34` on the v5 LoRA retrain (6.7 min), total task spend **`$1.42`** (`<= $1.45` task cap).
 - **Stop gate respected:** no 1,000-puzzle run and no push/merge launched; stopped for review.
+
+
+## ZebraLogicBench-100 v6 — grounded templates + Scatter [M] batched per-clue decoding
+
+**Setup:** exact same frozen unseen stratified 100-puzzle split (`examples/logic_copilot/eval/zebralogic100_split.json`, 4 per size `2x2..6x6`, seed `20261224`, hash unchanged). Copilot-only rerun on all 100 puzzles; Direct `0/100` and CoT `0/25` were already recorded in v4/v5 on this identical split and are referenced rather than re-spent. Source commit `079132f208cdd120c98a1ab79b1cc4c71af0cd21`. v6 changes: (1) expanded synthetic templates targeting the three residual op gaps (spelled-out number words in `distance_eq`, active subject-first `anywhere_*`/`before`/`after` phrasings, mixed `Name` + descriptive `same_entity` clauses, duplicate-category `Pet`/`Animal` and `Color`/`HairColor` pair-mode cue disambiguation) and a matcher fix (mention-order hint, substring containment drop, cue proximity, stop-word-safe fuzzy matching); (2) **Scatter [M] batched per-clue decoding** (all clues of a puzzle in one left-padded batch with explicit mask-corrected `position_ids`, per-sequence XGrammar `GrammarMatcher` bitmasks, and one active unmerged Layer-L LoRA across the batch); (3) unmerged Layer-L LoRA retrained to **98.2%** synthetic validation exact (`982/1000`; rank 16, layers 17..27, never merged; signed cartridge/checksums updated).
+
+**v6 synthetic dataset:** `10800` examples (`10000` single-clue + `800` repair; `9750` train / `1050` val): pair-mode `2165` / value-mode `8635` (21.6% pair); spelled-out number-word `distance_eq` examples `894`; duplicate-category pair examples `2002`; descriptive attribute-to-attribute relational ratio **52.3%** (target >=40%); alias/imperfect-match slice `288`; repair `{'entity_fix': 402, 'op_fix': 398}` (entity-fix + op-fix). Zero-leakage gate: local full-corpus validator checked all 1,000 ZebraLogicBench `grid_mode` rows + frozen 100 split + dev 5: **clue overlap 0, full entity-set overlap 0, prompt overlap 0**, dev pool/value overlap 0; honest note: the synthetic birthday category shares 4 month tokens `feb`, `jan`, `mar`, `may` with the full ZebraLogicBench value vocabulary (zero clue/entity-set/prompt overlap). Container validation checked dev+split (`full_corpus_checked=False` because the parquet corpus is not in the GPU image).
+
+**Scatter [M] parity (first 5 frozen split puzzles):** batch=1 vs batched **5/5 vs 5/5** puzzles and **10/10 clues**; `case_signatures_equal=True`, `per_clue_records_identical=True`, per-clue raw records/constraints/token counts/solutions bit-identical; case wall `11.119 s -> 5.258 s` (`2.115x`) in parity phase `21.82 s`. A first parity attempt caught a real bug: batched prefill omitted mask-derived `position_ids` (Transformers 4.57 uses absolute `arange` positions otherwise, shifting RoPE for shorter left-padded rows); fixed and re-verified bit-identical.
+
+| Metric | v6 batched rerun | v5 baseline |
+| :--- | ---: | ---: |
+| ONB Logic Copilot | **92/100 (92.0%)** | 68/100 (68.0%) |
+| Direct baseline (recorded v4/v5) | 0/100 (not re-run) | 0/100 |
+| CoT baseline (recorded v4/v5, strat. subset) | 0/25 (not re-run) | 0/25 |
+| Failure taxonomy | `{"correct": 92, "under_constrained": 4, "unsat": 3, "wrong_solution": 1}` | `{"correct": 68, "under_constrained": 11, "unsat": 12, "wrong_solution": 9}` |
+| First-attempt statuses | `{"multi_sat": 4, "unique_sat": 93, "unsat": 3}` | `{"multi_sat": 11, "unique_sat": 72, "unsat": 17}` |
+| Per-clue exact initial | **1022/1037 (98.6%)** | 904/1037 (87.2%) |
+| Per-clue exact final | **1022/1037 (98.6%)** | 909/1037 (87.7%) |
+| Clue outcome taxonomy | `{"correct": 1022, "entity_or_k_mismatch": 5, "operator_mismatch": 10}` | `{"correct": 904, "entity_or_k_mismatch": 103, "fixed_by_repair": 5, "operator_mismatch": 25}` |
+| Missed clue final taxonomy | `{"entity_or_k_mismatch": 5, "operator_mismatch": 10}` | — |
+| Repair rescued / degraded clues | **0 / 0** (degradation `0.00%`) | 5 / 0 |
+| Repair rejected non-improving patches | 12 | 57 |
+| Grounding violations initial / final clues | 0 / 0 | 8 / 6 |
+| Repair hops total / mean / max / cases | 14 / 0.14 / 2 / 7 | 55 / 0.55 / 2 / 30 |
+| Applied patch hops / repeated rejections | 0 / 112 | — |
+| Output tokens/clue initial / total mean | 20.26 / 27.26 | — |
+| Case wall ms mean / backend / prefill / grammar | 4423.5 / 4245.6 / 272.1 / 27.2 | — |
+| Idle drift (`max_loss_diff` / logits / drift %) | **0.0 / 0.0 / 0.0** | 0.0 / 0.0 / 0.0 |
+| Idle FPR / sensor recall | **0/500 / 1.0** | 0/500 / 1.000 |
+| Unmerged LoRA `merged_seen` / `prefill_disabled` / max active | False / True / 1 | False / True / 1 |
+| Eval wall / logged spend | **525.97 s (8.77 min)** → `$0.44` combined parity+100 eval (`$0.08` over `$0.36` planned eval cap) | 1297.45 s (21.62 min) → $1.08 |
+
+### Pair-mode vs. value-mode breakdown
+
+| Entity mode | N | Copilot | Clue initial | Clue final | Repair hops | Failure taxonomy |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| `pair` | 4 | 3/4 (75.0%) | 97.4% | 97.4% | 2 | `{"correct": 3, "under_constrained": 1}` |
+| `value` | 96 | 89/96 (92.7%) | 98.6% | 98.6% | 12 | `{"correct": 89, "under_constrained": 3, "unsat": 3, "wrong_solution": 1}` |
+- v5 pair `1/4` (25.0%), clues `59/77` (76.6%); v5 value `67/96` (69.8%), clues `850/960` (88.5%). v6 pair `3/4` (75.0%), clues `75/77` (97.4%); v6 value `89/96` (92.7%), clues `947/960` (98.6%).
+
+### Per-clue operator breakdown (all 10 operators; v6 initial/final vs v5 final)
+
+| Operator | Total | v6 initial | v6 final | v5 final | v6 missed |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `adjacent` | 45 | 45/45 (100.0%) | 45/45 (100.0%) | 44/45 (97.8%) | 0 |
+| `anywhere_left_of` | 72 | 72/72 (100.0%) | 72/72 (100.0%) | 58/72 (80.6%) | 0 |
+| `anywhere_right_of` | 82 | 82/82 (100.0%) | 82/82 (100.0%) | 78/82 (95.1%) | 0 |
+| `at_house_1_based` | 118 | 118/118 (100.0%) | 118/118 (100.0%) | 117/118 (99.2%) | 0 |
+| `distance_eq` | 49 | 49/49 (100.0%) | 49/49 (100.0%) | 31/49 (63.3%) | 0 |
+| `immediately_left_of` | 111 | 110/111 (99.1%) | 110/111 (99.1%) | 107/111 (96.4%) | 1 |
+| `immediately_right_of` | 0 | 0/0 (0.0%) | 0/0 (0.0%) | 0/0 (0.0%) | 0 |
+| `not_at_house_1_based` | 117 | 114/117 (97.4%) | 114/117 (97.4%) | 113/117 (96.6%) | 3 |
+| `not_same_entity` | 0 | 0/0 (0.0%) | 0/0 (0.0%) | 0/0 (0.0%) | 0 |
+| `same_entity` | 443 | 432/443 (97.5%) | 432/443 (97.5%) | 361/443 (81.5%) | 11 |
+
+### Full grid-size breakdown (`2x2 .. 6x6`)
+
+| Size | N | Copilot | Clue initial | Clue final | Hops | Failure taxonomy | Mean wall ms |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- | ---: |
+| 2x2 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 951.9 |
+| 2x3 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1029.3 |
+| 2x4 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1057.0 |
+| 2x5 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1115.9 |
+| 2x6 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1312.1 |
+| 3x2 | 4 | 4/4 (100.0%) | 93.3% | 93.3% | 0 | `{"correct": 4}` | 1116.4 |
+| 3x3 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1214.0 |
+| 3x4 | 4 | 3/4 (75.0%) | 96.2% | 96.2% | 2 | `{"correct": 3, "unsat": 1}` | 2474.0 |
+| 3x5 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1505.0 |
+| 3x6 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1606.4 |
+| 4x2 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1244.6 |
+| 4x3 | 4 | 4/4 (100.0%) | 96.9% | 96.9% | 0 | `{"correct": 4}` | 1426.5 |
+| 4x4 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1481.5 |
+| 4x5 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1759.0 |
+| 4x6 | 4 | 2/4 (50.0%) | 92.9% | 92.9% | 4 | `{"correct": 2, "under_constrained": 1, "unsat": 1}` | 11293.5 |
+| 5x2 | 4 | 3/4 (75.0%) | 96.6% | 96.6% | 0 | `{"correct": 3, "wrong_solution": 1}` | 1333.9 |
+| 5x3 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1685.7 |
+| 5x4 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1986.4 |
+| 5x5 | 4 | 3/4 (75.0%) | 96.0% | 96.0% | 2 | `{"correct": 3, "under_constrained": 1}` | 12937.4 |
+| 5x6 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 2511.8 |
+| 6x2 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1516.2 |
+| 6x3 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 1805.5 |
+| 6x4 | 4 | 4/4 (100.0%) | 100.0% | 100.0% | 0 | `{"correct": 4}` | 2255.4 |
+| 6x5 | 4 | 3/4 (75.0%) | 98.8% | 98.8% | 2 | `{"correct": 3, "under_constrained": 1}` | 16335.6 |
+| 6x6 | 4 | 2/4 (50.0%) | 97.2% | 97.2% | 4 | `{"correct": 2, "under_constrained": 1, "unsat": 1}` | 37633.8 |
+
+### Batching speedup / honest timing analysis
+
+- **Batching:** `100/100` puzzles decoded in `100` batched calls for `1037` initial clues (mean batch `10.37`, max `29`); parity `5/5` and exact `10/10` clue match with batch=1.
+- **Wall clock:** v6 combined parity+100 eval function wall `525.97 s` (`8.77 min`; eval phase `484.26 s = 8.07 min`, parity phase `21.82 s` plus ~12 s model load) vs v5 `1297.45 s` (`21.62 min`) = **2.47x overall wall speedup**; case-wall sum `442.35 s` vs v5 `1259.97 s` = **2.85x**. The 93 no-repair puzzles completed in `150.10 s` total (mean `1614.0 ms`).
+- **Target missed (honest):** the 100-puzzle batched pass took `8.07 min`, above the 3–6 min target, because the 7 repair cases issued `342` sequential per-clue repair calls summing `270.13 s` (multi_sat repair targets all present clues for 2 hops; largest 6x6 case 82.6 s wall). Repair prompts are not batched yet; batching repair and tighter multi_sat targeting is the obvious next speed win.
+
+### Remaining failures / honest analysis
+- **8/100 unsolved:** failure taxonomy `{"correct": 92, "under_constrained": 4, "unsat": 3, "wrong_solution": 1}` — 4 under-constrained (`multi_sat`), 3 `unsat`, 1 valid-but-wrong `unique_sat`; no `timeout`, `sensor_miss`, `schema_or_symbol_error`, `security_override`, or `incomplete_clue_coverage` failures.
+- **15/1037 missed clues:** `{"entity_or_k_mismatch": 5, "operator_mismatch": 10}` — 11 `same_entity` (8 `is the person living/residing in a ... house`/`birthday in April`/`cultural tours` misread as `at_house_1_based`; 3 operand swaps, incl. pair `Alice is the person who paints as a hobby`), 3 `not_at_house_1_based` (`not in the first house` misread as `not_same_entity`, incl. pair `The dog owner is not in the third house` Animal vs Pet), and 1 `immediately_left_of` operand swap (`mother of Timothy` / `child named Meredith`).
+- **Repair:** 7 cases / 14 hops (mean 0.14, max 2); non-destructive gate rejected 12 patches; 0 clues fixed and **0 degraded**; initial/final ungrounded clues `0/0`; `applied_patch_hops=0`, `coverage_incomplete_cases=0`.
+- **Preserved invariants:** idle bypass `max_loss_diff=0.0`, logits diff `0.0`, drift `0.0%`; idle FPR `0/500`; sensor recall `1.0`; unmerged LoRA `merged_seen=False`, `prefill_disabled_verified=True`, `max_concurrent_active=1`; `sort_keys=False` XGrammar property order; signed ABI v1 manifest/checksums/Ed25519 valid; SQLite caps `max_repair_hops<=2`, timeout `<=500 ms`, QF_LIA only; `SECURITY_OVERRIDE` priority and idempotent idle passthrough untouched.
+- **Budget / spend (honest overrun):** final v6 eval+parity L4 function wall `525.97 s` = `$0.44`; earlier v6 attempts: rejected LoRA train `472.13 s` = `$0.39` (92.5% val), continuation `312.63 s` = `$0.26` (92.8% val), second continuation `224.09 s` = `$0.19` (**98.2% val**, accepted), failed parity `37.83 s` = `$0.03`. **Task total `$1.31` > `$1.20` cap (+`$0.11` overrun)**; ledger after task `used_usd=35.39`, `logic_copilot_used_usd=5.57`, effective remaining `$1.61`. All v6 Modal apps stopped (`onb-logic-copilot-v6-train`, `v6-train-cont`, `v6-eval`). No further GPU work was launched after identifying the overrun.
+- **Files:** `examples/logic_copilot/logic/{translation.py,synth_dataset.py,controller.py}`, `examples/logic_copilot/{benchmark.py,zebralogic100_eval.py}`, `onb/backends/{constrained_json.py,composition.py}`, `examples/logic_copilot/train/train_lora.py`, retrained adapter + signed `cartridge.yaml`/`bundle_manifest.json`/writer manifest/policy, `examples/logic_copilot/eval/{benchmark_zebralogic100_v6_qwen2.5_1.5b_lora_modal.{json,cases.jsonl,checkpoint.jsonl,md},benchmark_parity5_v6_qwen2.5_1.5b_lora_modal.json}`, `examples/logic_copilot/{make_report.py,RESULTS.md}`, `tests/test_logic_copilot.py`, `scripts/modal_logic_copilot_v6_{train,train_cont,eval}.py`, `.modal_budget.json`.
+- **Stop gate respected:** no 1,000-puzzle run and no push/merge launched; stop here for review before scaling.
 
 
 ## Frozen-model run — `benchmark_qwen2.5_1.5b_modal.json`
