@@ -76,6 +76,7 @@
 - [x] README relative links/images audited (`35` checked, `0` missing; includes `docs/onb-architecture.png`, `examples/logic_copilot/RESULTS.md`, `specs/abi-v1/trace_event_v2.schema.json`); architecture PNG `2560×2130` valid; `git merge-tree --write-tree main HEAD` exits `0` (clean)
 - [x] Registry validator PASS; no unsupported schema changes
 - [ ] **User approval to merge `exp/onb-5plane-architecture` into `main`, tag `v1.1.0`, and push** (not performed)
-- [ ] PyPI `v1.1.0` publish / GitHub release / HF or Space updates (not performed; package version metadata remains `1.0.1` in this branch — bump `pyproject.toml` / `onb/__init__.py` / server metadata to `1.1.0` on sign-off if publishing a package)
+- [x] Package version metadata bumped to `1.1.0` (`pyproject.toml`, `onb/__init__.py`, `onb/serve_runtime.py` health/FastAPI metadata, `onb/server.py` FastAPI metadata) to match tag `v1.1.0`
+- [ ] PyPI `v1.1.0` publish / GitHub release / HF or Space updates (not performed; README/PyPI/Space runtime mirrors remain on 1.0.1 until publish/deploy on sign-off)
 
 **Verdict:** Prepared and verified locally/GPU-smoke; **awaiting user sign-off** before merge/tag/push/publish.
