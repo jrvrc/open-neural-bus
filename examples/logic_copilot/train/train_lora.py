@@ -86,10 +86,11 @@ def encode_examples(
     tokenizer: Any,
     *,
     max_seq_len: int = 640,
-) -> Tuple[List[Dict[str, Any]], int]:
+) -> Tuple[List[Dict[str, Any]], int, Dict[str, int]]:
     """Encode prompt+target with exact inference chat-template prefix parity."""
     encoded: List[Dict[str, Any]] = []
     skipped = 0
+    stats = {"truncated": 0, "max_raw_seq_len": 0}
     eos_id = int(tokenizer.eos_token_id)
     for ex in examples:
         prefix = render_chat_prompt(
@@ -102,9 +103,13 @@ def encode_examples(
             skipped += 1
             continue
         input_ids = list(prefix_ids) + list(target_ids)
+        stats["max_raw_seq_len"] = max(
+            int(stats["max_raw_seq_len"]), len(input_ids)
+        )
         if len(input_ids) > int(max_seq_len):
             # Keep the target intact; drop only an overly long prompt prefix
             # (should not happen for 2x2..6x6 synthetic prompts).
+            stats["truncated"] += 1
             excess = len(input_ids) - int(max_seq_len)
             if len(prefix_ids) > excess:
                 prefix_ids = prefix_ids[excess:]
@@ -121,7 +126,7 @@ def encode_examples(
             "kind": ex.get("kind"),
             "op": (ex.get("metadata") or {}).get("op"),
         })
-    return encoded, skipped
+    return encoded, skipped, stats
 
 
 def _collate(
@@ -367,6 +372,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--max-train-seconds", type=float, default=330.0)
     parser.add_argument("--max-seq-len", type=int, default=640)
+    parser.add_argument("--init-adapter-dir", default=None)
     parser.add_argument("--val-threshold", type=float, default=0.95)
     parser.add_argument("--val-gen-sample-per-op", type=int, default=6)
     parser.add_argument("--skip-val-gen", action="store_true")
@@ -390,10 +396,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }, indent=2), flush=True)
 
     tokenizer, model = load_base_model(args.model, args.device, args.dtype)
-    encoded_train, skipped_train = encode_examples(
+    encoded_train, skipped_train, enc_stats_train = encode_examples(
         train_examples, tokenizer, max_seq_len=args.max_seq_len
     )
-    encoded_val, skipped_val = encode_examples(
+    encoded_val, skipped_val, enc_stats_val = encode_examples(
         [ex for ex in val_examples if ex.get("kind") == "translate"],
         tokenizer,
         max_seq_len=args.max_seq_len,
@@ -404,6 +410,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "encoded_val_single": len(encoded_val),
         "skipped_val": skipped_val,
         "max_train_len": max(len(x["input_ids"]) for x in encoded_train),
+        "max_raw_train_seq_len": enc_stats_train["max_raw_seq_len"],
+        "truncated_train": enc_stats_train["truncated"],
+        "max_raw_val_seq_len": enc_stats_val["max_raw_seq_len"],
+        "truncated_val": enc_stats_val["truncated"],
     }), flush=True)
 
     # Freeze the base host completely, then attach PEFT LoRA strictly on
@@ -418,19 +428,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except Exception:
             pass
 
-    from peft import LoraConfig, get_peft_model
+    from peft import LoraConfig, PeftModel, get_peft_model
 
-    lora_cfg = LoraConfig(
-        r=int(args.rank),
-        lora_alpha=float(args.alpha),
-        lora_dropout=0.0,
-        bias="none",
-        task_type="CAUSAL_LM",
-        target_modules=["q_proj", "v_proj"],
-        layers_to_transform=list(TARGET_LAYERS),
-        layers_pattern="layers",
-    )
-    model = get_peft_model(model, lora_cfg)
+    if args.init_adapter_dir:
+        init_dir = Path(str(args.init_adapter_dir))
+        if not (init_dir / "adapter_model.safetensors").is_file():
+            raise FileNotFoundError(
+                f"init adapter safetensors missing in {init_dir}"
+            )
+        model = PeftModel.from_pretrained(
+            model, str(init_dir), is_trainable=True
+        )
+    else:
+        lora_cfg = LoraConfig(
+            r=int(args.rank),
+            lora_alpha=float(args.alpha),
+            lora_dropout=0.0,
+            bias="none",
+            task_type="CAUSAL_LM",
+            target_modules=["q_proj", "v_proj"],
+            layers_to_transform=list(TARGET_LAYERS),
+            layers_pattern="layers",
+        )
+        model = get_peft_model(model, lora_cfg)
     trainable_names = []
     bad_scope = []
     for name, param in model.named_parameters():
@@ -643,6 +663,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "trainable_params": int(n_trainable),
         "scope_parity_ok": True,
         "base_layers_0_16_unchanged": bool(base_unchanged),
+        "init_adapter_dir": str(args.init_adapter_dir) if args.init_adapter_dir else None,
+        "max_seq_len": int(args.max_seq_len),
+        "encode_stats_train": dict(enc_stats_train),
+        "encode_stats_val": dict(enc_stats_val),
         "synthetic_dataset": ds.stats,
         "train_examples": len(encoded_train),
         "val_examples_single": len(encoded_val),
