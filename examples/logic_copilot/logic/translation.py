@@ -200,6 +200,300 @@ def _norm_key(text: Any) -> str:
     return re.sub(r"[\s\-]+", "_", _norm_text(text))
 
 
+# ---------------------------------------------------------------------------
+# Deterministic clue-entity grounding
+# ---------------------------------------------------------------------------
+#
+# Small frozen hosts frequently hallucinate a ``Name`` value when a clue
+# describes an entity via an attribute phrase ("The person who uses a Pixel
+# 9 ...", "The person whose birthday is in April ...").  These helpers are
+# pure/deterministic and shared by synthetic training data generation, the
+# single-clue prompt builder, and the controller's pre-Z3 grounding guard.
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_TOKEN_ALIASES: Dict[str, str] = {
+    # Months (short forms used by the real corpus).
+    "jan": "january", "january": "january",
+    "feb": "february", "february": "february",
+    "mar": "march", "march": "march",
+    "apr": "april", "april": "april",
+    "may": "may",
+    "jun": "june", "june": "june",
+    "jul": "july", "july": "july",
+    "aug": "august", "august": "august",
+    "sep": "september", "sept": "september", "september": "september",
+    "oct": "october", "october": "october",
+    "nov": "november", "november": "november",
+    "dec": "december", "december": "december",
+    # Nationality short/long forms.
+    "brit": "british", "british": "british",
+    "swede": "swedish", "swedish": "swedish",
+    "dane": "danish", "danish": "danish",
+    "spaniard": "spanish", "spanish": "spaniard",
+}
+
+# Generic category cue words used only to disambiguate pair-mode duplicates
+# (e.g. Pet:cat vs Animal:cat when both values occur in the same puzzle).
+_CATEGORY_HINT_WORDS: Dict[str, Tuple[str, ...]] = {
+    "name": ("name", "named"),
+    "haircolor": ("hair",),
+    "color": ("color", "house"),
+    "pet": ("pet", "has", "owns"),
+    "animal": ("animal", "keeps", "keeper", "lover", "owner"),
+    "mother": ("mother",),
+    "children": ("child", "children", "mother"),
+    "birthday": ("birthday", "born"),
+    "phonemodel": ("phone", "uses"),
+    "carmodel": ("car", "owns", "drives"),
+    "favoritesport": ("sport", "plays", "loves"),
+    "musicgenre": ("music", "loves"),
+    "bookgenre": ("book", "books", "reads", "genre"),
+    "occupation": ("job", "works", "occupation"),
+    "hobby": ("hobby", "enjoys", "enthusiast"),
+    "drink": ("drink", "drinks", "drinker"),
+    "food": ("food", "eats", "eating", "eater", "loves"),
+    "flower": ("flower", "flowers", "bouquet", "vase", "arrangement"),
+    "vacation": ("vacation", "trip", "break", "retreat"),
+    "education": ("degree", "diploma", "school", "education"),
+    "height": ("height", "tall", "short"),
+    "cigar": ("smokes", "smoker", "cigar"),
+    "housestyle": ("house", "home", "style"),
+    "smoothie": ("smoothie",),
+}
+
+
+def _tokenize_text(text: Any) -> List[str]:
+    s = str(text or "").casefold().replace("'", "").replace("\u2019", "")
+    # Include both split and joined forms for hyphenated tokens: "F-150" ->
+    # f, 150, f150; "hip-hop" -> hip, hop, hiphop.
+    joined = re.sub(r"(?<=[a-z0-9])[_-](?=[a-z0-9])", "", s)
+    tokens = _TOKEN_RE.findall(s)
+    tokens.extend(_TOKEN_RE.findall(joined))
+    out: List[str] = []
+    seen: set[str] = set()
+    for tok in tokens:
+        if tok not in seen:
+            seen.add(tok)
+            out.append(tok)
+    return out
+
+
+def _canonical_token(token: str) -> str:
+    t = str(token or "").casefold()
+    if t in _TOKEN_ALIASES:
+        t = _TOKEN_ALIASES[t]
+    if len(t) > 3:
+        if t.endswith("ies") and len(t) > 4:
+            t = t[:-3] + "y"
+        elif t.endswith(("ches", "shes", "xes", "zes", "sses")) and len(t) > 4:
+            t = t[:-2]
+        elif t.endswith("s") and not t.endswith("ss"):
+            t = t[:-1]
+    if len(t) > 5 and t.endswith("ing"):
+        t = t[:-3]
+    elif len(t) > 4 and t.endswith("ed"):
+        t = t[:-2]
+    return _TOKEN_ALIASES.get(t, t)
+
+
+def _token_matches(left: str, right: str) -> bool:
+    a = _canonical_token(left)
+    b = _canonical_token(right)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if (
+        min(len(a), len(b)) >= 4
+        and max(len(a), len(b)) - min(len(a), len(b)) <= 2
+        and (a.startswith(b) or b.startswith(a))
+    ):
+        return True
+    lcp = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        lcp += 1
+    if min(len(a), len(b)) >= 5 and lcp >= 3 and abs(len(a) - len(b)) <= 3:
+        return True
+    return (
+        min(len(a), len(b)) >= 4
+        and lcp >= 4
+        and abs(len(a) - len(b)) <= 3
+    )
+
+
+def _value_matches_tokens(value: str, clue_tokens: Sequence[str]) -> bool:
+    value_tokens = _tokenize_text(value)
+    if not value_tokens or not clue_tokens:
+        return False
+    for vtoken in value_tokens:
+        if not any(_token_matches(vtoken, ctok) for ctok in clue_tokens):
+            return False
+    return True
+
+
+def _entity_value_part(entity: str) -> str:
+    text = str(entity or "").strip()
+    if ":" in text:
+        return text.split(":", 1)[1].strip()
+    if "=" in text:
+        return text.split("=", 1)[1].strip()
+    return text
+
+
+def is_entity_grounded_in_clue(entity: str, clue: str) -> bool:
+    """Pure lexical/token-overlap grounding check (case/plural/stem tolerant)."""
+    value = _entity_value_part(entity)
+    return _value_matches_tokens(value, _tokenize_text(clue))
+
+
+def _category_cue_tokens(header: PuzzleHeader, cat: CategorySpec) -> List[str]:
+    words: List[str] = []
+    # Split CamelCase display names (HairColor -> Hair Color).
+    display_spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", cat.display_name)
+    for source in (cat.name, display_spaced):
+        words.extend(_tokenize_text(source))
+    for key in (cat.name, _norm_key(cat.display_name)):
+        words.extend(_CATEGORY_HINT_WORDS.get(key, ()))
+    return words
+
+
+def matched_entity_candidates(header: PuzzleHeader, clue: str) -> List[str]:
+    """Return valid puzzle entity strings that lexically occur in ``clue``.
+
+    Matching is case-insensitive and tolerant of punctuation, simple English
+    plurals/verb inflections, token stems, and a small set of month/nationality
+    aliases.  Output ordering follows the puzzle entity table so prompts are
+    deterministic between synthetic training and inference.
+    """
+    clue_tokens = _tokenize_text(clue)
+    if not clue_tokens:
+        return []
+    mode = header.entity_mode()
+    matched: List[Tuple[CategorySpec, str, str]] = []
+    for cat in header.categories:
+        for value in cat.values:
+            if _value_matches_tokens(value, clue_tokens):
+                matched.append((
+                    cat,
+                    value,
+                    f"{cat.display_name}:{value}" if mode == "pair" else value,
+                ))
+    if mode == "pair" and matched:
+        # Disambiguate identical values across categories with category cues
+        # present in the clue (e.g. "hair" for HairColor, "loves" for Color).
+        by_value: Dict[str, List[Tuple[CategorySpec, str, str]]] = {}
+        for item in matched:
+            by_value.setdefault(item[1], []).append(item)
+        filtered: List[Tuple[CategorySpec, str, str]] = []
+        canonical_clue = {_canonical_token(t) for t in clue_tokens}
+        for value, items in by_value.items():
+            if len(items) <= 1:
+                filtered.extend(items)
+                continue
+            cue_hits = []
+            for item in items:
+                cat = item[0]
+                cue_tokens = _category_cue_tokens(header, cat)
+                if any(
+                    _token_matches(ct, word)
+                    for ct in clue_tokens
+                    for word in cue_tokens
+                ):
+                    cue_hits.append(item)
+            if cue_hits:
+                filtered.extend(cue_hits)
+                continue
+            # Generic fallbacks for common ZebraLogic duplicate pairs.
+            cat_names = {it[0].name for it in items}
+            if {"name", "children"} <= cat_names and not (
+                {"child", "children"} & canonical_clue
+            ):
+                filtered.extend(it for it in items if it[0].name == "name")
+            elif {"color", "haircolor"} <= cat_names and "hair" not in canonical_clue:
+                filtered.extend(it for it in items if it[0].name == "color")
+            else:
+                filtered.extend(items)
+        matched = filtered
+    out: List[str] = []
+    for _cat, _value, rendered in matched:
+        if rendered not in out:
+            out.append(rendered)
+    return out
+
+
+def build_matched_candidates_line(header: PuzzleHeader, clue: str) -> str:
+    """Single shared hint line inserted into train + inference prompts."""
+    matched = matched_entity_candidates(header, clue)
+    payload = json.dumps(matched, ensure_ascii=False, separators=(",", ":"))
+    suffix = (
+        " (if empty or incomplete, fall back to the full entity table above)"
+    )
+    return f"Matched candidates in clue: {payload}{suffix}"
+
+
+def grounding_issues_for_constraints(
+    header: PuzzleHeader,
+    constraints: Sequence[Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Flag emitted a/b entities with zero lexical overlap with their clue.
+
+    Only flags when the clue has at least one matched candidate that the
+    constraint does not use, so deliberately imperfect aliases (empty hint)
+    remain repairable through the full entity table instead of hard-failing.
+    """
+    by_cid: Dict[int, List[Mapping[str, Any]]] = {}
+    for node in constraints:
+        try:
+            cid = int(node.get("cid", -1))
+        except (TypeError, ValueError):
+            continue
+        if 1 <= cid <= len(header.clues):
+            by_cid.setdefault(cid, []).append(node)
+    issues: List[Dict[str, Any]] = []
+    for cid, nodes in sorted(by_cid.items()):
+        clue = header.clues[cid - 1]
+        matched = matched_entity_candidates(header, clue)
+        if not matched:
+            continue
+        used = {
+            str(node.get(field))
+            for node in nodes
+            for field in ("a", "b")
+            if node.get(field) is not None
+        }
+        unused = [m for m in matched if m not in used]
+        if not unused:
+            continue
+        for node in nodes:
+            for field in ("a", "b"):
+                if field not in node:
+                    continue
+                entity = str(node.get(field, ""))
+                if is_entity_grounded_in_clue(entity, clue):
+                    continue
+                issues.append({
+                    "cid": cid,
+                    "field": field,
+                    "entity": entity,
+                    "clue": clue,
+                    "matched_candidates": list(matched),
+                    "unused_matched_candidates": list(unused),
+                })
+    return issues
+
+
+def ungrounded_cids(
+    header: PuzzleHeader,
+    constraints: Sequence[Mapping[str, Any]],
+) -> List[int]:
+    return sorted({
+        int(issue["cid"])
+        for issue in grounding_issues_for_constraints(header, constraints)
+    })
+
+
 def _parse_header_lines(
     prompt: str,
     *,
@@ -1003,6 +1297,10 @@ def build_shared_clue_prefix(header: PuzzleHeader) -> str:
         "phrases: with=same_entity; not with/does not=not_same_entity; neighbors/beside/adjacent=adjacent; "
         "somewhere=anywhere_*; immediately/directly=immediately_*; first=1,last=N; "
         "k positions away/apart=distance_eq k.",
+        "Descriptive clues: 'the person who uses/owns/keeps/loves/whose ...' names an attribute VALUE, "
+        "not a Name. Use the 'Matched candidates in clue' hint; if the hint is empty or incomplete, "
+        "fall back to the full entity table above. 'is not in the Nth house'/'does not live in house N' "
+        "= not_at_house_1_based (k=N), never not_same_entity; 'is not with'/'does not <verb>' = not_same_entity.",
     ])
     return "\n".join(lines)
 
@@ -1012,9 +1310,11 @@ def build_single_clue_prompt(header: PuzzleHeader, cid: int) -> str:
     cid_int = int(cid)
     if not (1 <= cid_int <= len(header.clues)):
         raise ValueError(f"cid {cid} outside 1..{len(header.clues)}")
+    clue = header.clues[cid_int - 1]
     return "\n".join([
         build_shared_clue_prefix(header),
-        f"Clue [{cid_int}]: {header.clues[cid_int - 1]}",
+        f"Clue [{cid_int}]: {clue}",
+        build_matched_candidates_line(header, clue),
         f"Translate ONLY clue [{cid_int}]. Output only {{\"constraints\":[...]}} (no cid field).",
     ])
 
@@ -1121,12 +1421,28 @@ def build_single_clue_repair_prompt(
             for node in prev_list
         ]
     }
+    clue = header.clues[cid_int - 1]
+    grounding_issues = grounding_issues_for_constraints(
+        header,
+        [dict(n, cid=cid_int) for n in prev_payload["constraints"]],
+    )
     lines = [
         build_shared_clue_prefix(header),
-        f"Repair clue [{cid_int}]: {header.clues[cid_int - 1]}",
+        f"Repair clue [{cid_int}]: {clue}",
+        build_matched_candidates_line(header, clue),
         "Current parsed constraint(s): "
         + json.dumps(prev_payload, sort_keys=True, separators=(",", ":")),
     ]
+    if grounding_issues:
+        bad_entities = sorted({
+            f"{issue['field']}={issue['entity']!r}" for issue in grounding_issues
+        })
+        lines.append(
+            "Grounding warning: "
+            + ", ".join(bad_entities)
+            + " has no lexical overlap with the clue; re-extract the entity from the "
+            "matched candidates (or full entity table) instead of another clue."
+        )
     banned = [str(op) for op in banned_ops if str(op)]
     if banned:
         lines.append(
@@ -1289,6 +1605,11 @@ def per_clue_schema_summary(header: PuzzleHeader) -> Dict[str, Any]:
 
 
 __all__ = [
+    "is_entity_grounded_in_clue",
+    "matched_entity_candidates",
+    "build_matched_candidates_line",
+    "grounding_issues_for_constraints",
+    "ungrounded_cids",
     "TRANSLATION_OPS",
     "BINARY_TRANSLATION_OPS",
     "DISTANCE_TRANSLATION_OPS",

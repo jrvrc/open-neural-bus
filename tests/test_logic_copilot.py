@@ -1945,14 +1945,28 @@ def test_controller_per_clue_translation_and_repair_anti_amnesia():
 
 def test_synthetic_csp_dataset_zero_leakage_and_template_coverage():
     ds = synth_dataset.generate_synthetic_dataset(validate=True)
-    assert 4000 <= ds.stats["single_clue"] <= 6000
-    assert ds.stats["repair"] >= 450
+    assert 8000 <= ds.stats["single_clue"] <= 10000
+    assert ds.stats["repair"] >= 700
     assert ds.stats["train"] + ds.stats["val"] == ds.stats["total"]
     leak = ds.stats["zero_leakage"]
     assert leak["ok"] is True
     assert leak["value_overlap_count"] == 0
     assert leak["clue_overlap_count"] == 0
     assert leak["entity_set_overlap_count"] == 0
+    assert leak["split_clue_overlap_count"] == 0
+    assert leak["split_entity_set_overlap_count"] == 0
+    assert leak["split_prompt_overlap_count"] == 0
+    assert leak["full_corpus_checked"] is True
+    assert leak["full_clue_overlap_count"] == 0
+    assert leak["full_entity_set_overlap_count"] == 0
+    assert leak["full_prompt_overlap_count"] == 0
+    # v5 coverage requirements.
+    assert ds.stats["entity_mode_counts"].get("pair", 0) >= 1000
+    assert ds.stats["descriptive_attribute_to_attribute_ratio"] >= 0.40
+    assert ds.stats["repair_mode_counts"].get("entity_fix", 0) > 0
+    assert ds.stats["repair_mode_counts"].get("op_fix", 0) > 0
+    assert ds.stats["imperfect_match_examples"] > 0
+    assert set(ds.stats["pair_mode_op_counts"]) == set(translation.TRANSLATION_OPS)
     # All 10 operators and diverse templates covered, including hard distance_eq
     # "between" / "separated by" phrasings.
     ops = set(ds.stats["op_counts"])
@@ -1977,22 +1991,268 @@ def test_synthetic_csp_dataset_zero_leakage_and_template_coverage():
         "not_at_first",
     ):
         assert required in templates, required
-    # Every single-clue prompt contains full entity table + exactly one clue.
+    # Every single-clue prompt contains full entity table + exactly one clue +
+    # the deterministic matched-candidates hint line.
     sample = next(ex for ex in ds.examples if ex["kind"] == "translate")
     meta = sample["metadata"]
     for value in meta["entity_values"]:
         assert value in sample["prompt"]
     assert sample["prompt"].count("Clue [1]:") == 1
+    assert "Matched candidates in clue:" in sample["prompt"]
+    sample_header = translation.PuzzleHeader(
+        num_positions=int(meta["header_spec"]["num_positions"]),
+        position_base=1,
+        categories=tuple(
+            translation.CategorySpec(
+                name=str(c["name"]),
+                display_name=str(c["display_name"]),
+                values=tuple(str(v) for v in c["values"]),
+            )
+            for c in meta["header_spec"]["categories"]
+        ),
+        clues=(str(meta["clue_text"]),),
+        raw_prompt="",
+        source="synthetic_test",
+    )
+    assert meta["matched_candidates"] == translation.matched_entity_candidates(
+        sample_header, meta["clue_text"]
+    )
+    # Pair-mode target entities use strict Category:value pairs.
+    pair_example = next(
+        ex for ex in ds.examples
+        if ex["kind"] == "translate" and ex["metadata"]["entity_mode"] == "pair"
+    )
+    assert ":" in pair_example["target_obj"]["constraints"][0]["a"]
     # Zero prompt/clue overlap across splits; repair examples include DO NOT repeat.
     prompts = [synth_dataset._hash(ex["prompt"]) for ex in ds.examples]
     assert len(prompts) == len(set(prompts))
     repair = next(ex for ex in ds.examples if ex["kind"] == "repair")
     assert "DO NOT repeat" in repair["prompt"]
-    assert "Banned operators" in repair["prompt"]
+    assert "Matched candidates in clue:" in repair["prompt"]
+    op_fix = next(
+        ex for ex in ds.examples
+        if ex["kind"] == "repair" and ex["metadata"].get("repair_mode") == "op_fix"
+    )
+    assert "Banned operators" in op_fix["prompt"]
+    entity_fix = next(
+        ex for ex in ds.examples
+        if ex["kind"] == "repair" and ex["metadata"].get("repair_mode") == "entity_fix"
+    )
+    assert "DO NOT repeat" in entity_fix["prompt"]
     # Strict sizes span 2x2 .. 6x6 (up to 36 entities).
     sizes = set(ds.stats["size_counts"])
     assert "2x2" in sizes and "6x6" in sizes
     assert max(ex["metadata"]["num_entities"] for ex in ds.examples) == 36
+
+
+def test_deterministic_clue_entity_matcher_plural_punct_stem_and_pair_disambiguation():
+    prompt = (
+        "ZebraLogic puzzle with 3 positions numbered 1 to 3.\n"
+        "There are 4 categories. Every category uses each of its 3 values exactly once:\n"
+        "- Name: Zara, Bram, Cora\n"
+        "- Color: amber, teal, crimson\n"
+        "- Pet: turtle, gecko, otter\n"
+        "- Animal: turtle, horse, panda\n"
+        "Clues:\n"
+        "[1] The person who keeps horses is in the first house.\n"
+        "[2] The person who has a turtle is Zara.\n"
+        "[3] The turtle lover is not in the second house.\n"
+        "[4] The person whose favorite color is amber is not in the third house.\n"
+    )
+    header = translation.parse_puzzle_header(prompt)
+    assert header.entity_mode() == "pair"
+    assert translation.matched_entity_candidates(header, header.clues[0]) == [
+        "Animal:horse"
+    ]
+    # Cue disambiguation between duplicated Pet:cat / Animal:cat style values.
+    assert "Pet:turtle" in translation.matched_entity_candidates(header, header.clues[1])
+    assert "Animal:turtle" in translation.matched_entity_candidates(header, header.clues[2])
+    assert "Animal:turtle" not in translation.matched_entity_candidates(header, header.clues[1])
+    assert "Pet:turtle" not in translation.matched_entity_candidates(header, header.clues[2])
+    assert "Color:amber" in translation.matched_entity_candidates(header, header.clues[3])
+    # Plural, hyphen/punctuation and stem tolerance.
+    assert translation.is_entity_grounded_in_clue("horses", "The person who keeps horses.", )
+    assert translation.is_entity_grounded_in_clue("horse", "The person keeps a horse.")
+    assert translation.is_entity_grounded_in_clue("paint", "The painting enthusiast.")
+    assert translation.is_entity_grounded_in_clue("f-150", "The owner of a Ford F-150.")
+    assert not translation.is_entity_grounded_in_clue("turtle", "The person keeps a tortoise.")
+    # Shared prompt line appears in both per-clue translation and repair prompts.
+    for cid in range(1, len(header.clues) + 1):
+        p = translation.build_single_clue_prompt(header, cid)
+        clue = header.clues[cid - 1]
+        assert f"Matched candidates in clue: {json.dumps(translation.matched_entity_candidates(header, clue), separators=(',', ':'))}" in p
+    repair_prompt = translation.build_single_clue_repair_prompt(
+        header,
+        1,
+        [{"op": "at_house_1_based", "a": "Name:Zara", "k": 1}],
+        banned_ops=[],
+    )
+    assert "Matched candidates in clue:" in repair_prompt
+    assert "Grounding warning:" in repair_prompt
+
+
+def test_grounding_guard_routes_repair_to_ungrounded_clue_and_accepts_entity_fix():
+    prompt = (
+        "ZebraLogic puzzle with 2 positions numbered 1 to 2.\n"
+        "There are 2 categories. Every category uses each of its 2 values exactly once:\n"
+        "- Name: Zara, Bram\n"
+        "- Pet: turtle, gecko\n"
+        "Clues:\n"
+        "[1] The person who keeps a turtle is in the first house.\n"
+        "[2] Zara is the person who keeps a gecko.\n"
+    )
+    header = translation.parse_puzzle_header(prompt)
+    schema = translation.build_single_clue_schema(header)
+    repair_calls: List[Dict[str, Any]] = []
+
+    def per_clue_translator(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        if "Clue [1]:" in prompt_text:
+            # Name hallucination: Zara has zero lexical overlap with clue [1].
+            return json.dumps({"constraints": [
+                {"op": "at_house_1_based", "a": "Zara", "k": 1}
+            ]}, separators=(",", ":"))
+        return json.dumps({"constraints": [
+            {"op": "same_entity", "a": "Zara", "b": "gecko"}
+        ]}, separators=(",", ":"))
+
+    def per_clue_repair(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        import re as _re
+        m = _re.search(r"Repair clue \[(\d+)\]", prompt_text)
+        assert m is not None
+        cid = int(m.group(1))
+        repair_calls.append({"cid": cid, "prompt": prompt_text})
+        if cid == 1:
+            return json.dumps({"constraints": [
+                {"op": "at_house_1_based", "a": "turtle", "k": 1}
+            ]}, separators=(",", ":"))
+        return json.dumps({"constraints": [
+            {"op": "same_entity", "a": "Zara", "b": "gecko"}
+        ]}, separators=(",", ":"))
+
+    decision = _repair_test_controller().run(
+        prompt,
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=per_clue_translator,
+        repair_translator=per_clue_repair,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="grounding_guard",
+        per_clue=True,
+    )
+    assert decision.translation_meta["initial_ungrounded_cids"] == [1]
+    assert [c["cid"] for c in repair_calls] == [1]
+    assert "Grounding warning:" in repair_calls[0]["prompt"]
+    # The misgrounded Name parse happened to yield a wrong unique_sat; the
+    # pre-Z3 grounding guard still routes repair directly to clue 1.
+    assert decision.initial_status == "unique_sat"
+    assert decision.status == "unique_sat"
+    assert decision.failure_type is None
+    assert decision.repair_hops == 1
+    assert decision.translation_meta["final_ungrounded_cids"] == []
+    final_nodes = {
+        int(n["cid"]): n
+        for n in decision.translation_meta["final_compact_constraints"]
+    }
+    assert final_nodes[1]["a"] == "turtle"
+
+
+def test_non_destructive_repair_keeps_initial_state_when_patch_does_not_resolve():
+    eval_set = zebra_dataset.generate_eval_dataset(sizes=[(3, 3)], per_size=1, validate=False)
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    schema = translation.build_single_clue_schema(header)
+    gold_nodes = _compact_nodes_from_gold(puzzle, header)
+    gold_by_cid = {int(n["cid"]): n for n in gold_nodes}
+    bad_cid = 1
+    bad_node = {
+        "cid": bad_cid,
+        "op": "immediately_left_of" if gold_by_cid[bad_cid]["op"] == "immediately_right_of" else "immediately_right_of",
+        "a": gold_by_cid[bad_cid]["a"],
+        "b": gold_by_cid[bad_cid]["b"],
+    }
+
+    def per_clue_translator(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        import re as _re
+        cid = int(_re.search(r"Clue \[(\d+)\]", prompt_text).group(1))
+        node = bad_node if cid == bad_cid else gold_by_cid[cid]
+        return json.dumps({"constraints": [
+            {k: v for k, v in node.items() if k != "cid"}
+        ]}, separators=(",", ":"))
+
+    good_bad = gold_by_cid[bad_cid]
+    if "b" in good_bad:
+        contradictory_patch = [
+            {"op": "same_entity", "a": good_bad["a"], "b": good_bad["b"]},
+            {"op": "not_same_entity", "a": good_bad["a"], "b": good_bad["b"]},
+        ]
+    else:
+        contradictory_patch = [
+            {"op": "at_house_1_based", "a": good_bad["a"], "k": 1},
+            {"op": "not_at_house_1_based", "a": good_bad["a"], "k": 1},
+        ]
+
+    def patch_wrong(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        import re as _re
+        cid = int(_re.search(r"Repair clue \[(\d+)\]", prompt_text).group(1))
+        if cid == bad_cid:
+            # Different, grounded but internally contradictory patch -> unsat.
+            return json.dumps({"constraints": contradictory_patch}, separators=(",", ":"))
+        return json.dumps({"constraints": [
+            {k: v for k, v in gold_by_cid[cid].items() if k != "cid"}
+        ]}, separators=(",", ":"))
+
+    decision = _repair_test_controller().run(
+        translation.build_single_clue_prompt(header, 1),
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=per_clue_translator,
+        repair_translator=patch_wrong,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="nondestructive_repair",
+        per_clue=True,
+    )
+    initial_compact = decision.translation_meta["initial_compact_constraints"]
+    final_compact = decision.translation_meta["final_compact_constraints"]
+    assert final_compact == initial_compact
+    assert decision.status == "unsat"
+    assert decision.translation_meta["repair_rejected_non_improving"] >= 1
+    assert any(
+        entry.get("status") == "repair_rejected_non_improving"
+        for entry in decision.repair_history
+    )
+    # Grounding-violating patches are also rejected without mutating state.
+    clue_bad = header.clues[bad_cid - 1]
+    outside = next(
+        e for e in header.entity_strings()
+        if not translation.is_entity_grounded_in_clue(e, clue_bad)
+    )
+    partner = gold_by_cid[bad_cid].get("b", gold_by_cid[bad_cid]["a"])
+
+    def patch_ungrounded(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        import re as _re
+        cid = int(_re.search(r"Repair clue \[(\d+)\]", prompt_text).group(1))
+        if cid == bad_cid:
+            return json.dumps({"constraints": [
+                {"op": "same_entity", "a": outside, "b": partner}
+            ]}, separators=(",", ":"))
+        return json.dumps({"constraints": [
+            {k: v for k, v in gold_by_cid[cid].items() if k != "cid"}
+        ]}, separators=(",", ":"))
+    decision2 = _repair_test_controller().run(
+        translation.build_single_clue_prompt(header, 1),
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=per_clue_translator,
+        repair_translator=patch_ungrounded,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="nondestructive_grounding",
+        per_clue=True,
+    )
+    assert decision2.translation_meta["final_compact_constraints"] == initial_compact
+    assert any(
+        entry.get("status") in ("grounding_violation_rejected", "repair_validation_error")
+        for entry in decision2.repair_history
+    )
 
 
 class _V4Attn(nn.Module):

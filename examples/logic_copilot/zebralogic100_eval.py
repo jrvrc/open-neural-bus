@@ -950,6 +950,68 @@ def _aggregate_report(
         "clue_outcome_taxonomy": dict(sorted(all_clue_outcome_taxonomy.items())),
     }
 
+    # Pair-mode vs value-mode breakdown for the v5 analysis.
+    by_entity_mode: Dict[str, Dict[str, Any]] = {}
+    for case in per_case:
+        mode = str(case.get("entity_mode", "value"))
+        bucket = by_entity_mode.setdefault(mode, {
+            "n": 0,
+            "correct": 0,
+            "initial_clue_correct": 0,
+            "final_clue_correct": 0,
+            "clue_total": 0,
+            "repair_hops": 0,
+            "failure_taxonomy": {},
+        })
+        bucket["n"] += 1
+        bucket["correct"] += int(bool(case.get("correct")))
+        pca = case.get("per_clue_accuracy") or {}
+        bucket["initial_clue_correct"] += int(pca.get("initial_correct", 0))
+        bucket["final_clue_correct"] += int(pca.get("final_correct", 0))
+        bucket["clue_total"] += int(pca.get("initial_total", 0))
+        bucket["repair_hops"] += int(case.get("repair_hops", 0))
+        ft = str(case.get("failure_type") or "correct")
+        bucket["failure_taxonomy"][ft] = bucket["failure_taxonomy"].get(ft, 0) + 1
+    for bucket in by_entity_mode.values():
+        bucket["accuracy"] = bucket["correct"] / max(1, bucket["n"])
+        bucket["initial_clue_accuracy"] = (
+            bucket["initial_clue_correct"] / max(1, bucket["clue_total"])
+        )
+        bucket["final_clue_accuracy"] = (
+            bucket["final_clue_correct"] / max(1, bucket["clue_total"])
+        )
+        bucket["failure_taxonomy"] = dict(sorted(bucket["failure_taxonomy"].items()))
+    repaired_outcomes = {
+        "fixed_by_repair": int(all_clue_outcome_taxonomy.get("fixed_by_repair", 0)),
+        "degraded_by_repair": int(all_clue_outcome_taxonomy.get("degraded_by_repair", 0)),
+        "degradation_rate_of_initial_correct": (
+            float(all_clue_outcome_taxonomy.get("degraded_by_repair", 0))
+            / max(1, init_correct)
+        ),
+        "rescue_rate_of_initial_wrong": (
+            float(all_clue_outcome_taxonomy.get("fixed_by_repair", 0))
+            / max(1, total_clues - init_correct)
+        ),
+        "repair_rejected_non_improving": int(sum(
+            int((case.get("translation_meta") or {}).get(
+                "repair_rejected_non_improving", 0
+            ))
+            for case in per_case
+        )),
+        "initial_ungrounded_clues": int(sum(
+            len((case.get("translation_meta") or {}).get(
+                "initial_grounding_violations", []
+            ))
+            for case in per_case
+        )),
+        "final_ungrounded_clues": int(sum(
+            len((case.get("translation_meta") or {}).get(
+                "final_grounding_violations", []
+            ))
+            for case in per_case
+        )),
+    }
+
     # By-size breakdown.
     baseline_mode_set = list(baseline_modes)
     by_size: Dict[str, Dict[str, Any]] = {}
@@ -1221,6 +1283,8 @@ def _aggregate_report(
             "repair_diversity": repair_diversity,
             "repair_outcomes": repair_outcomes,
             "per_clue_accuracy": per_clue_accuracy,
+            "by_entity_mode": {k: by_entity_mode[k] for k in sorted(by_entity_mode)},
+            "repair_clue_outcomes": repaired_outcomes,
             "missed_clue_examples": missing_clue_examples,
             "tokens_per_clue": tokens_per_clue,
             "translation_schema": translation.PER_CLUE_SCHEMA_VERSION if translator == "model" else None,

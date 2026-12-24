@@ -64,6 +64,7 @@ from .translation import (  # noqa: E402
     build_single_clue_prompt,
     build_single_clue_repair_prompt,
     build_single_clue_schema,
+    grounding_issues_for_constraints,
     is_canonical_ast,
     normalize_compact_ast,
     normalize_single_clue_constraints,
@@ -709,6 +710,7 @@ class LogicCopilotController:
                     normalization_error: Optional[Dict[str, Any]] = None
                     working_compact: Optional[Dict[str, Any]] = None
                     working_meta: Optional[Dict[str, Any]] = None
+                    initial_grounding: List[Dict[str, Any]] = []
                     if ast is not None and puzzle_header is not None and not is_canonical_ast(ast):
                         try:
                             ast, working_meta = normalize_compact_ast(
@@ -743,6 +745,16 @@ class LogicCopilotController:
                             working_compact = {
                                 "constraints": list(working_meta.get("compact_constraints", []))
                             }
+                            initial_grounding = grounding_issues_for_constraints(
+                                puzzle_header,
+                                working_compact.get("constraints", []),
+                            )
+                            translation_meta["initial_grounding_violations"] = list(
+                                initial_grounding
+                            )
+                            translation_meta["initial_ungrounded_cids"] = sorted({
+                                int(issue["cid"]) for issue in initial_grounding
+                            })
                         except TranslationError as exc:
                             normalization_error = exc.to_dict()
                             ast = None
@@ -823,6 +835,7 @@ class LogicCopilotController:
                             # Bounded SQLite-governed repair for unsatisfiable /
                             # under-constrained parses and incomplete clue coverage.
                             repeated_patch_rejections = 0
+                            rejected_non_improving = 0
                             failed_attempts: List[Dict[str, Any]] = []
                             failed_attempts_by_cid: Dict[int, List[Dict[str, Any]]] = {}
                             if (
@@ -840,6 +853,7 @@ class LogicCopilotController:
                             needs_repair = (
                                 initial_status in (STATUS_UNSAT, STATUS_MULTI_SAT)
                                 or bool(initial_missing or initial_duplicate)
+                                or bool(initial_grounding)
                             )
                             if (
                                 needs_repair
@@ -899,18 +913,36 @@ class LogicCopilotController:
                                         current_compact,
                                         allow_multi_per_cid=per_clue_mode,
                                     )
+                                    current_grounding = grounding_issues_for_constraints(
+                                        puzzle_header, current_compact
+                                    )
                                     if (
                                         current_status not in (STATUS_UNSAT, STATUS_MULTI_SAT)
                                         and not (missing_now or duplicate_now)
+                                        and not current_grounding
                                     ):
                                         break
-                                    target_cids = _repair_target_cids(
+                                    default_targets = _repair_target_cids(
                                         current_status,
                                         logic_result,
                                         puzzle_header,
                                         current_compact,
                                         allow_multi_per_cid=per_clue_mode,
                                     )
+                                    grounding_cids = sorted({
+                                        int(issue["cid"]) for issue in current_grounding
+                                    })
+                                    if grounding_cids:
+                                        # Pre-Z3 grounding guard: re-extract
+                                        # entities on the ungrounded clues first
+                                        # instead of blaming unsat_core peers.
+                                        target_cids = sorted(
+                                            set(grounding_cids)
+                                            | set(missing_now)
+                                            | set(duplicate_now)
+                                        )
+                                    else:
+                                        target_cids = default_targets
                                     if not target_cids:
                                         break
 
@@ -923,6 +955,7 @@ class LogicCopilotController:
                                         rejected_constraints_all: List[Dict[str, Any]] = []
                                         per_clue_details: List[Dict[str, Any]] = []
                                         hop_parse_error = False
+                                        hop_grounding_rejected = False
                                         for cid_raw in target_cids:
                                             cid_i = int(cid_raw)
                                             current_for_cid = [
@@ -1077,6 +1110,35 @@ class LogicCopilotController:
                                                         "fallback_error": fallback_error,
                                                     })
                                                     continue
+                                            patch_grounding = grounding_issues_for_constraints(
+                                                puzzle_header, patch_nodes
+                                            )
+                                            if patch_grounding:
+                                                hop_grounding_rejected = True
+                                                rejected_non_improving += 1
+                                                failed_signatures_by_cid.setdefault(cid_i, set()).add(patch_sig)
+                                                rejected_constraints_all.extend(patch_nodes)
+                                                attempt = {
+                                                    "hop": hop + 1,
+                                                    "cid": cid_i,
+                                                    "patch_constraints": list(patch_nodes),
+                                                    "status": "grounding_violation_rejected",
+                                                    "grounding_violations": list(patch_grounding),
+                                                }
+                                                failed_attempts.append({
+                                                    "hop": hop + 1,
+                                                    "target_cids": [cid_i],
+                                                    "patch_constraints": list(patch_nodes),
+                                                    "status": "grounding_violation_rejected",
+                                                })
+                                                failed_attempts_by_cid.setdefault(cid_i, []).append(attempt)
+                                                per_clue_details.append({
+                                                    "cid": cid_i,
+                                                    "status": "grounding_violation_rejected",
+                                                    "rejected_patch_constraints": list(patch_nodes),
+                                                    "grounding_violations": list(patch_grounding),
+                                                })
+                                                continue
                                             accepted_cids.append(cid_i)
                                             applied_constraints.extend(patch_nodes)
                                             failed_signatures_by_cid.setdefault(cid_i, set()).add(patch_sig)
@@ -1089,12 +1151,16 @@ class LogicCopilotController:
                                         if not accepted_cids:
                                             repair_hops += 1
                                             hist_status = (
-                                                "repeated_patch_rejected"
-                                                if rejected_constraints_all
+                                                "grounding_violation_rejected"
+                                                if hop_grounding_rejected
                                                 else (
-                                                    "repair_validation_error"
-                                                    if hop_parse_error
-                                                    else "repair_noop"
+                                                    "repeated_patch_rejected"
+                                                    if rejected_constraints_all
+                                                    else (
+                                                        "repair_validation_error"
+                                                        if hop_parse_error
+                                                        else "repair_noop"
+                                                    )
                                                 )
                                             )
                                             entry: Dict[str, Any] = {
@@ -1193,11 +1259,62 @@ class LogicCopilotController:
                                             time.perf_counter() - t_clean0
                                         ) * 1000.0
                                         repair_hops += 1
+                                        new_status = str(new_result["status"])
+                                        merged_missing, merged_duplicate = _coverage_issues(
+                                            puzzle_header,
+                                            merged_compact,
+                                            allow_multi_per_cid=True,
+                                        )
+                                        patch_resolves = (
+                                            new_status == STATUS_UNIQUE_SAT
+                                            and not merged_missing
+                                            and not merged_duplicate
+                                        )
+                                        if not patch_resolves:
+                                            # Non-destructive repair: keep the
+                                            # original (better) constraint state
+                                            # instead of degrading valid clues.
+                                            rejected_non_improving += 1
+                                            rejected_constraints_all.extend(applied_constraints)
+                                            rejected_entry = {
+                                                "hop": hop + 1,
+                                                "target_cids": list(target_cids),
+                                                "previous_status": current_status,
+                                                "status": "repair_rejected_non_improving",
+                                                "rejected_status": new_status,
+                                                "diagnostic": new_result.get("diagnostic"),
+                                                "per_clue_repair": True,
+                                                "per_clue_details": per_clue_details,
+                                                "rejected_patch_constraints": list(applied_constraints),
+                                                "solve_ms": float(new_result.get("solve_ms", 0.0)),
+                                            }
+                                            repair_history.append(rejected_entry)
+                                            for cid_i in accepted_cids:
+                                                nodes_for_cid = [
+                                                    dict(c) for c in applied_constraints
+                                                    if int(c["cid"]) == cid_i
+                                                ]
+                                                failed_attempts_by_cid.setdefault(cid_i, []).append({
+                                                    "hop": hop + 1,
+                                                    "cid": cid_i,
+                                                    "patch_constraints": nodes_for_cid,
+                                                    "status": "repair_rejected_non_improving",
+                                                    "result_status": new_status,
+                                                })
+                                            failed_attempts.append({
+                                                "hop": hop + 1,
+                                                "target_cids": list(target_cids),
+                                                "patch_constraints": list(applied_constraints),
+                                                "status": "repair_rejected_non_improving",
+                                                "result_status": new_status,
+                                                "diagnostic": new_result.get("diagnostic"),
+                                            })
+                                            continue
                                         history_entry = {
                                             "hop": hop + 1,
                                             "target_cids": list(target_cids),
                                             "previous_status": previous_status,
-                                            "status": str(new_result["status"]),
+                                            "status": new_status,
                                             "diagnostic": new_result.get("diagnostic"),
                                             "per_clue_repair": True,
                                             "per_clue_details": per_clue_details,
@@ -1473,6 +1590,29 @@ class LogicCopilotController:
                                             })
                                             continue
 
+                                    patch_grounding = grounding_issues_for_constraints(
+                                        puzzle_header, patch_constraints
+                                    )
+                                    if patch_grounding:
+                                        rejected_non_improving += 1
+                                        failed_signatures.add(patch_sig)
+                                        repair_hops += 1
+                                        repair_history.append({
+                                            "hop": hop + 1,
+                                            "target_cids": list(target_cids),
+                                            "previous_status": current_status,
+                                            "status": "grounding_violation_rejected",
+                                            "grounding_violations": list(patch_grounding),
+                                            "rejected_patch_constraints": list(patch_constraints),
+                                        })
+                                        failed_attempts.append({
+                                            "hop": hop + 1,
+                                            "target_cids": list(target_cids),
+                                            "patch_constraints": list(patch_constraints),
+                                            "status": "grounding_violation_rejected",
+                                        })
+                                        continue
+
                                     try:
                                         new_ast, new_meta = normalize_compact_ast(
                                             {"constraints": merged_compact}, puzzle_header
@@ -1546,11 +1686,45 @@ class LogicCopilotController:
                                         time.perf_counter() - t_clean0
                                     ) * 1000.0
                                     repair_hops += 1
+                                    new_status = str(new_result["status"])
+                                    merged_missing, merged_duplicate = _coverage_issues(
+                                        puzzle_header, merged_compact
+                                    )
+                                    patch_resolves = (
+                                        new_status == STATUS_UNIQUE_SAT
+                                        and not merged_missing
+                                        and not merged_duplicate
+                                    )
+                                    if not patch_resolves:
+                                        # Non-destructive repair: reject a
+                                        # patch that fails to resolve unsat or
+                                        # would degrade valid clues.
+                                        rejected_non_improving += 1
+                                        failed_signatures.add(patch_sig)
+                                        repair_history.append({
+                                            "hop": hop + 1,
+                                            "target_cids": list(target_cids),
+                                            "previous_status": current_status,
+                                            "status": "repair_rejected_non_improving",
+                                            "rejected_status": new_status,
+                                            "diagnostic": new_result.get("diagnostic"),
+                                            "rejected_patch_constraints": list(patch_constraints),
+                                            "solve_ms": float(new_result.get("solve_ms", 0.0)),
+                                        })
+                                        failed_attempts.append({
+                                            "hop": hop + 1,
+                                            "target_cids": list(target_cids),
+                                            "patch_constraints": list(patch_constraints),
+                                            "status": "repair_rejected_non_improving",
+                                            "result_status": new_status,
+                                            "diagnostic": new_result.get("diagnostic"),
+                                        })
+                                        continue
                                     history_entry: Dict[str, Any] = {
                                         "hop": hop + 1,
                                         "target_cids": list(target_cids),
                                         "previous_status": previous_status,
-                                        "status": str(new_result["status"]),
+                                        "status": new_status,
                                         "diagnostic": new_result.get("diagnostic"),
                                         "patch_cids": [
                                             int(c["cid"]) for c in patch_constraints
@@ -1638,6 +1812,19 @@ class LogicCopilotController:
                                 ]
                                 translation_meta["repeated_patch_rejections"] = int(
                                     repeated_patch_rejections
+                                )
+                                final_grounding = grounding_issues_for_constraints(
+                                    puzzle_header,
+                                    working_compact.get("constraints", []),
+                                )
+                                translation_meta["final_grounding_violations"] = list(
+                                    final_grounding
+                                )
+                                translation_meta["final_ungrounded_cids"] = sorted({
+                                    int(issue["cid"]) for issue in final_grounding
+                                })
+                                translation_meta["repair_rejected_non_improving"] = int(
+                                    rejected_non_improving
                                 )
                                 if (
                                     str(logic_result["status"]) == STATUS_UNIQUE_SAT

@@ -1,16 +1,27 @@
 """Deterministic procedural synthetic single-clue CSP dataset (zero leakage).
 
-Generates 4,000-6,000 single-clue translation examples across 2x2 .. 6x6 grids
-plus ~500 targeted per-clue repair examples.  All category pools and entity
-values are disjoint from the held-out ``zebra_dataset`` / ZebraLogic-style
-evaluation pools, and validation asserts programmatically that zero synthetic
-clue strings, entity value pools, or puzzle entity-sets overlap the evaluation
-reference.
+Generates ~9,000 single-clue translation examples across 2x2 .. 6x6 grids
+plus ~800 targeted per-clue repair examples.  The generator now covers:
 
-Each example uses the exact same prompt builders as inference
+* attribute-to-attribute ZebraLogic-style descriptive clauses (no Name in
+  the clue) so the halo host cannot fall back to a ``Name`` value when a
+  clue says "the person who uses/owns/keeps/whose ...";
+* pair-mode headers (duplicate values across categories -> strict
+  ``Category:value`` entity pairs) for every operator;
+* explicit negation/house-position disambiguation (``not_same_entity`` vs
+  ``not_at_house_1_based`` vs ``same_entity``);
+* a small alias/imperfect-match slice so training teaches fallback to the
+  full entity table when the deterministic matched-candidates hint is empty;
+* entity-fix repair examples (correct operator, wrong entities) in addition
+  to operator-fix repair examples.
+
+Every example uses the exact same prompt builders as inference
 (:func:`translation.build_single_clue_prompt` and
-:func:`translation.build_single_clue_repair_prompt`) so synthetic LoRA training
-and inference are prompt- and layer-parity matched.
+:func:`translation.build_single_clue_repair_prompt`) so LoRA training and
+inference are prompt- and layer-parity matched.  Validation asserts zero
+clue-string, full entity-set, and prompt overlap against the 5 dev puzzles,
+the frozen ZebraLogicBench-100 split, and the full 1,000-puzzle ZebraLogicBench
+``grid_mode`` corpus.
 """
 
 from __future__ import annotations
@@ -45,31 +56,37 @@ from .translation import (
     PuzzleHeader,
 )
 
-SYNTH_SCHEMA = "onb.logic_synth.v1"
+SYNTH_SCHEMA = "onb.logic_synth.v2_descriptive_pair_grounded"
 DEFAULT_SEED = 20261227
-DEFAULT_TRAIN_SINGLE = 4000
-DEFAULT_VAL_SINGLE = 500
-DEFAULT_REPAIR_TOTAL = 500
+DEFAULT_TRAIN_SINGLE = 8000
+DEFAULT_VAL_SINGLE = 1000
+DEFAULT_REPAIR_TOTAL = 800
 DEFAULT_REPAIR_VAL = 50
 
-# Completely disjoint from zebra_dataset._CATEGORY_POOLS (ZebraLogic-style eval)
-# and globally unique across categories so entity_mode() == "value" matches
-# the held-out evaluation prompt shape.
+# Disjoint from the held-out zebra_dataset / ZebraLogicBench entity values
+# (except a few month tokens used to teach birthday phrasing; overlap is
+# reported honestly as informational, never clue/entity-set/prompt overlap).
 _CATEGORY_POOLS: Dict[str, Tuple[str, ...]] = {
-    "person": ("Alice", "Bruno", "Celine", "Darius", "Elena", "Farid", "Greta", "Hector"),
+    "name": ("Zara", "Bram", "Cora", "Dax", "Etta", "Hugo", "Inez", "Jude"),
     "color": ("amber", "teal", "crimson", "silver", "emerald", "coral"),
-    "drink": ("espresso", "matcha", "cider", "lemonade", "smoothie", "broth"),
-    "pet": ("turtle", "rabbit", "hamster", "ferret", "iguana", "canary"),
+    "drink": ("espresso", "matcha", "cider", "lemonade", "mocha", "broth"),
+    "pet": ("turtle", "gecko", "otter", "badger", "panda", "koala"),
     "job": ("baker", "pilot", "tailor", "chemist", "farmer", "cashier"),
-    "hobby": ("origami", "juggling", "knitting", "rowing", "archery", "pottery"),
-    "nationality": ("Canadian", "Kenyan", "Swedish", "Polish", "Greek", "Thai"),
+    "hobby": ("origami", "juggling", "calligraphy", "rowing", "archery", "pottery"),
+    "nationality": ("Canadian", "Kenyan", "Polish", "Greek", "Thai", "Dutch"),
     "flower": ("cactus", "fern", "jasmine", "peony", "marigold", "clover"),
     "fruit": ("apricot", "fig", "guava", "lychee", "melon", "papaya"),
     "brand": ("Acme", "Nimbus", "Vertex", "Zephyr", "Lumen", "Kestrel"),
+    "phone": ("Pixel 9", "Nokia 3310", "OnePlus 12", "Xperia 5", "Moto G", "Fairphone 5"),
+    "car": ("Volvo 240", "Mini Cooper", "Fiat 500", "Mazda MX5", "Ford Ka", "Subaru Justy"),
+    "food": ("paella", "ramen", "tacos", "curry", "risotto", "gnocchi"),
+    "sport": ("kayaking", "curling", "judo", "sailing", "triathlon", "luge"),
+    "birthday": ("jan", "feb", "mar", "apr", "may", "jun"),
+    "mother": ("Yvonne", "Nadia", "Opal", "Ruth", "Tessa", "Vera"),
 }
 
 _DISPLAY = {
-    "person": "Person",
+    "name": "Name",
     "color": "Color",
     "drink": "Drink",
     "pet": "Pet",
@@ -79,6 +96,74 @@ _DISPLAY = {
     "flower": "Flower",
     "fruit": "Fruit",
     "brand": "Brand",
+    "phone": "PhoneModel",
+    "car": "CarModel",
+    "food": "Food",
+    "sport": "FavoriteSport",
+    "birthday": "Birthday",
+    "mother": "Mother",
+}
+
+_NON_NAME_KEYS: Tuple[str, ...] = tuple(k for k in _CATEGORY_POOLS if k != "name")
+
+# Natural synonyms/aliases deliberately not understood by the deterministic
+# matcher so the host learns to fall back to the full entity table.
+_SYNTH_ALIASES: Dict[str, str] = {
+    "turtle": "tortoise",
+    "gecko": "lizard",
+    "otter": "weasel",
+    "panda": "bear",
+    "amber": "golden",
+    "teal": "turquoise",
+    "crimson": "scarlet",
+    "silver": "grey",
+    "emerald": "jade",
+    "coral": "salmon",
+    "espresso": "cappuccino",
+    "cider": "applejuice",
+    "lemonade": "citrusdrink",
+    "broth": "soup",
+    "baker": "cook",
+    "pilot": "aviator",
+    "tailor": "seamstress",
+    "chemist": "pharmacist",
+    "farmer": "grower",
+    "cashier": "clerk",
+    "origami": "paperfolding",
+    "juggling": "tossing",
+    "calligraphy": "penmanship",
+    "rowing": "sculling",
+    "archery": "bowmanship",
+    "pottery": "ceramics",
+    "cactus": "succulent",
+    "fern": "frond",
+    "jasmine": "moonflower",
+    "peony": "peonia",
+    "marigold": "calendula",
+    "clover": "trefoil",
+    "apricot": "peach",
+    "guava": "guayaba",
+    "lychee": "litchi",
+    "melon": "cantaloupe",
+    "papaya": "pawpaw",
+    "acme": "zenith",
+    "nimbus": "cloud",
+    "vertex": "apex",
+    "zephyr": "breeze",
+    "lumen": "light",
+    "kestrel": "falcon",
+    "paella": "ricedish",
+    "ramen": "noodlesoup",
+    "tacos": "tortillas",
+    "curry": "spicedstew",
+    "risotto": "ricedish2",
+    "gnocchi": "dumplings",
+    "curling": "icestones",
+    "judo": "martialart",
+    "sailing": "yachting",
+    "triathlon": "multisport",
+    "luge": "sledding",
+    "kayaking": "canoeing",
 }
 
 # Weighted operational coverage over a 40-slot cycle (loaded toward the v2/v3
@@ -92,8 +177,19 @@ _OP_CYCLE: Tuple[str, ...] = (
     + (IMMEDIATELY_RIGHT_OF,) * 4
     + (ANYWHERE_LEFT_OF,) * 3
     + (ANYWHERE_RIGHT_OF,) * 3
-    + (AT_HOUSE_1_BASED,) * 2
-    + (NOT_AT_HOUSE_1_BASED,) * 2
+    + (AT_HOUSE_1_BASED,) * 3
+    + (NOT_AT_HOUSE_1_BASED,) * 3
+)
+
+_RELATIONAL_OPS: Tuple[str, ...] = (
+    SAME_ENTITY,
+    NOT_SAME_ENTITY,
+    ADJACENT,
+    ANYWHERE_LEFT_OF,
+    ANYWHERE_RIGHT_OF,
+    IMMEDIATELY_LEFT_OF,
+    IMMEDIATELY_RIGHT_OF,
+    DISTANCE_EQ,
 )
 
 
@@ -117,10 +213,102 @@ def _cap(text: str) -> str:
     return text[:1].upper() + text[1:] if text else text
 
 
+def _article(word: str) -> str:
+    return "an" if str(word).strip()[:1].lower() in "aeiou" else "a"
+
+
 def _ent(cat_key: str, label: str, value: str) -> str:
-    if cat_key == "person":
+    if cat_key == "name":
         return value
     return f"the {value} {label.lower()}"
+
+
+def _describe(cat: Mapping[str, Any], value: str, rng: random.Random, *, cap: bool = False) -> str:
+    """ZebraLogic-style attribute phrase for one entity (value appears verbatim)."""
+    key = str(cat["key"])
+    val = str(value)
+    if key == "name":
+        phrase = val
+    elif key == "color":
+        phrase = rng.choice([
+            f"the person whose favorite color is {val}",
+            f"the person who loves {val}",
+            f"the person in the {val} house",
+        ])
+    elif key == "drink":
+        phrase = rng.choice([
+            f"the person who drinks {val}",
+            f"the {val} drinker",
+        ])
+    elif key == "pet":
+        phrase = rng.choice([
+            f"the person who keeps {_article(val)} {val}",
+            f"the {val} owner",
+            f"the person who has {_article(val)} {val}",
+        ])
+    elif key == "job":
+        phrase = rng.choice([
+            f"the person who works as {_article(val)} {val}",
+            f"the person who is {_article(val)} {val}",
+        ])
+    elif key == "hobby":
+        phrase = rng.choice([
+            f"the person who enjoys {val}",
+            f"the {val} enthusiast",
+        ])
+    elif key == "nationality":
+        phrase = rng.choice([
+            f"the {val} person",
+            f"the person who is {val}",
+        ])
+    elif key == "flower":
+        phrase = rng.choice([
+            f"the person who loves {_article(val)} {val} arrangement",
+            f"the person with a bouquet of {val}",
+        ])
+    elif key == "fruit":
+        phrase = rng.choice([
+            f"the person who eats {val}",
+            f"the person who loves {val}",
+        ])
+    elif key == "brand":
+        phrase = rng.choice([
+            f"the person who works for {val}",
+            f"the person who uses {val}",
+        ])
+    elif key == "phone":
+        phrase = rng.choice([
+            f"the person who uses {_article(val)} {val}",
+            f"the person with {_article(val)} {val} phone",
+        ])
+    elif key == "car":
+        phrase = rng.choice([
+            f"the person who owns {_article(val)} {val}",
+            f"the person who drives {_article(val)} {val}",
+        ])
+    elif key == "food":
+        phrase = rng.choice([
+            f"the person who loves eating {val}",
+            f"the person who eats {val}",
+        ])
+    elif key == "sport":
+        phrase = rng.choice([
+            f"the person who loves {val}",
+            f"the person who plays {val}",
+        ])
+    elif key == "birthday":
+        phrase = rng.choice([
+            f"the person whose birthday falls in {_cap(val)}",
+            f"the person born in {_cap(val)}",
+        ])
+    elif key == "mother":
+        phrase = rng.choice([
+            f"the person whose mother's name is {val}",
+            f"the person whose mother is named {val}",
+        ])
+    else:
+        phrase = f"the person with {val} {str(cat['label']).lower()}"
+    return _cap(phrase) if cap else phrase
 
 
 @dataclass
@@ -141,16 +329,39 @@ class SynthDataset:
         }
 
 
-def _make_puzzle(rng: random.Random, *, n_pos: int, n_cat: int) -> Dict[str, Any]:
-    keys = rng.sample(list(_CATEGORY_POOLS), n_cat)
-    cats: List[Dict[str, Any]] = []
+def _make_puzzle(
+    rng: random.Random,
+    *,
+    n_pos: int,
+    n_cat: int,
+    allow_name: bool = True,
+    pair_mode: bool = False,
+) -> Dict[str, Any]:
+    candidate_keys = list(_CATEGORY_POOLS) if allow_name else list(_NON_NAME_KEYS)
+    keys = rng.sample(candidate_keys, n_cat)
     at_pos: Dict[str, List[str]] = {}
-    pos_of: Dict[str, Dict[str, int]] = {}
     for key in keys:
         pool = list(_CATEGORY_POOLS[key])
         values = rng.sample(pool, n_pos)
         rng.shuffle(values)
         at_pos[key] = list(values)
+    if pair_mode and len(keys) >= 2:
+        # Force duplicate value(s) across two categories so the prompt header
+        # uses strict "Category:value" entity pairs (matching real pair mode).
+        donor_pool = [v for v in at_pos[keys[0]] if v not in at_pos[keys[1]]]
+        if not donor_pool:
+            donor_pool = [v for v in _CATEGORY_POOLS[keys[0]] if v not in at_pos[keys[1]]]
+        if donor_pool:
+            donor = donor_pool[0]
+            at_pos[keys[1]][-1] = donor
+            rng.shuffle(at_pos[keys[1]])
+    pos_of: Dict[str, Dict[str, int]] = {}
+    cats: List[Dict[str, Any]] = []
+    for key in keys:
+        values = at_pos[key]
+        if len(set(values)) != len(values):
+            # Duplicate within a category should never happen; fall back.
+            values = list(dict.fromkeys(values))
         pos_of[key] = {v: i for i, v in enumerate(values)}
         header_values = list(values)
         rng.shuffle(header_values)
@@ -167,7 +378,6 @@ def _pick_pair(rng: random.Random, puzzle: Dict[str, Any], op: str) -> Dict[str,
     cats = puzzle["cats"]
     n = int(puzzle["n_pos"])
     at_pos = puzzle["at_pos"]
-    pos_of = puzzle["pos_of"]
     c1, c2 = rng.sample(cats, 2)
     k1, k2 = c1["key"], c2["key"]
     if op == SAME_ENTITY:
@@ -211,6 +421,111 @@ def _pick_pair(rng: random.Random, puzzle: Dict[str, Any], op: str) -> Dict[str,
     raise ValueError(f"unsupported synthetic op {op!r}")
 
 
+def _render_descriptive_clue(
+    rng: random.Random,
+    op: str,
+    pick: Dict[str, Any],
+    puzzle: Dict[str, Any],
+) -> Tuple[str, str, Optional[str], Optional[int], str]:
+    ca, cb = pick["ca"], pick["cb"]
+    va, vb = str(pick["va"]), str(pick["vb"])
+    A = _describe(ca, va, rng, cap=True)
+    B = _describe(cb, vb, rng)
+    n = int(puzzle["n_pos"])
+    k = pick.get("k")
+    if op == SAME_ENTITY:
+        templates = [
+            ("{A} is {B}.", "desc_same_is"),
+            ("{A} lives in the same house as {B}.", "desc_same_same_house"),
+            ("{A} and {B} share the same position.", "desc_same_share"),
+            ("{A} is the same person as {B}.", "desc_same_person"),
+        ]
+        tmpl, tid = rng.choice(templates)
+        return tmpl.format(A=A, B=B), va, vb, None, tid
+    if op == NOT_SAME_ENTITY:
+        templates = [
+            ("{A} is not {B}.", "desc_not_same_is_not"),
+            ("{A} does not share a house with {B}.", "desc_not_same_no_share"),
+            ("{A} and {B} are not in the same house.", "desc_not_same_not_same"),
+            ("{A} does not live with {B}.", "desc_not_same_no_live"),
+        ]
+        tmpl, tid = rng.choice(templates)
+        return tmpl.format(A=A, B=B), va, vb, None, tid
+    if op == ADJACENT:
+        templates = [
+            ("{A} is next to {B}.", "desc_adj_next_to"),
+            ("{A} lives next to {B}.", "desc_adj_lives_next_to"),
+            ("{A} and {B} are next to each other.", "desc_adj_each_other"),
+            ("{A} sits beside {B}.", "desc_adj_beside"),
+        ]
+        tmpl, tid = rng.choice(templates)
+        return tmpl.format(A=A, B=B), va, vb, None, tid
+    if op in (ANYWHERE_LEFT_OF, ANYWHERE_RIGHT_OF):
+        side = "left" if op == ANYWHERE_LEFT_OF else "right"
+        templates = [
+            ("{A} is somewhere to the %s of {B}." % side, f"desc_any_{side}_somewhere"),
+            ("{A} lives somewhere to the %s of {B}." % side, f"desc_any_{side}_lives"),
+            ("{A} is to the %s of {B}." % side, f"desc_any_{side}_is_to"),
+            ("{A} sits somewhere %s of {B}." % side, f"desc_any_{side}_sits"),
+        ]
+        tmpl, tid = rng.choice(templates)
+        return tmpl.format(A=A, B=B), va, vb, None, tid
+    if op in (IMMEDIATELY_LEFT_OF, IMMEDIATELY_RIGHT_OF):
+        side = "left" if op == IMMEDIATELY_LEFT_OF else "right"
+        templates = [
+            ("{A} is directly to the %s of {B}." % side, f"desc_imm_{side}_directly_to"),
+            ("{A} is directly %s of {B}." % side, f"desc_imm_{side}_directly"),
+            ("{A} lives immediately to the %s of {B}." % side, f"desc_imm_{side}_immediately"),
+            ("{A} sits directly to the %s of {B}." % side, f"desc_imm_{side}_sits"),
+        ]
+        tmpl, tid = rng.choice(templates)
+        return tmpl.format(A=A, B=B), va, vb, None, tid
+    if op == DISTANCE_EQ:
+        assert k is not None
+        m = int(k) - 1
+        house_word = "house" if m == 1 else "houses"
+        between_verb = "is" if m == 1 else "are"
+        templates = [
+            (
+                "There %s %d %s between {A} and {B}." % (between_verb, m, house_word),
+                "desc_dist_between",
+            ),
+            ("{A} is exactly %d positions away from {B}." % k, "desc_dist_exact_away"),
+            ("{A} and {B} are %d positions apart." % k, "desc_dist_apart"),
+            ("{A} and {B} are separated by %d %s." % (m, house_word), "desc_dist_separated"),
+        ]
+        tmpl, tid = rng.choice(templates)
+        return tmpl.format(A=A, B=B), va, vb, int(k), tid
+    if op == AT_HOUSE_1_BASED:
+        assert k is not None
+        templates = [
+            ("{A} is in the %s house." % _ordinal(k), "desc_at_ordinal"),
+            ("{A} lives in house %d." % k, "desc_at_house_num"),
+            ("{A} is in position %d." % k, "desc_at_position"),
+        ]
+        if k == 1:
+            templates.append(("{A} is in the first house.", "desc_at_first"))
+        if k == n:
+            templates.append(("{A} is in the last house.", "desc_at_last"))
+        tmpl, tid = rng.choice(templates)
+        return tmpl.format(A=A), va, None, int(k), tid
+    if op == NOT_AT_HOUSE_1_BASED:
+        assert k is not None
+        templates = [
+            ("{A} is not in the %s house." % _ordinal(k), "desc_not_at_ordinal"),
+            ("{A} does not live in house %d." % k, "desc_not_at_house_num"),
+            ("{A} is not in position %d." % k, "desc_not_at_position"),
+            ("{A} does not live in the %s house." % _ordinal(k), "desc_not_at_no_ordinal"),
+        ]
+        if k == 1:
+            templates.append(("{A} is not in the first house.", "desc_not_at_first"))
+        if k == n:
+            templates.append(("{A} is not in the last house.", "desc_not_at_last"))
+        tmpl, tid = rng.choice(templates)
+        return tmpl.format(A=A), va, None, int(k), tid
+    raise ValueError(f"unsupported synthetic op {op!r}")
+
+
 def _render_clue(
     rng: random.Random,
     op: str,
@@ -227,11 +542,10 @@ def _render_clue(
     n = int(puzzle["n_pos"])
     k = pick.get("k")
     if op == SAME_ENTITY:
-        # Natural category-specific phrasings first, then generic templates.
         variants: List[Tuple[str, str, Optional[str], str]] = []
-        if ka == "drink" and kb == "person":
+        if ka == "drink" and kb == "name":
             variants.append((f"The {va} drinker is {vb}.", va, vb, "same_drinker_is_person"))
-        if ka == "person" and kb == "drink":
+        if ka == "name" and kb == "drink":
             variants.append((f"{va} drinks {vb}.", va, vb, "same_person_drinks"))
         if ka == "color" and kb == "drink":
             variants.append((f"The person in the {va} house drinks {vb}.", va, vb, "same_color_drinks"))
@@ -242,14 +556,15 @@ def _render_clue(
             (f"{A} and {B} share the same house.", va, vb, "same_share_house"),
             (f"{A} lives in the same house as {B}.", va, vb, "same_same_as"),
             (f"{A} and {B} are in the same position.", va, vb, "same_same_position"),
+            (f"{A} is in the same house as {B}.", va, vb, "same_in_house"),
         ])
         clue, a, b, tid = rng.choice(variants)
         return clue, a, b, None, tid
     if op == NOT_SAME_ENTITY:
         variants = []
-        if ka == "drink" and kb == "person":
+        if ka == "drink" and kb == "name":
             variants.append((f"The {va} drinker is not {vb}.", va, vb, "not_same_drinker_not_person"))
-        if ka == "person" and kb == "drink":
+        if ka == "name" and kb == "drink":
             variants.append((f"{va} does not drink {vb}.", va, vb, "not_same_person_no_drink"))
         if ka == "color" and kb == "drink":
             variants.append((f"The person in the {va} house does not drink {vb}.", va, vb, "not_same_color_no_drink"))
@@ -258,6 +573,7 @@ def _render_clue(
             (f"{A} and {B} are not in the same house.", va, vb, "not_same_not_same_house"),
             (f"{A} does not share a house with {B}.", va, vb, "not_same_does_not_share"),
             (f"{A} and {B} are in different positions.", va, vb, "not_same_different_position"),
+            (f"{A} does not live with {B}.", va, vb, "not_same_no_live_with"),
         ])
         clue, a, b, tid = rng.choice(variants)
         return clue, a, b, None, tid
@@ -274,7 +590,6 @@ def _render_clue(
         return tmpl.format(A=A, B=B), va, vb, None, tid
     if op in (ANYWHERE_LEFT_OF, ANYWHERE_RIGHT_OF):
         side = "left" if op == ANYWHERE_LEFT_OF else "right"
-        opname = "anywhere_left_of" if op == ANYWHERE_LEFT_OF else "anywhere_right_of"
         templates = [
             ("{A} is somewhere to the %s of {B}." % side, f"any_{side}_somewhere"),
             ("{A} is to the %s of {B}." % side, f"any_{side}_is_to"),
@@ -353,17 +668,46 @@ def _target_json(op: str, a: str, b: Optional[str], k: Optional[int]) -> str:
     return json.dumps({"constraints": [node]}, separators=(",", ":"))
 
 
+def _format_entity(header: PuzzleHeader, cat_key: str, value: str) -> str:
+    if header.entity_mode() == "pair":
+        return header.format_entity(cat_key, value)
+    return value
+
+
 def _random_failed_constraint(
-    rng: random.Random, puzzle: Dict[str, Any], correct_op: str
+    rng: random.Random,
+    puzzle: Dict[str, Any],
+    header: PuzzleHeader,
+    correct_op: str,
+    pick: Dict[str, Any],
+    *,
+    entity_fix: bool,
 ) -> Dict[str, Any]:
-    op = rng.choice([o for o in TRANSLATION_OPS if o != correct_op])
     cats = puzzle["cats"]
     n = int(puzzle["n_pos"])
+    if entity_fix:
+        op = correct_op
+        ca, cb = pick["ca"], pick["cb"]
+        wrong_a = rng.choice([v for v in ca["values"] if v != pick["va"]] or [pick["va"]])
+        node: Dict[str, Any] = {
+            "op": op,
+            "a": _format_entity(header, ca["key"], wrong_a),
+        }
+        if op in BINARY_TRANSLATION_OPS or op in DISTANCE_TRANSLATION_OPS:
+            wrong_b = rng.choice([v for v in cb["values"] if v != pick["vb"]] or [pick["vb"]])
+            node["b"] = _format_entity(header, cb["key"], wrong_b)
+        if op in POSITION_TRANSLATION_OPS:
+            node["k"] = int(pick.get("k") or rng.randint(1, n))
+        elif op in DISTANCE_TRANSLATION_OPS:
+            node["k"] = int(pick.get("k") or rng.randint(1, max(1, n - 1)))
+        return node
+    op = rng.choice([o for o in TRANSLATION_OPS if o != correct_op])
     c1, c2 = rng.sample(cats, 2)
     a = rng.choice(c1["values"])
-    node: Dict[str, Any] = {"op": op, "a": a}
+    node = {"op": op, "a": _format_entity(header, c1["key"], a)}
     if op in BINARY_TRANSLATION_OPS or op in DISTANCE_TRANSLATION_OPS:
-        node["b"] = rng.choice(c2["values"])
+        b = rng.choice(c2["values"])
+        node["b"] = _format_entity(header, c2["key"], b)
     if op in POSITION_TRANSLATION_OPS:
         node["k"] = rng.randint(1, n)
     elif op in DISTANCE_TRANSLATION_OPS:
@@ -402,17 +746,94 @@ def _gen_one(
     else:
         n_pos = rng.choices([2, 3, 4, 5, 6], weights=[1, 2, 3, 3, 2], k=1)[0]
     n_cat = rng.choices([2, 3, 4, 5, 6], weights=[1, 2, 3, 3, 2], k=1)[0]
-    puzzle = _make_puzzle(rng, n_pos=n_pos, n_cat=n_cat)
+    pair_mode = (int(idx) % 7 == 0)
+    style_roll = (int(idx) * 37 + 11) % 100
+    if style_roll < 5:
+        style = "alias"
+    elif style_roll < 62 or pair_mode:
+        style = "descriptive"
+    else:
+        style = "legacy"
+    allow_name = style == "legacy"
+    puzzle = _make_puzzle(
+        rng, n_pos=n_pos, n_cat=n_cat, allow_name=allow_name, pair_mode=pair_mode
+    )
     pick = _pick_pair(rng, puzzle, op)
-    clue, a, b, k, template_id = _render_clue(rng, op, pick, puzzle)
+    if style == "alias":
+        # Ensure at least one selected value has a natural alias; otherwise use
+        # the normal descriptive renderer (still an unseen wording slice).
+        for _ in range(10):
+            ca_key = str(pick["ca"]["key"])
+            cb_key = str(pick["cb"]["key"])
+            va_l = str(pick["va"]).casefold()
+            vb_l = str(pick["vb"]).casefold()
+            if va_l in _SYNTH_ALIASES or vb_l in _SYNTH_ALIASES:
+                break
+            pick = _pick_pair(rng, puzzle, op)
+        else:
+            style = "descriptive"
+    if style in ("descriptive", "alias"):
+        clue, a_val, b_val, k, template_id = _render_descriptive_clue(
+            rng, op, pick, puzzle
+        )
+        if style == "alias":
+            candidates = [
+                (str(pick["va"]), pick["ca"]),
+                (str(pick["vb"]), pick["cb"]),
+            ]
+            alias_applied = False
+            for orig, _cat in candidates:
+                alias = _SYNTH_ALIASES.get(orig.casefold())
+                if not alias or alias.casefold() == orig.casefold():
+                    continue
+                if alias.casefold() in {
+                    str(v).casefold() for cat in puzzle["cats"] for v in cat["values"]
+                }:
+                    continue
+                if translation.is_entity_grounded_in_clue(orig, alias):
+                    continue
+                replaced = re.sub(
+                    r"(?i)(?<![a-z0-9])" + re.escape(orig) + r"(?![a-z0-9])",
+                    alias,
+                    clue,
+                    count=1,
+                )
+                if replaced != clue:
+                    clue = replaced
+                    template_id = f"{template_id}_alias"
+                    alias_applied = True
+                    break
+            if not alias_applied:
+                style = "descriptive"
+    else:
+        clue, a_val, b_val, k, template_id = _render_clue(
+            rng, op, pick, puzzle
+        )
     header = _header_for(puzzle, clue)
-    target = _target_json(op, a, b, k)
+    pair_header = header.entity_mode() == "pair"
+    ca_key = str(pick["ca"]["key"])
+    cb_key = str(pick["cb"]["key"])
+    a_ent = header.format_entity(ca_key, a_val) if pair_header else str(a_val)
+    b_ent = (
+        header.format_entity(cb_key, b_val)
+        if (pair_header and b_val is not None)
+        else (str(b_val) if b_val is not None else None)
+    )
+    target = _target_json(op, a_ent, b_ent, k)
+    target_obj = json.loads(target)
+    repair_mode: Optional[str] = None
     if kind == "translate":
         prompt = translation.build_single_clue_prompt(header, 1)
-        target_obj = json.loads(target)
     else:
-        failed = _random_failed_constraint(rng, puzzle, op)
+        entity_fix = (int(idx) % 2 == 1)
+        failed = _random_failed_constraint(
+            rng, puzzle, header, op, pick, entity_fix=entity_fix
+        )
         failed_op = str(failed["op"])
+        repair_mode = "entity_fix" if entity_fix else "op_fix"
+        banned_ops = (
+            [failed_op] if failed_op != op else []
+        )
         prompt = translation.build_single_clue_repair_prompt(
             header,
             1,
@@ -423,19 +844,24 @@ def _gen_one(
                 "patch_constraints": [failed],
                 "status": "unsat",
             }],
-            banned_ops=[failed_op],
+            banned_ops=banned_ops,
         )
         target_obj = {
             "constraints": [
-                {
-                    kk: vv for kk, vv in json.loads(target)["constraints"][0].items()
-                }
+                {kk: vv for kk, vv in json.loads(target)["constraints"][0].items()}
             ]
         }
         target = json.dumps(target_obj, separators=(",", ":"))
-        template_id = f"repair_{template_id}"
+        template_id = f"repair_{repair_mode}_{template_id}"
     entity_values = sorted(
         str(v) for cat in puzzle["cats"] for v in cat["values"]
+    )
+    matched = translation.matched_entity_candidates(header, clue)
+    descriptive_attr_to_attr = bool(
+        style in ("descriptive", "alias")
+        and ca_key != "name"
+        and cb_key != "name"
+        and op in _RELATIONAL_OPS
     )
     return {
         "example_id": f"synth_{kind}_{split}_{idx:05d}",
@@ -449,6 +875,19 @@ def _gen_one(
             "op": op,
             "clue_text": clue,
             "template_id": template_id,
+            "style": style,
+            "entity_mode": header.entity_mode(),
+            "pair_mode": bool(pair_header),
+            "matched_candidates": matched,
+            "imperfect_match": bool(
+                style == "alias"
+                and not all(
+                    e in matched
+                    for e in ([a_ent] + ([b_ent] if b_ent is not None else []))
+                )
+            ),
+            "descriptive_attribute_to_attribute": descriptive_attr_to_attr,
+            "repair_mode": repair_mode,
             "size": f"{n_pos}x{n_cat}",
             "num_positions": n_pos,
             "num_categories": n_cat,
@@ -475,39 +914,107 @@ def _is_disjoint_pool_value(value: str, forbidden_values: set[str]) -> bool:
 
 @lru_cache(maxsize=1)
 def _forbidden_reference() -> Dict[str, Any]:
-    """Held-out ZebraLogic-style eval clues, entity sets, and pool values."""
-    from . import zebra_dataset
+    """Held-out dev + frozen split + full ZebraLogicBench grid_mode reference."""
+    from . import zebra_dataset, zebralogic_bench
 
     eval_set = zebra_dataset.generate_eval_dataset(
         sizes=zebra_dataset.DEFAULT_SIZES, per_size=1, validate=False
     )
-    clue_hashes: set[str] = set()
-    entity_sets: set[frozenset[str]] = set()
-    prompt_hashes: set[str] = set()
+    dev_clue_hashes: set[str] = set()
+    dev_entity_sets: set[frozenset[str]] = set()
+    dev_prompt_hashes: set[str] = set()
     for puzzle in eval_set.puzzles:
         for constraint in puzzle.constraints:
-            clue_hashes.add(_hash(constraint["source_clue"]))
-        entity_sets.add(frozenset(
+            dev_clue_hashes.add(_hash(constraint["source_clue"]))
+        dev_entity_sets.add(frozenset(
             str(v) for cat in puzzle.categories for v in cat["values"]
         ))
-        prompt_hashes.add(_hash(puzzle.prompt))
+        dev_prompt_hashes.add(_hash(puzzle.prompt))
     pool_values: set[str] = set()
     for pool in zebra_dataset._CATEGORY_POOLS.values():
         pool_values.update(_norm(v) for v in pool)
     for puzzle in eval_set.puzzles:
         for cat in puzzle.categories:
             pool_values.update(_norm(v) for v in cat["values"])
+
+    split_clue_hashes: set[str] = set()
+    split_entity_sets: set[frozenset[str]] = set()
+    split_prompt_hashes: set[str] = set()
+    split_path = Path(__file__).resolve().parents[1] / "eval" / "zebralogic100_split.json"
+    split_records: List[Mapping[str, Any]] = []
+    if split_path.is_file():
+        split_records = list(
+            json.loads(split_path.read_text(encoding="utf-8")).get("puzzles", [])
+        )
+        for rec in split_records:
+            for constraint in rec.get("constraints", []):
+                if constraint.get("source_clue"):
+                    split_clue_hashes.add(_hash(constraint["source_clue"]))
+            vals = [
+                str(v)
+                for cat in rec.get("categories", [])
+                for v in cat.get("values", [])
+            ]
+            if vals:
+                split_entity_sets.add(frozenset(vals))
+            if rec.get("prompt"):
+                split_prompt_hashes.add(_hash(rec["prompt"]))
+
+    full_clue_hashes: set[str] = set()
+    full_entity_sets: set[frozenset[str]] = set()
+    full_prompt_hashes: set[str] = set()
+    full_rows: Optional[List[Mapping[str, Any]]] = None
+    try:
+        full_rows = zebralogic_bench.load_zebralogicbench_grid_rows()
+    except Exception:
+        full_rows = None
+    if full_rows:
+        for row in full_rows:
+            try:
+                n_pos, categories, clues = zebralogic_bench._parse_header(row)
+            except Exception:
+                continue
+            for clue in clues:
+                full_clue_hashes.add(_hash(clue))
+            vals = [str(v) for cat in categories for v in cat["values"]]
+            if vals:
+                full_entity_sets.add(frozenset(vals))
+            rendered = zebralogic_bench.render_structured_prompt(n_pos, categories, clues)
+            full_prompt_hashes.add(_hash(rendered))
+    full_values: set[str] = set()
+    if full_rows:
+        for row in full_rows:
+            try:
+                _n, categories, _clues = zebralogic_bench._parse_header(row)
+            except Exception:
+                continue
+            for cat in categories:
+                full_values.update(_norm(v) for v in cat["values"])
+
+    def _overlap_count(a: set[str], b: set[str]) -> int:
+        return len(a & b)
+
     return {
-        "clue_hashes": clue_hashes,
-        "entity_sets": entity_sets,
-        "prompt_hashes": prompt_hashes,
+        "dev_clue_hashes": dev_clue_hashes,
+        "dev_entity_sets": dev_entity_sets,
+        "dev_prompt_hashes": dev_prompt_hashes,
         "pool_values": pool_values,
         "puzzle_count": len(eval_set.puzzles),
+        "split_clue_hashes": split_clue_hashes,
+        "split_entity_sets": split_entity_sets,
+        "split_prompt_hashes": split_prompt_hashes,
+        "split_puzzle_count": len(split_records),
+        "full_clue_hashes": full_clue_hashes,
+        "full_entity_sets": full_entity_sets,
+        "full_prompt_hashes": full_prompt_hashes,
+        "full_puzzle_count": len(full_rows) if full_rows else 0,
+        "full_checked": bool(full_rows),
+        "full_values": full_values,
     }
 
 
 def validate_zero_leakage(dataset: SynthDataset | Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-    """Programmatically assert zero clue/entity/pool overlap with eval."""
+    """Programmatically assert zero clue/entity-set/prompt overlap with refs."""
     examples = (
         dataset.examples if isinstance(dataset, SynthDataset) else list(dataset)
     )
@@ -527,18 +1034,43 @@ def validate_zero_leakage(dataset: SynthDataset | Sequence[Mapping[str, Any]]) -
             synthetic_entity_sets.add(frozenset(vals))
         synthetic_prompt_hashes.add(_hash(ex.get("prompt", "")))
     value_overlap = sorted(synthetic_values & ref["pool_values"])
-    clue_overlap = sorted(synthetic_clue_hashes & ref["clue_hashes"])
+    clue_overlap = sorted(synthetic_clue_hashes & ref["dev_clue_hashes"])
     entity_set_overlap = sorted(
-        ["|".join(sorted(s)) for s in (synthetic_entity_sets & ref["entity_sets"])]
+        ["|".join(sorted(s)) for s in (synthetic_entity_sets & ref["dev_entity_sets"])]
     )
-    prompt_overlap = sorted(synthetic_prompt_hashes & ref["prompt_hashes"])
-    # Explicit pool-level disjointness (regardless of row counts).
+    prompt_overlap = sorted(synthetic_prompt_hashes & ref["dev_prompt_hashes"])
+    split_clue_overlap = sorted(synthetic_clue_hashes & ref["split_clue_hashes"])
+    split_entity_overlap = sorted(
+        ["|".join(sorted(s)) for s in (synthetic_entity_sets & ref["split_entity_sets"])]
+    )
+    split_prompt_overlap = sorted(synthetic_prompt_hashes & ref["split_prompt_hashes"])
+    full_clue_overlap = sorted(synthetic_clue_hashes & ref["full_clue_hashes"])
+    full_entity_overlap = sorted(
+        ["|".join(sorted(s)) for s in (synthetic_entity_sets & ref["full_entity_sets"])]
+    )
+    full_prompt_overlap = sorted(synthetic_prompt_hashes & ref["full_prompt_hashes"])
+    full_value_overlap = sorted(synthetic_values & ref["full_values"])
+    # Explicit pool-level disjointness against the dev reference.
     synth_pools = {_norm(v) for pool in _CATEGORY_POOLS.values() for v in pool}
     pool_overlap = sorted(synth_pools & ref["pool_values"])
-    ok = not (value_overlap or clue_overlap or entity_set_overlap or prompt_overlap or pool_overlap)
+    ok = not (
+        clue_overlap
+        or entity_set_overlap
+        or prompt_overlap
+        or pool_overlap
+        or split_clue_overlap
+        or split_entity_overlap
+        or split_prompt_overlap
+        or full_clue_overlap
+        or full_entity_overlap
+        or full_prompt_overlap
+    )
     report = {
         "ok": bool(ok),
         "eval_reference_puzzles": int(ref["puzzle_count"]),
+        "split_reference_puzzles": int(ref["split_puzzle_count"]),
+        "full_reference_puzzles": int(ref["full_puzzle_count"]),
+        "full_corpus_checked": bool(ref["full_checked"]),
         "synthetic_examples": len(examples),
         "synthetic_values": len(synthetic_values),
         "synthetic_clue_hashes": len(synthetic_clue_hashes),
@@ -547,6 +1079,14 @@ def validate_zero_leakage(dataset: SynthDataset | Sequence[Mapping[str, Any]]) -
         "entity_set_overlap_count": len(entity_set_overlap),
         "prompt_overlap_count": len(prompt_overlap),
         "pool_overlap_count": len(pool_overlap),
+        "split_clue_overlap_count": len(split_clue_overlap),
+        "split_entity_set_overlap_count": len(split_entity_overlap),
+        "split_prompt_overlap_count": len(split_prompt_overlap),
+        "full_clue_overlap_count": len(full_clue_overlap),
+        "full_entity_set_overlap_count": len(full_entity_overlap),
+        "full_prompt_overlap_count": len(full_prompt_overlap),
+        "full_value_overlap_count": len(full_value_overlap),
+        "full_value_overlap_examples": full_value_overlap[:20],
     }
     if not ok:
         raise ValueError(f"synthetic dataset leaked held-out reference: {report}")
@@ -564,9 +1104,9 @@ def generate_synthetic_dataset(
 ) -> SynthDataset:
     """Generate deterministic train/val single-clue + repair examples."""
     total_single = int(train_single) + int(val_single)
-    if total_single < 4000 or total_single > 6000:
+    if total_single < 8000 or total_single > 12000:
         raise ValueError(
-            f"single-clue total {total_single} must be within 4000..6000"
+            f"single-clue total {total_single} must be within 8000..12000"
         )
     rng = random.Random(int(seed))
     examples: List[Dict[str, Any]] = []
@@ -579,7 +1119,7 @@ def generate_synthetic_dataset(
         attempts = 0
         while added < count:
             attempts += 1
-            if attempts > count * 50:
+            if attempts > count * 80:
                 raise RuntimeError("could not generate unique synthetic prompts")
             op = _OP_CYCLE[len(examples) % len(_OP_CYCLE)]
             ex = _gen_one(rng, idx=idx, split=split, kind=kind, op=op)
@@ -605,11 +1145,34 @@ def generate_synthetic_dataset(
 
     op_counts: Dict[str, int] = {}
     size_counts: Dict[str, int] = {}
+    style_counts: Dict[str, int] = {}
+    entity_mode_counts: Dict[str, int] = {}
+    repair_mode_counts: Dict[str, int] = {}
+    pair_op_counts: Dict[str, int] = {}
+    relational_total = 0
+    descriptive_attr_total = 0
+    imperfect_matches = 0
     for ex in examples:
-        op = str(ex["metadata"]["op"])
+        meta = ex["metadata"]
+        op = str(meta["op"])
         op_counts[op] = op_counts.get(op, 0) + 1
-        size = str(ex["metadata"]["size"])
+        size = str(meta["size"])
         size_counts[size] = size_counts.get(size, 0) + 1
+        style = str(meta.get("style", "legacy"))
+        style_counts[style] = style_counts.get(style, 0) + 1
+        mode = str(meta.get("entity_mode", "value"))
+        entity_mode_counts[mode] = entity_mode_counts.get(mode, 0) + 1
+        if mode == "pair":
+            pair_op_counts[op] = pair_op_counts.get(op, 0) + 1
+        rm = meta.get("repair_mode")
+        if rm:
+            repair_mode_counts[str(rm)] = repair_mode_counts.get(str(rm), 0) + 1
+        if meta.get("imperfect_match"):
+            imperfect_matches += 1
+        if ex["kind"] == "translate" and op in _RELATIONAL_OPS:
+            relational_total += 1
+            if meta.get("descriptive_attribute_to_attribute"):
+                descriptive_attr_total += 1
     stats = {
         "total": len(examples),
         "train": sum(1 for ex in examples if ex["split"] == "train"),
@@ -621,6 +1184,16 @@ def generate_synthetic_dataset(
         "repair_total": int(repair_total),
         "op_counts": dict(sorted(op_counts.items())),
         "size_counts": dict(sorted(size_counts.items())),
+        "style_counts": dict(sorted(style_counts.items())),
+        "entity_mode_counts": dict(sorted(entity_mode_counts.items())),
+        "pair_mode_op_counts": dict(sorted(pair_op_counts.items())),
+        "repair_mode_counts": dict(sorted(repair_mode_counts.items())),
+        "imperfect_match_examples": int(imperfect_matches),
+        "relational_clues": int(relational_total),
+        "descriptive_attribute_to_attribute_clues": int(descriptive_attr_total),
+        "descriptive_attribute_to_attribute_ratio": (
+            descriptive_attr_total / max(1, relational_total)
+        ),
         "seed": int(seed),
         "generator": "examples/logic_copilot/logic/synth_dataset.py",
         "zero_leakage": None,
