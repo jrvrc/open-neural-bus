@@ -109,6 +109,7 @@ examples/logic_copilot/
 ├── train/build_sensor.py          # sensor training + t_low/t_high calibration
 ├── build_bundle.py                # rebuild schema/policy/sensor + sign cartridge.yaml
 ├── benchmark.py                   # reproducible benchmark + failure taxonomy
+├── hf_bundle.py                   # export/validate/download HF-ready bundle + model card
 ├── eval/sensor_report.json
 ├── eval/benchmark_report.json
 └── RESULTS.md
@@ -119,6 +120,9 @@ examples/logic_copilot/
 ```bash
 # Rebuild all generated artifacts and re-sign the manifest
 python examples/logic_copilot/build_bundle.py
+
+# Export a clean HF-ready bundle directory (dist/ is gitignored)
+python examples/logic_copilot/hf_bundle.py --out dist/onb-logic-copilot-qwen2.5-1.5b-instruct
 
 # CPU unit/ABI/policy/solver/sensor/benchmark tests
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q tests/test_logic_copilot.py
