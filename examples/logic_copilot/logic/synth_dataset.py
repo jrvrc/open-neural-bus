@@ -56,9 +56,9 @@ from .translation import (
     PuzzleHeader,
 )
 
-SYNTH_SCHEMA = "onb.logic_synth.v2_descriptive_pair_grounded"
+SYNTH_SCHEMA = "onb.logic_synth.v3_grounded_scatter_batch"
 DEFAULT_SEED = 20261227
-DEFAULT_TRAIN_SINGLE = 8000
+DEFAULT_TRAIN_SINGLE = 9000
 DEFAULT_VAL_SINGLE = 1000
 DEFAULT_REPAIR_TOTAL = 800
 DEFAULT_REPAIR_VAL = 50
@@ -69,8 +69,11 @@ DEFAULT_REPAIR_VAL = 50
 _CATEGORY_POOLS: Dict[str, Tuple[str, ...]] = {
     "name": ("Zara", "Bram", "Cora", "Dax", "Etta", "Hugo", "Inez", "Jude"),
     "color": ("amber", "teal", "crimson", "silver", "emerald", "coral"),
+    # Deliberate duplicate-category pools for pair-mode cue disambiguation.
+    "haircolor": ("amber", "teal", "crimson", "silver", "emerald", "coral"),
     "drink": ("espresso", "matcha", "cider", "lemonade", "mocha", "broth"),
     "pet": ("turtle", "gecko", "otter", "badger", "panda", "koala"),
+    "animal": ("turtle", "gecko", "otter", "badger", "panda", "koala"),
     "job": ("baker", "pilot", "tailor", "chemist", "farmer", "cashier"),
     "hobby": ("origami", "juggling", "calligraphy", "rowing", "archery", "pottery"),
     "nationality": ("Canadian", "Kenyan", "Polish", "Greek", "Thai", "Dutch"),
@@ -83,14 +86,28 @@ _CATEGORY_POOLS: Dict[str, Tuple[str, ...]] = {
     "sport": ("kayaking", "curling", "judo", "sailing", "triathlon", "luge"),
     "birthday": ("jan", "feb", "mar", "apr", "may", "jun"),
     "mother": ("Yvonne", "Nadia", "Opal", "Ruth", "Tessa", "Vera"),
+    "child": ("Milo", "Nina", "Owen", "Pia", "Quinn", "Rex"),
+    "smoothie": ("kumquat", "persimmon", "nectarine", "plantain", "starfruit", "tamarind"),
+    "bookgenre": ("folklore", "poetry", "satire", "dystopia", "western", "essays"),
+    "vacation": ("island", "spa", "safari", "skiing", "roadtrip", "hostel"),
+    "cigar": ("maduro", "cheroot", "panatela", "stogie", "lonsdale", "cigarillo"),
+    "education": (
+        "diploma", "apprenticeship", "certificate", "fellowship",
+        "licentiate", "baccalaureate",
+    ),
+    "height": ("petite", "stocky", "lanky", "diminutive", "towering", "gangly"),
+    "housestyle": ("gothic", "minimalist", "rustic", "baroque", "bauhaus", "cottage"),
+    "musicgenre": ("blues", "folk", "reggae", "soul", "techno", "opera"),
 }
 
 _DISPLAY = {
     "name": "Name",
     "color": "Color",
+    "haircolor": "HairColor",
     "drink": "Drink",
     "pet": "Pet",
-    "job": "Job",
+    "animal": "Animal",
+    "job": "Occupation",
     "hobby": "Hobby",
     "nationality": "Nationality",
     "flower": "Flower",
@@ -102,6 +119,15 @@ _DISPLAY = {
     "sport": "FavoriteSport",
     "birthday": "Birthday",
     "mother": "Mother",
+    "child": "Children",
+    "smoothie": "Smoothie",
+    "bookgenre": "BookGenre",
+    "vacation": "Vacation",
+    "cigar": "Cigar",
+    "education": "Education",
+    "height": "Height",
+    "housestyle": "HouseStyle",
+    "musicgenre": "MusicGenre",
 }
 
 _NON_NAME_KEYS: Tuple[str, ...] = tuple(k for k in _CATEGORY_POOLS if k != "name")
@@ -170,16 +196,20 @@ _SYNTH_ALIASES: Dict[str, str] = {
 # failure modes: distance_eq, adjacent, same/not_same, immediate L/R).
 _OP_CYCLE: Tuple[str, ...] = (
     (DISTANCE_EQ,) * 7
-    + (ADJACENT,) * 5
-    + (SAME_ENTITY,) * 6
+    + (ADJACENT,) * 4
+    + (SAME_ENTITY,) * 7
     + (NOT_SAME_ENTITY,) * 4
     + (IMMEDIATELY_LEFT_OF,) * 4
     + (IMMEDIATELY_RIGHT_OF,) * 4
-    + (ANYWHERE_LEFT_OF,) * 3
-    + (ANYWHERE_RIGHT_OF,) * 3
+    + (ANYWHERE_LEFT_OF,) * 4
+    + (ANYWHERE_RIGHT_OF,) * 4
     + (AT_HOUSE_1_BASED,) * 3
     + (NOT_AT_HOUSE_1_BASED,) * 3
 )
+
+_NUMBER_WORDS: Dict[int, str] = {
+    1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six",
+}
 
 _RELATIONAL_OPS: Tuple[str, ...] = (
     SAME_ENTITY,
@@ -217,6 +247,15 @@ def _article(word: str) -> str:
     return "an" if str(word).strip()[:1].lower() in "aeiou" else "a"
 
 
+def _plural(word: str) -> str:
+    w = str(word)
+    if not w:
+        return w
+    if w.endswith("s"):
+        return w
+    return w + "s"
+
+
 def _ent(cat_key: str, label: str, value: str) -> str:
     if cat_key == "name":
         return value
@@ -234,77 +273,175 @@ def _describe(cat: Mapping[str, Any], value: str, rng: random.Random, *, cap: bo
             f"the person whose favorite color is {val}",
             f"the person who loves {val}",
             f"the person in the {val} house",
+            f"the {val} lover",
+        ])
+    elif key == "haircolor":
+        phrase = rng.choice([
+            f"the person who has {val} hair",
+            f"the person with {val} hair",
+            f"the person whose hair is {val}",
         ])
     elif key == "drink":
         phrase = rng.choice([
             f"the person who drinks {val}",
             f"the {val} drinker",
+            f"the person who loves {val}",
         ])
     elif key == "pet":
         phrase = rng.choice([
             f"the person who keeps {_article(val)} {val}",
-            f"the {val} owner",
+            f"the person who owns {_article(val)} {val}",
             f"the person who has {_article(val)} {val}",
+            f"the person with a pet {val}",
+            f"the person who keeps a pet {val}",
+        ])
+    elif key == "animal":
+        phrase = rng.choice([
+            f"the {val} owner",
+            f"the {val} lover",
+            f"the {val} enthusiast",
+            f"the {val} keeper",
+            f"the person who keeps {_plural(val)}",
         ])
     elif key == "job":
         phrase = rng.choice([
             f"the person who works as {_article(val)} {val}",
             f"the person who is {_article(val)} {val}",
+            f"the {val}",
+            f"the person working as {_article(val)} {val}",
         ])
     elif key == "hobby":
         phrase = rng.choice([
             f"the person who enjoys {val}",
             f"the {val} enthusiast",
+            f"the person who does {val}",
         ])
     elif key == "nationality":
         phrase = rng.choice([
             f"the {val} person",
             f"the person who is {val}",
+            f"the {val}",
         ])
     elif key == "flower":
         phrase = rng.choice([
             f"the person who loves {_article(val)} {val} arrangement",
             f"the person with a bouquet of {val}",
+            f"the {val} lover",
+            f"the person with a vase of {val}",
         ])
     elif key == "fruit":
         phrase = rng.choice([
             f"the person who eats {val}",
             f"the person who loves {val}",
+            f"the {val} lover",
         ])
     elif key == "brand":
         phrase = rng.choice([
             f"the person who works for {val}",
             f"the person who uses {val}",
+            f"the {val} user",
         ])
     elif key == "phone":
         phrase = rng.choice([
             f"the person who uses {_article(val)} {val}",
             f"the person with {_article(val)} {val} phone",
+            f"the {val} user",
         ])
     elif key == "car":
         phrase = rng.choice([
             f"the person who owns {_article(val)} {val}",
             f"the person who drives {_article(val)} {val}",
+            f"the {val} owner",
         ])
     elif key == "food":
         phrase = rng.choice([
             f"the person who loves eating {val}",
             f"the person who eats {val}",
+            f"the {val} eater",
+            f"the {val} lover",
+            f"the person partial to {val}",
         ])
     elif key == "sport":
         phrase = rng.choice([
             f"the person who loves {val}",
             f"the person who plays {val}",
+            f"the {val} enthusiast",
         ])
     elif key == "birthday":
         phrase = rng.choice([
             f"the person whose birthday falls in {_cap(val)}",
+            f"the person whose birthday is in {_cap(val)}",
             f"the person born in {_cap(val)}",
         ])
     elif key == "mother":
         phrase = rng.choice([
             f"the person whose mother's name is {val}",
             f"the person whose mother is named {val}",
+            f"the person whose mother is {val}",
+        ])
+    elif key == "child":
+        phrase = rng.choice([
+            f"the person's child is named {val}",
+            f"the person whose child is named {val}",
+            f"the person who is the mother of {val}",
+            f"the person who is the father of {val}",
+            f"the person who is the parent of {val}",
+        ])
+    elif key == "smoothie":
+        phrase = rng.choice([
+            f"the {val} smoothie lover",
+            f"the person who drinks {val} smoothies",
+            f"the {val} smoothie drinker",
+            f"the person who loves {val} smoothies",
+        ])
+    elif key == "musicgenre":
+        phrase = rng.choice([
+            f"the person who loves {val} music",
+            f"the person who prefers {val} music",
+            f"the {val} music lover",
+            f"the {val} music fan",
+        ])
+    elif key == "bookgenre":
+        phrase = rng.choice([
+            f"the person who loves {val} books",
+            f"the person who reads {val} books",
+            f"the {val} book lover",
+            f"the {val} book enthusiast",
+        ])
+    elif key == "vacation":
+        phrase = rng.choice([
+            f"the person who loves {val} vacations",
+            f"the person who prefers {val} breaks",
+            f"the person who enjoys {val} trips",
+            f"the {val} vacation lover",
+        ])
+    elif key == "education":
+        phrase = rng.choice([
+            f"the person with {_article(val)} {val}",
+            f"the person holding {_article(val)} {val}",
+            f"the person who has {_article(val)} {val}",
+            f"the person with {_article(val)} {val} credential",
+            f"the person whose education is {_article(val)} {val}",
+        ])
+    elif key == "height":
+        phrase = rng.choice([
+            f"the person who is {val}",
+            f"the person with {_article(val)} {val} build",
+            f"the person of {val} stature",
+        ])
+    elif key == "housestyle":
+        phrase = rng.choice([
+            f"the person living in {_article(val)} {val}-style house",
+            f"the person residing in {_article(val)} {val} house",
+            f"the person in {_article(val)} {val}-style home",
+            f"the person who lives in {_article(val)} {val} house",
+        ])
+    elif key == "cigar":
+        phrase = rng.choice([
+            f"the {val} smoker",
+            f"the person who smokes {val}",
+            f"the person partial to {val}",
+            f"the {val} cigar lover",
         ])
     else:
         phrase = f"the person with {val} {str(cat['label']).lower()}"
@@ -338,7 +475,42 @@ def _make_puzzle(
     pair_mode: bool = False,
 ) -> Dict[str, Any]:
     candidate_keys = list(_CATEGORY_POOLS) if allow_name else list(_NON_NAME_KEYS)
-    keys = rng.sample(candidate_keys, n_cat)
+    overlap_pairs = [("pet", "animal"), ("color", "haircolor")]
+    if pair_mode and n_cat >= 2 and rng.random() < 0.65:
+        # Exercise duplicate-category disambiguation (Pet vs Animal,
+        # Color vs HairColor) present in real pair-mode puzzles.
+        pair = rng.choice(overlap_pairs)
+        rest = [k for k in candidate_keys if k not in pair]
+        if len(rest) >= n_cat - 2:
+            if allow_name and n_cat >= 3 and "name" in rest:
+                rest_no_name = [k for k in rest if k != "name"]
+                keys = (
+                    list(pair)
+                    + ["name"]
+                    + rng.sample(rest_no_name, n_cat - 3)
+                )
+            else:
+                keys = list(pair) + rng.sample(rest, n_cat - 2)
+            rng.shuffle(keys)
+        else:
+            keys = rng.sample(candidate_keys, n_cat)
+    elif allow_name:
+        # Include the Name category in most allow_name puzzles so mixed
+        # Name + attribute-description clues are well represented (real
+        # ZebraLogic puzzles almost always carry a Name category).
+        non_name = [k for k in candidate_keys if k != "name"]
+        keys = ["name"] + rng.sample(non_name, n_cat - 1)
+        rng.shuffle(keys)
+    else:
+        keys = rng.sample(candidate_keys, n_cat)
+    if not pair_mode:
+        # Value-mode headers must have globally unique values; avoid selecting
+        # both members of a deliberate duplicate-category pair.
+        for a, b in overlap_pairs:
+            if a in keys and b in keys:
+                swap_pool = [k for k in candidate_keys if k not in keys]
+                if swap_pool:
+                    keys[keys.index(b)] = rng.choice(swap_pool)
     at_pos: Dict[str, List[str]] = {}
     for key in keys:
         pool = list(_CATEGORY_POOLS[key])
@@ -439,6 +611,9 @@ def _render_descriptive_clue(
             ("{A} lives in the same house as {B}.", "desc_same_same_house"),
             ("{A} and {B} share the same position.", "desc_same_share"),
             ("{A} is the same person as {B}.", "desc_same_person"),
+            ("{A} is with {B}.", "desc_same_with"),
+            ("{A} shares a house with {B}.", "desc_same_shares_house"),
+            ("{A} is the same as {B}.", "desc_same_same_as"),
         ]
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, None, tid
@@ -448,6 +623,8 @@ def _render_descriptive_clue(
             ("{A} does not share a house with {B}.", "desc_not_same_no_share"),
             ("{A} and {B} are not in the same house.", "desc_not_same_not_same"),
             ("{A} does not live with {B}.", "desc_not_same_no_live"),
+            ("{A} does not live in the same house as {B}.", "desc_not_same_no_live_house"),
+            ("{A} is not the same person as {B}.", "desc_not_same_not_person"),
         ]
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, None, tid
@@ -467,7 +644,23 @@ def _render_descriptive_clue(
             ("{A} lives somewhere to the %s of {B}." % side, f"desc_any_{side}_lives"),
             ("{A} is to the %s of {B}." % side, f"desc_any_{side}_is_to"),
             ("{A} sits somewhere %s of {B}." % side, f"desc_any_{side}_sits"),
+            ("{A} is positioned to the %s of {B}." % side, f"desc_any_{side}_positioned"),
+            ("To the %s of {B} is {A}." % side, f"desc_any_{side}_fronted"),
+            ("{A} is somewhere %s of {B}." % side, f"desc_any_{side}_somewhere_no_to"),
+            ("{A} is %s of {B}." % side, f"desc_any_{side}_is_side"),
         ]
+        if side == "left":
+            templates.extend([
+                ("{A} is before {B}.", "desc_any_left_before"),
+                ("{A} comes before {B}.", "desc_any_left_comes_before"),
+                ("Before {B} is {A}.", "desc_any_left_before_fronted"),
+            ])
+        else:
+            templates.extend([
+                ("{A} is after {B}.", "desc_any_right_after"),
+                ("{A} comes after {B}.", "desc_any_right_comes_after"),
+                ("After {B} is {A}.", "desc_any_right_after_fronted"),
+            ])
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, None, tid
     if op in (IMMEDIATELY_LEFT_OF, IMMEDIATELY_RIGHT_OF):
@@ -477,6 +670,9 @@ def _render_descriptive_clue(
             ("{A} is directly %s of {B}." % side, f"desc_imm_{side}_directly"),
             ("{A} lives immediately to the %s of {B}." % side, f"desc_imm_{side}_immediately"),
             ("{A} sits directly to the %s of {B}." % side, f"desc_imm_{side}_sits"),
+            ("{A} is immediately %s of {B}." % side, f"desc_imm_{side}_immediately_no_to"),
+            ("Immediately to the %s of {B} is {A}." % side, f"desc_imm_{side}_fronted"),
+            ("{A} sits immediately %s of {B}." % side, f"desc_imm_{side}_sits_no_to"),
         ]
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, None, tid
@@ -485,14 +681,40 @@ def _render_descriptive_clue(
         m = int(k) - 1
         house_word = "house" if m == 1 else "houses"
         between_verb = "is" if m == 1 else "are"
+        m_word = _NUMBER_WORDS.get(m, str(m))
+        k_word = _NUMBER_WORDS.get(int(k), str(k))
         templates = [
             (
                 "There %s %d %s between {A} and {B}." % (between_verb, m, house_word),
                 "desc_dist_between",
             ),
+            (
+                "There %s %s %s between {A} and {B}." % (between_verb, m_word, house_word),
+                "desc_dist_between_words",
+            ),
             ("{A} is exactly %d positions away from {B}." % k, "desc_dist_exact_away"),
+            (
+                "{A} is exactly %s positions away from {B}." % k_word,
+                "desc_dist_exact_away_words",
+            ),
             ("{A} and {B} are %d positions apart." % k, "desc_dist_apart"),
+            (
+                "{A} and {B} are %s positions apart." % k_word,
+                "desc_dist_apart_words",
+            ),
             ("{A} and {B} are separated by %d %s." % (m, house_word), "desc_dist_separated"),
+            (
+                "{A} and {B} are separated by %s %s." % (m_word, house_word),
+                "desc_dist_separated_words",
+            ),
+            (
+                "The distance between {A} and {B} is exactly %d positions." % k,
+                "desc_dist_distance_is",
+            ),
+            (
+                "The distance between {A} and {B} is exactly %s positions." % k_word,
+                "desc_dist_distance_is_words",
+            ),
         ]
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, int(k), tid
@@ -596,7 +818,21 @@ def _render_clue(
             ("{A} sits somewhere %s of {B}." % side, f"any_{side}_sits"),
             ("{A} is positioned to the %s of {B}." % side, f"any_{side}_positioned"),
             ("To the %s of {B} is {A}." % side, f"any_{side}_fronted"),
+            ("{A} lives somewhere to the %s of {B}." % side, f"any_{side}_lives"),
+            ("{A} is %s of {B}." % side, f"any_{side}_is_side"),
         ]
+        if side == "left":
+            templates.extend([
+                ("{A} is before {B}.", "any_left_before"),
+                ("{A} comes before {B}.", "any_left_comes_before"),
+                ("Before {B} is {A}.", "any_left_before_fronted"),
+            ])
+        else:
+            templates.extend([
+                ("{A} is after {B}.", "any_right_after"),
+                ("{A} comes after {B}.", "any_right_comes_after"),
+                ("After {B} is {A}.", "any_right_after_fronted"),
+            ])
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, None, tid
     if op in (IMMEDIATELY_LEFT_OF, IMMEDIATELY_RIGHT_OF):
@@ -606,6 +842,9 @@ def _render_clue(
             ("{A} is directly to the %s of {B}." % side, f"imm_{side}_directly"),
             ("{A} sits directly to the %s of {B}." % side, f"imm_{side}_sits"),
             ("Immediately to the %s of {B} is {A}." % side, f"imm_{side}_fronted"),
+            ("{A} is directly %s of {B}." % side, f"imm_{side}_directly_no_to"),
+            ("{A} is immediately %s of {B}." % side, f"imm_{side}_immediately_no_to"),
+            ("{A} lives directly to the %s of {B}." % side, f"imm_{side}_lives"),
         ]
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, None, tid
@@ -614,18 +853,40 @@ def _render_clue(
         m = int(k) - 1
         house_word = "house" if m == 1 else "houses"
         between_verb = "is" if m == 1 else "are"
+        m_word = _NUMBER_WORDS.get(m, str(m))
+        k_word = _NUMBER_WORDS.get(int(k), str(k))
         templates = [
             ("{A} is exactly %d positions away from {B}." % k, "dist_exact_away"),
+            (
+                "{A} is exactly %s positions away from {B}." % k_word,
+                "dist_exact_away_words",
+            ),
             ("{A} and {B} are %d positions apart." % k, "dist_positions_apart"),
+            (
+                "{A} and {B} are %s positions apart." % k_word,
+                "dist_positions_apart_words",
+            ),
             (
                 "There %s %d %s between {A} and {B}." % (between_verb, m, house_word),
                 "dist_between_houses",
             ),
             (
+                "There %s %s %s between {A} and {B}." % (between_verb, m_word, house_word),
+                "dist_between_words",
+            ),
+            (
                 "{A} and {B} are separated by %d %s." % (m, house_word),
                 "dist_separated_by",
             ),
+            (
+                "{A} and {B} are separated by %s %s." % (m_word, house_word),
+                "dist_separated_by_words",
+            ),
             ("The distance between {A} and {B} is exactly %d positions." % k, "dist_distance_is"),
+            (
+                "The distance between {A} and {B} is exactly %s positions." % k_word,
+                "dist_distance_is_words",
+            ),
         ]
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, int(k), tid
@@ -746,7 +1007,7 @@ def _gen_one(
     else:
         n_pos = rng.choices([2, 3, 4, 5, 6], weights=[1, 2, 3, 3, 2], k=1)[0]
     n_cat = rng.choices([2, 3, 4, 5, 6], weights=[1, 2, 3, 3, 2], k=1)[0]
-    pair_mode = (int(idx) % 7 == 0)
+    pair_mode = (int(idx) % 5 == 0)
     style_roll = (int(idx) * 37 + 11) % 100
     if style_roll < 5:
         style = "alias"
@@ -754,7 +1015,11 @@ def _gen_one(
         style = "descriptive"
     else:
         style = "legacy"
-    allow_name = style == "legacy"
+    # Mixed descriptive cues (Name + attribute clause in both orders) teach
+    # canonical a=first-mentioned / b=second-mentioned ordering.
+    allow_name = style == "legacy" or (
+        style in ("descriptive", "alias") and rng.random() < 0.5
+    )
     puzzle = _make_puzzle(
         rng, n_pos=n_pos, n_cat=n_cat, allow_name=allow_name, pair_mode=pair_mode
     )
@@ -863,6 +1128,9 @@ def _gen_one(
         and cb_key != "name"
         and op in _RELATIONAL_OPS
     )
+    word_number_distance = bool(
+        op == DISTANCE_EQ and "_words" in template_id
+    )
     return {
         "example_id": f"synth_{kind}_{split}_{idx:05d}",
         "split": split,
@@ -887,6 +1155,7 @@ def _gen_one(
                 )
             ),
             "descriptive_attribute_to_attribute": descriptive_attr_to_attr,
+            "word_number_distance": word_number_distance,
             "repair_mode": repair_mode,
             "size": f"{n_pos}x{n_cat}",
             "num_positions": n_pos,
@@ -1152,6 +1421,8 @@ def generate_synthetic_dataset(
     relational_total = 0
     descriptive_attr_total = 0
     imperfect_matches = 0
+    word_number_distance = 0
+    overlapping_pair_examples = 0
     for ex in examples:
         meta = ex["metadata"]
         op = str(meta["op"])
@@ -1169,6 +1440,12 @@ def generate_synthetic_dataset(
             repair_mode_counts[str(rm)] = repair_mode_counts.get(str(rm), 0) + 1
         if meta.get("imperfect_match"):
             imperfect_matches += 1
+        if meta.get("word_number_distance"):
+            word_number_distance += 1
+        if mode == "pair" and ex["kind"] == "translate":
+            cats = {str(c.get("name")) for c in meta.get("header_spec", {}).get("categories", [])}
+            if "animal" in cats and "pet" in cats or ("color" in cats and "haircolor" in cats):
+                overlapping_pair_examples += 1
         if ex["kind"] == "translate" and op in _RELATIONAL_OPS:
             relational_total += 1
             if meta.get("descriptive_attribute_to_attribute"):
@@ -1189,6 +1466,8 @@ def generate_synthetic_dataset(
         "pair_mode_op_counts": dict(sorted(pair_op_counts.items())),
         "repair_mode_counts": dict(sorted(repair_mode_counts.items())),
         "imperfect_match_examples": int(imperfect_matches),
+        "word_number_distance_examples": int(word_number_distance),
+        "overlapping_pair_examples": int(overlapping_pair_examples),
         "relational_clues": int(relational_total),
         "descriptive_attribute_to_attribute_clues": int(descriptive_attr_total),
         "descriptive_attribute_to_attribute_ratio": (

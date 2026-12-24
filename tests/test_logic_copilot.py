@@ -1943,6 +1943,174 @@ def test_controller_per_clue_translation_and_repair_anti_amnesia():
     validate_trace_record(repaired.trace_record)
 
 
+def test_controller_per_clue_batch_translator_protocol():
+    eval_set = zebra_dataset.generate_eval_dataset(sizes=[(3, 3)], per_size=1, validate=False)
+    puzzle = eval_set.puzzles[0]
+    header = translation.parse_puzzle_header(puzzle.prompt)
+    schema = translation.build_single_clue_schema(header)
+    gold_nodes = _compact_nodes_from_gold(puzzle, header)
+    clue_to_target = {
+        header.clues[int(n["cid"]) - 1]: {k: v for k, v in n.items() if k != "cid"}
+        for n in gold_nodes
+    }
+    seen_batches: List[List[str]] = []
+
+    def per_clue_translator(prompt_text: str, schema_arg: Mapping[str, Any]) -> str:
+        raise AssertionError("single translator should not be called when .batch exists")
+
+    def batch_fn(prompts, schema_arg):
+        assert len(prompts) == len(header.clues)
+        seen_batches.append(list(prompts))
+        out = []
+        for prompt_text in prompts:
+            target = None
+            for clue, node in clue_to_target.items():
+                if clue in prompt_text:
+                    target = node
+                    break
+            assert target is not None
+            out.append(json.dumps({"constraints": [target]}, separators=(",", ":")))
+        return out
+
+    per_clue_translator.batch = batch_fn
+    decision = _repair_test_controller().run(
+        translation.build_translation_prompt(header),
+        LogicSignals(logic_intent_state="FIRE", logic_intent_score=0.99, sensor_fired=True),
+        translator=per_clue_translator,
+        repair_translator=None,
+        puzzle_header=header,
+        schema=schema,
+        turn_id="per_clue_batch",
+        per_clue=True,
+    )
+    assert decision.status == "unique_sat"
+    assert decision.failure_type is None
+    assert len(seen_batches) == 1
+    assert decision.translation_meta["per_clue_calls"] == len(header.clues)
+    assert decision.translation_meta["coverage_complete"] is True
+    validate_trace_record(decision.trace_record)
+
+
+def test_batched_per_clue_decode_parity_preserves_lora_and_idle_invariants():
+    """Tiny Qwen2 + unmerged Layer-L LoRA + builtin constrained JSON batch=1
+    vs batched left-padded parity (positions/RoPE/LoRA refresh/XGrammar rows)."""
+    import types
+
+    from transformers import Qwen2Config, Qwen2ForCausalLM
+
+    from examples.logic_copilot import benchmark as bm
+
+    class _CharTok:
+        chat_template = None
+        pad_token_id = 0
+        eos_token_id = 1
+
+        def __call__(self, text, add_special_tokens=False, **kwargs):
+            return types.SimpleNamespace(input_ids=[ord(c) for c in text])
+
+        def decode(self, ids, skip_special_tokens=False):
+            return "".join(
+                chr(int(i))
+                for i in ids
+                if not (skip_special_tokens and int(i) in (0, 1))
+            )
+
+        def get_vocab(self):
+            return {chr(i): i for i in range(2, 160)}
+
+    tok = _CharTok()
+    torch.manual_seed(123)
+    cfg = Qwen2Config(
+        vocab_size=160,
+        hidden_size=32,
+        intermediate_size=64,
+        num_hidden_layers=4,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        max_position_embeddings=512,
+        pad_token_id=0,
+        eos_token_id=1,
+    )
+    model = Qwen2ForCausalLM(cfg).eval()
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["x", "y"],
+        "properties": {
+            "x": {"type": "integer", "enum": [1]},
+            "y": {"type": "integer", "enum": [2]},
+        },
+    }
+    constrained = ConstrainedJSONBackend(
+        provider="builtin", tokenizer=tok, base_schema=schema
+    )
+    lora = LoRABackend(
+        model=model,
+        suffixes=("q_proj", "v_proj"),
+        layer_indices=(1, 2, 3),
+        upper_layer_start=1,
+    )
+    lora.register_adapter("test", rank=2, alpha=4.0)
+    gen = torch.Generator().manual_seed(7)
+    for wrapper in lora.wrappers:
+        a = torch.randn(2, wrapper.base.in_features, generator=gen) * 0.05
+        b = torch.randn(wrapper.base.out_features, 2, generator=gen) * 0.05
+        wrapper.set_adapter_weights("test", a, b, alpha=4.0)
+    backend = ComposedBackend(
+        lora,
+        constrained,
+        adapter_name="test",
+        kv_cache_policy="upper_layers_only",
+        name="unmerged_lora_x_xgrammar",
+    )
+    prompts = [
+        "Clue [1]: alpha is beta.",
+        "Clue [2]: a much longer prompt with different token length to exercise left padding.",
+        "Clue [3]: gamma.",
+    ]
+    single = [
+        bm._decode_constrained_ast(
+            model, tok, backend, prompt,
+            schema=schema, max_new_tokens=24, device="cpu",
+            no_think=False, temperature=0.0,
+        )
+        for prompt in prompts
+    ]
+    batch = bm._decode_constrained_ast_batch(
+        model, tok, backend, prompts,
+        schema=schema, max_new_tokens=24, device="cpu",
+        no_think=False, temperature=0.0,
+    )
+    assert [r["text"] for r in batch] == [r["text"] for r in single]
+    assert [r["generated_tokens"] for r in batch] == [
+        r["generated_tokens"] for r in single
+    ]
+    assert all(r["batch_size"] == 3 for r in batch)
+    assert all(r["decode_refresh_reused_shared_prefill"] for r in batch)
+    assert [r["prompt_tokens"] for r in batch] == [len(p) for p in prompts]
+    desc = lora.describe()
+    assert desc["merged_seen"] is False
+    assert desc["prefill_disabled_verified"] is True
+    assert desc["max_concurrent_active"] == 1
+    # Per-sequence mask states differ by prefix and inactive call is identity.
+    backend2 = ConstrainedJSONBackend(
+        provider="builtin", tokenizer=tok, base_schema=schema
+    )
+    logits = torch.zeros(2, 160)
+    prefixes = [
+        [ord(c) for c in '{"x":'],
+        [ord(c) for c in '{"x":1,"'],
+    ]
+    assert backend2.mask_logits_batch(logits, prefix_ids_batch=prefixes) is logits
+    backend2.activate(schema=schema)
+    masked = backend2.mask_logits_batch(logits, prefix_ids_batch=prefixes)
+    allowed0 = set(torch.isfinite(masked[0]).nonzero().flatten().tolist())
+    allowed1 = set(torch.isfinite(masked[1]).nonzero().flatten().tolist())
+    assert allowed0 and allowed1 and allowed0 != allowed1
+    backend2.deactivate()
+    assert backend2.mask_logits_batch(logits, prefix_ids_batch=prefixes) is logits
+
+
 def test_synthetic_csp_dataset_zero_leakage_and_template_coverage():
     ds = synth_dataset.generate_synthetic_dataset(validate=True)
     assert 8000 <= ds.stats["single_clue"] <= 10000
@@ -1960,12 +2128,18 @@ def test_synthetic_csp_dataset_zero_leakage_and_template_coverage():
     assert leak["full_clue_overlap_count"] == 0
     assert leak["full_entity_set_overlap_count"] == 0
     assert leak["full_prompt_overlap_count"] == 0
-    # v5 coverage requirements.
+    # v5/v6 coverage requirements.
     assert ds.stats["entity_mode_counts"].get("pair", 0) >= 1000
+    assert (
+        ds.stats["entity_mode_counts"]["pair"] / ds.stats["single_clue"]
+        >= 0.18
+    )
     assert ds.stats["descriptive_attribute_to_attribute_ratio"] >= 0.40
     assert ds.stats["repair_mode_counts"].get("entity_fix", 0) > 0
     assert ds.stats["repair_mode_counts"].get("op_fix", 0) > 0
     assert ds.stats["imperfect_match_examples"] > 0
+    assert ds.stats["word_number_distance_examples"] >= 500
+    assert ds.stats["overlapping_pair_examples"] >= 500
     assert set(ds.stats["pair_mode_op_counts"]) == set(translation.TRANSLATION_OPS)
     # All 10 operators and diverse templates covered, including hard distance_eq
     # "between" / "separated by" phrasings.
@@ -1977,13 +2151,18 @@ def test_synthetic_csp_dataset_zero_leakage_and_template_coverage():
     }
     for required in (
         "dist_between_houses",
+        "dist_between_words",
         "dist_separated_by",
+        "dist_separated_by_words",
         "dist_exact_away",
+        "dist_exact_away_words",
         "adj_neighbors" if "adj_neighbors" in templates else "adj_is_next_to",
         "imm_left_fronted",
         "imm_right_fronted",
         "any_left_fronted",
         "any_right_fronted",
+        "any_left_before",
+        "any_right_after",
         "same_is_with",
         "not_same_is_not_with",
         "at_first",
@@ -1991,6 +2170,44 @@ def test_synthetic_csp_dataset_zero_leakage_and_template_coverage():
         "not_at_first",
     ):
         assert required in templates, required
+    # Spelled-out number words must map to k = m + 1 in targets.
+    word_dist = [
+        ex for ex in ds.examples
+        if ex["kind"] == "translate"
+        and ex["metadata"].get("word_number_distance")
+        and ex["metadata"].get("op") == "distance_eq"
+    ]
+    assert len(word_dist) >= 500
+    saw_two = saw_one = False
+    for ex in word_dist:
+        clue = ex["metadata"]["clue_text"].lower()
+        node = ex["target_obj"]["constraints"][0]
+        if "two houses between" in clue:
+            assert node["k"] == 3, ex["metadata"]["clue_text"]
+            saw_two = True
+        if "one house between" in clue:
+            assert node["k"] == 2, ex["metadata"]["clue_text"]
+            saw_one = True
+    assert saw_two and saw_one
+    # Mixed descriptive same_entity examples exercise Name in both operands.
+    mixed_same = [
+        ex for ex in ds.examples
+        if ex["kind"] == "translate"
+        and ex["metadata"]["op"] == "same_entity"
+        and ex["metadata"]["style"] in ("descriptive", "alias")
+        and "Name" in {
+            c["display_name"]
+            for c in ex["metadata"]["header_spec"]["categories"]
+        }
+    ]
+    assert len(mixed_same) >= 200
+    assert any(
+        " is " in ex["metadata"]["clue_text"].lower()
+        and not ex["target_obj"]["constraints"][0]["a"].endswith(
+            ex["target_obj"]["constraints"][0]["b"]
+        )
+        for ex in mixed_same
+    )
     # Every single-clue prompt contains full entity table + exactly one clue +
     # the deterministic matched-candidates hint line.
     sample = next(ex for ex in ds.examples if ex["kind"] == "translate")
@@ -2076,6 +2293,47 @@ def test_deterministic_clue_entity_matcher_plural_punct_stem_and_pair_disambigua
     assert translation.is_entity_grounded_in_clue("paint", "The painting enthusiast.")
     assert translation.is_entity_grounded_in_clue("f-150", "The owner of a Ford F-150.")
     assert not translation.is_entity_grounded_in_clue("turtle", "The person keeps a tortoise.")
+    # Longer candidate containment: "very short" drops "short"; "boba tea"
+    # drops "tea"; "doctorate" drops "doctor"; mention order puts first clause
+    # entity first; Pet vs Animal cue disambiguation handles "keeps a pet".
+    prompt2 = (
+        "ZebraLogic puzzle with 4 positions numbered 1 to 4.\n"
+        "There are 4 categories. Every category uses each of its 4 values exactly once:\n"
+        "- Name: Zara, Bram, Cora, Dax\n"
+        "- Height: short, very short, average, tall\n"
+        "- Drink: tea, boba tea, water, coffee\n"
+        "- Education: doctorate, bachelor, master, associate\n"
+        "Clues:\n"
+        "[1] The person who is very short is Zara.\n"
+        "[2] The person with a doctorate is somewhere to the left of Bram.\n"
+        "[3] The person with a bachelor's degree is the boba tea drinker.\n"
+        "[4] The person who has tea is Cora.\n"
+    )
+    h2 = translation.parse_puzzle_header(prompt2)
+    assert translation.matched_entity_candidates(h2, h2.clues[0]) == [
+        "very short", "Zara"
+    ]
+    assert translation.matched_entity_candidates(h2, h2.clues[1]) == [
+        "doctorate", "Bram"
+    ]
+    assert translation.matched_entity_candidates(h2, h2.clues[2]) == [
+        "bachelor", "boba tea"
+    ]
+    assert translation.matched_entity_candidates(h2, h2.clues[3]) == ["tea", "Cora"]
+    prompt3 = (
+        "ZebraLogic puzzle with 3 positions numbered 1 to 3.\n"
+        "There are 2 categories. Every category uses each of its 3 values exactly once:\n"
+        "- Pet: turtle, gecko, otter\n"
+        "- Animal: turtle, gecko, otter\n"
+        "Clues:\n"
+        "[1] The person who keeps a pet turtle is Zara.\n"
+        "[2] The dog owner is not in the second house.\n"
+        "[3] The turtle enthusiast is next to Bram.\n"
+    )
+    h3 = translation.parse_puzzle_header(prompt3)
+    assert h3.entity_mode() == "pair"
+    assert translation.matched_entity_candidates(h3, h3.clues[0]) == ["Pet:turtle"]
+    assert translation.matched_entity_candidates(h3, h3.clues[2]) == ["Animal:turtle"]
     # Shared prompt line appears in both per-clue translation and repair prompts.
     for cid in range(1, len(header.clues) + 1):
         p = translation.build_single_clue_prompt(header, cid)

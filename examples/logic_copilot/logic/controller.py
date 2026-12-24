@@ -399,17 +399,43 @@ def _translate_per_clue(
     constraints_by_cid: Dict[int, List[Dict[str, Any]]] = {}
     records: List[Dict[str, Any]] = []
     calls = 0
-    for cid in range(1, len(header.clues) + 1):
-        clue_prompt = build_single_clue_prompt(header, cid)
+    prompts = [
+        build_single_clue_prompt(header, cid)
+        for cid in range(1, len(header.clues) + 1)
+    ]
+    batch_fn = getattr(translator_fn, "batch", None)
+    batch_outputs: Optional[List[Any]] = None
+    if callable(batch_fn):
         try:
-            raw = translator_fn(clue_prompt, schema_base)
+            raw_batch = batch_fn(prompts, schema_base)
         except Exception as exc:
             return None, {
                 "code": "per_clue_translator_exception",
-                "message": f"cid {cid}: {exc}",
-                "details": {"cid": cid},
+                "message": f"batch: {exc}",
+                "details": {"cid": 1},
             }, "", records, calls
-        calls += 1
+        if not isinstance(raw_batch, (list, tuple)) or len(raw_batch) != len(prompts):
+            return None, {
+                "code": "per_clue_translator_exception",
+                "message": "batch translator returned wrong number of outputs",
+                "details": {"expected": len(prompts)},
+            }, "", records, calls
+        batch_outputs = list(raw_batch)
+        calls += len(prompts)
+    for offset, cid in enumerate(range(1, len(header.clues) + 1)):
+        clue_prompt = prompts[offset]
+        if batch_outputs is not None:
+            raw = batch_outputs[offset]
+        else:
+            try:
+                raw = translator_fn(clue_prompt, schema_base)
+            except Exception as exc:
+                return None, {
+                    "code": "per_clue_translator_exception",
+                    "message": f"cid {cid}: {exc}",
+                    "details": {"cid": cid},
+                }, "", records, calls
+            calls += 1
         obj, parse_err = parse_translator_output(raw)
         if parse_err is not None or obj is None:
             return None, {

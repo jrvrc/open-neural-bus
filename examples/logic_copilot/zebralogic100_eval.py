@@ -225,6 +225,7 @@ def _run_copilot_case(
     no_think: bool,
     lora_enabled: bool,
     translation_mode: str = "per_clue",
+    batch_per_clue: bool = True,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     try:
         header = translation.parse_puzzle_header(puzzle.prompt)
@@ -298,6 +299,52 @@ def _run_copilot_case(
         return _translator
 
     translator_fn = _make_translator("initial")
+    if batch_per_clue:
+        def _batch_translator(
+            prompts: Sequence[str],
+            schema_arg: Mapping[str, Any],
+            *,
+            temperature: float = 0.0,
+        ) -> List[str]:
+            schema_dict = copy.deepcopy(dict(schema_arg))
+            g0 = time.perf_counter()
+            g_info = backend.precompile(schema=schema_dict)
+            g_wall = (time.perf_counter() - g0) * 1000.0
+            results = bm._decode_constrained_ast_batch(
+                model,
+                tokenizer,
+                backend,
+                [str(p) for p in prompts],
+                schema=schema_dict,
+                max_new_tokens=max_new_tokens,
+                device=device,
+                no_think=no_think,
+                temperature=float(temperature),
+            )
+            n_prompts = len(prompts)
+            for j, res in enumerate(results):
+                res["tag"] = "initial"
+                if j == 0:
+                    res["grammar_compile_ms"] = float(
+                        g_info.get("compile_ms", 0.0) or 0.0
+                    )
+                    res["grammar_precompile_ms"] = float(
+                        g_info.get(
+                            "precompile_ms", g_info.get("total_ms", 0.0)
+                        ) or 0.0
+                    )
+                    res["grammar_precompile_wall_ms"] = float(g_wall)
+                else:
+                    res["grammar_compile_ms"] = 0.0
+                    res["grammar_precompile_ms"] = 0.0
+                    res["grammar_precompile_wall_ms"] = 0.0
+                res["grammar_cached"] = bool(g_info.get("cached", False))
+                res["batch_size"] = int(n_prompts)
+                res["batch_leader"] = bool(j == 0)
+                translator_calls.append(res)
+            return [str(res["text"]) for res in results]
+
+        translator_fn.batch = _batch_translator
     repair_translator = _make_translator("repair")
     t_case = time.perf_counter()
     decision = controller.run(
@@ -353,6 +400,17 @@ def _run_copilot_case(
     )
     initial_tokens = sum(int(c.get("generated_tokens", 0)) for c in initial_calls)
     repair_tokens = sum(int(c.get("generated_tokens", 0)) for c in repair_calls)
+    initial_batch_sizes = [
+        int(c.get("batch_size", 1)) for c in initial_calls
+    ] or [1]
+    per_clue_batching = {
+        "enabled": bool(batch_per_clue),
+        "batch_calls": int(sum(
+            1 for c in initial_calls if c.get("batch_leader")
+        )),
+        "initial_calls": int(len(initial_calls)),
+        "max_batch_size": int(max(initial_batch_sizes)),
+    }
     dynamic_grammar_ms = float(initial_grammar_wall_ms) + sum(
         float(c.get("grammar_precompile_wall_ms", 0.0)) for c in translator_calls
     )
@@ -426,6 +484,7 @@ def _run_copilot_case(
         "total_tokens_per_clue_mean": float(total_tokens_per_clue_mean),
         "decode_refresh_ms": float(decode_refresh_ms),
         "decode_refresh_reused_shared_prefill": bool(decode_refresh_reused),
+        "per_clue_batching": per_clue_batching,
         "per_clue_accuracy": per_clue_metrics,
         "clue_outcomes": clue_outcomes,
         "dynamic_grammar_ms": dynamic_grammar_ms,
@@ -504,6 +563,7 @@ def run_eval(
     baseline_max_new_tokens: int = 384,
     no_think: bool = False,
     idle_checks: bool = True,
+    batch_per_clue: bool = True,
     max_loop_seconds: float = 2760.0,
     commit_fn: Optional[Callable[[], None]] = None,
     bundle_root: str | Path = HERE,
@@ -649,6 +709,7 @@ def run_eval(
                     max_new_tokens=max_new_tokens,
                     no_think=no_think,
                     lora_enabled=bool(lora_info.get("enabled")),
+                    batch_per_clue=bool(batch_per_clue),
                 )
                 elapsed_case = time.perf_counter() - t_case0
                 log(
@@ -848,6 +909,7 @@ def run_eval(
         elapsed_sec=round(time.time() - started, 2),
         checkpoint_path=str(checkpoint),
         max_loop_seconds=max_loop_seconds,
+        batch_per_clue=bool(batch_per_clue),
     )
     return report
 
@@ -873,6 +935,7 @@ def _aggregate_report(
     elapsed_sec: float,
     checkpoint_path: str,
     max_loop_seconds: float,
+    batch_per_clue: bool = True,
 ) -> Dict[str, Any]:
     per_case = list(ordered_cases)
     baseline_rows = {
@@ -1218,11 +1281,43 @@ def _aggregate_report(
             "cases": rows,
         }
 
+    batch_calls_total = int(sum(
+        int((case.get("per_clue_batching") or {}).get("batch_calls", 0))
+        for case in per_case
+    ))
+    initial_calls_total = int(sum(
+        int((case.get("per_clue_batching") or {}).get("initial_calls", 0))
+        for case in per_case
+    ))
+    max_batch_total = int(max(
+        [
+            int((case.get("per_clue_batching") or {}).get("max_batch_size", 1))
+            for case in per_case
+        ]
+        or [1]
+    ))
+    batched_puzzles = int(sum(
+        1
+        for case in per_case
+        if int((case.get("per_clue_batching") or {}).get("batch_calls", 0)) > 0
+    ))
+    per_clue_batching = {
+        "enabled": bool(batch_per_clue),
+        "batched_puzzles": batched_puzzles,
+        "batch_calls": batch_calls_total,
+        "initial_clue_calls": initial_calls_total,
+        "mean_batch_size": (
+            initial_calls_total / max(1, batch_calls_total)
+        ),
+        "max_batch_size": max_batch_total,
+    }
     translator_label = (
         "qwen_constrained_json_xgrammar_per_clue_unmerged_lora"
         if translator == "model" and lora_info.get("enabled")
         else ("qwen_constrained_json_xgrammar_per_clue_micro" if translator == "model" else "oracle_template_gold_ast")
     )
+    if translator == "model" and batch_per_clue:
+        translator_label += "_scatter_batch"
     grammar_precompile = {
         "precompiled": bool(base_precompile.get("ok", False)),
         "mode": "per_clue_dynamic_enum",
@@ -1241,6 +1336,7 @@ def _aggregate_report(
         "no_think": bool(no_think),
         "translator": translator_label,
         "translation_mode": "per_clue" if translator == "model" else None,
+        "per_clue_batching": per_clue_batching,
         "model_translation": translator == "model",
         "unmerged_lora": dict(lora_info),
         "idle_drift": dict(idle_drift),
@@ -1282,6 +1378,7 @@ def _aggregate_report(
             },
             "repair_diversity": repair_diversity,
             "repair_outcomes": repair_outcomes,
+            "per_clue_batching": per_clue_batching,
             "per_clue_accuracy": per_clue_accuracy,
             "by_entity_mode": {k: by_entity_mode[k] for k in sorted(by_entity_mode)},
             "repair_clue_outcomes": repaired_outcomes,
@@ -1297,6 +1394,7 @@ def _aggregate_report(
             "elapsed_sec": elapsed_sec,
             "checkpoint_path": checkpoint_path,
             "wall_budget_seconds": float(max_loop_seconds),
+            "batch_per_clue": bool(batch_per_clue),
             "cot_stratified_ids": sorted(cot_strat),
         },
     }
@@ -1323,6 +1421,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--max-new-tokens", type=int, default=512)
     parser.add_argument("--baseline-max-new-tokens", type=int, default=384)
     parser.add_argument("--no-think", action="store_true")
+    parser.add_argument("--batch-per-clue", dest="batch_per_clue", action="store_true", default=True)
+    parser.add_argument("--no-batch-per-clue", dest="batch_per_clue", action="store_false")
     parser.add_argument("--max-loop-seconds", type=float, default=2760.0)
     parser.add_argument("--out-json", default=str(HERE / "eval" / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.json"))
     parser.add_argument("--out-jsonl", default=str(HERE / "eval" / "benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.cases.jsonl"))
@@ -1349,6 +1449,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         baseline_max_new_tokens=args.baseline_max_new_tokens,
         no_think=bool(args.no_think),
         idle_checks=args.translator == "model",
+        batch_per_clue=bool(args.batch_per_clue),
         max_loop_seconds=float(args.max_loop_seconds),
     )
     out_json = Path(args.out_json)

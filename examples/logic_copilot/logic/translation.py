@@ -241,7 +241,8 @@ _CATEGORY_HINT_WORDS: Dict[str, Tuple[str, ...]] = {
     "pet": ("pet", "has", "owns"),
     "animal": ("animal", "keeps", "keeper", "lover", "owner"),
     "mother": ("mother",),
-    "children": ("child", "children", "mother"),
+    "children": ("child", "children", "mother", "father", "parent", "named"),
+    "child": ("child", "children", "mother", "father", "parent", "named"),
     "birthday": ("birthday", "born"),
     "phonemodel": ("phone", "uses"),
     "carmodel": ("car", "owns", "drives"),
@@ -253,12 +254,22 @@ _CATEGORY_HINT_WORDS: Dict[str, Tuple[str, ...]] = {
     "drink": ("drink", "drinks", "drinker"),
     "food": ("food", "eats", "eating", "eater", "loves"),
     "flower": ("flower", "flowers", "bouquet", "vase", "arrangement"),
-    "vacation": ("vacation", "trip", "break", "retreat"),
-    "education": ("degree", "diploma", "school", "education"),
-    "height": ("height", "tall", "short"),
-    "cigar": ("smokes", "smoker", "cigar"),
+    "vacation": (
+        "vacation", "vacations", "trip", "trips", "break", "breaks",
+        "retreat", "retreats",
+    ),
+    "education": ("degree", "diploma", "credential", "school", "education"),
+    "height": ("height", "tall", "short", "stature", "build"),
+    "cigar": ("smokes", "smoker", "cigar", "partial"),
     "housestyle": ("house", "home", "style"),
-    "smoothie": ("smoothie",),
+    "smoothie": ("smoothie", "smoothies"),
+    "animal": ("animal", "owner", "enthusiast", "lover", "keeper", "keeps"),
+    "pet": ("pet", "owns", "has"),
+    "child": ("child", "children", "mother", "father", "parent", "named"),
+    "color": ("color", "house", "loves", "favorite"),
+    "haircolor": ("hair",),
+    "musicgenre": ("music", "loves", "prefers", "fan"),
+    "bookgenre": ("book", "books", "reads", "genre"),
 }
 
 
@@ -348,15 +359,119 @@ def is_entity_grounded_in_clue(entity: str, clue: str) -> bool:
     return _value_matches_tokens(value, _tokenize_text(clue))
 
 
-def _category_cue_tokens(header: PuzzleHeader, cat: CategorySpec) -> List[str]:
+def _category_strong_cue_tokens(header: PuzzleHeader, cat: CategorySpec) -> List[str]:
+    """Category-name/display cues (stronger than generic verb hints)."""
+    if _norm_key(cat.name) == "haircolor" or _norm_key(cat.display_name) == "haircolor":
+        return ["hair"]
     words: List[str] = []
     # Split CamelCase display names (HairColor -> Hair Color).
     display_spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", cat.display_name)
     for source in (cat.name, display_spaced):
         words.extend(_tokenize_text(source))
-    for key in (cat.name, _norm_key(cat.display_name)):
-        words.extend(_CATEGORY_HINT_WORDS.get(key, ()))
     return words
+
+
+def _category_cue_tokens(header: PuzzleHeader, cat: CategorySpec) -> List[str]:
+    words = list(_category_strong_cue_tokens(header, cat))
+    for key in (cat.name, _norm_key(cat.display_name)):
+        for word in _CATEGORY_HINT_WORDS.get(key, ()):
+            if word not in words:
+                words.append(word)
+    return words
+
+
+def _value_match_detail(
+    value: str,
+    clue_tokens: Sequence[str],
+) -> Tuple[List[int], int]:
+    """Ordered clue-token indices matching ``value`` tokens + exact-hit count.
+
+    Multi-token values match sequentially (so ``blue master`` anchors its
+    ``master`` token after ``blue`` rather than reusing an earlier mention).
+    Exact canonical token matches are preferred over fuzzy stem matches.
+    """
+    value_tokens = _tokenize_text(value)
+    if not value_tokens or not clue_tokens:
+        return [], 0
+    clue_canon = [_canonical_token(t) for t in clue_tokens]
+    out: List[int] = []
+    exact_hits = 0
+    start = 0
+    for vtoken in value_tokens:
+        cv = _canonical_token(vtoken)
+        exact_idx: Optional[int] = None
+        for idx in range(start, len(clue_tokens)):
+            if clue_canon[idx] == cv:
+                exact_idx = idx
+                break
+        if exact_idx is not None:
+            out.append(exact_idx)
+            exact_hits += 1
+            start = exact_idx + 1
+            continue
+        found: Optional[int] = None
+        for idx in range(start, len(clue_tokens)):
+            if _token_matches(vtoken, clue_tokens[idx]):
+                found = idx
+                break
+        if found is None:
+            return [], 0
+        out.append(found)
+        start = found + 1
+    return out, exact_hits
+
+
+def _value_match_positions(
+    value: str,
+    clue_tokens: Sequence[str],
+) -> List[int]:
+    return _value_match_detail(value, clue_tokens)[0]
+
+
+def _drop_contained_candidates(
+    matched: Sequence[Mapping[str, Any]],
+) -> List[Mapping[str, Any]]:
+    """Drop less-specific candidates subsumed by a longer match.
+
+    Example: clue "very short" matches both ``short`` and ``very short``;
+    ``doctorate`` matches both ``doctor`` and ``doctorate``; ``boba tea``
+    matches both ``tea`` and ``boba tea``.  Keep only the longest/most specific
+    candidate when the shorter match occupies the same clue span.
+    """
+    keep: List[Mapping[str, Any]] = []
+    for i, item in enumerate(matched):
+        pos_i = set(int(p) for p in item["positions"])
+        if not pos_i:
+            continue
+        tok_i = _tokenize_text(str(item["value"]))
+        key_i = (
+            int(item.get("exact_hits", 0)),
+            len(tok_i),
+            len(_norm_text(str(item["value"]))),
+        )
+        drop = False
+        for j, other in enumerate(matched):
+            if i == j:
+                continue
+            pos_j = set(int(p) for p in other["positions"])
+            if not pos_j:
+                continue
+            if pos_i < pos_j:
+                drop = True
+                break
+            if pos_i == pos_j:
+                tok_j = _tokenize_text(str(other["value"]))
+                key_j = (
+                    int(other.get("exact_hits", 0)),
+                    len(tok_j),
+                    len(_norm_text(str(other["value"]))),
+                )
+                if key_j > key_i:
+                    drop = True
+                    break
+        if not drop:
+            keep.append(item)
+    return keep
 
 
 def matched_entity_candidates(header: PuzzleHeader, clue: str) -> List[str]:
@@ -364,60 +479,116 @@ def matched_entity_candidates(header: PuzzleHeader, clue: str) -> List[str]:
 
     Matching is case-insensitive and tolerant of punctuation, simple English
     plurals/verb inflections, token stems, and a small set of month/nationality
-    aliases.  Output ordering follows the puzzle entity table so prompts are
-    deterministic between synthetic training and inference.
+    aliases.  Candidate order follows first mention in the clue (ties keep the
+    puzzle entity-table order), matching the canonical ``a``/``b`` operand
+    order (first-mentioned entity is ``a``).  Less-specific substring matches
+    (``short`` inside ``very short``, ``tea`` inside ``boba tea``) are dropped
+    when a longer candidate covers the same clue tokens.
     """
     clue_tokens = _tokenize_text(clue)
     if not clue_tokens:
         return []
     mode = header.entity_mode()
-    matched: List[Tuple[CategorySpec, str, str]] = []
+    matched: List[Dict[str, Any]] = []
+    order = 0
     for cat in header.categories:
         for value in cat.values:
-            if _value_matches_tokens(value, clue_tokens):
-                matched.append((
-                    cat,
-                    value,
-                    f"{cat.display_name}:{value}" if mode == "pair" else value,
-                ))
+            positions, exact_hits = _value_match_detail(value, clue_tokens)
+            if not positions:
+                continue
+            matched.append({
+                "category": cat,
+                "value": value,
+                "rendered": (
+                    f"{cat.display_name}:{value}" if mode == "pair" else value
+                ),
+                "positions": positions,
+                "exact_hits": exact_hits,
+                "order": order,
+            })
+            order += 1
     if mode == "pair" and matched:
         # Disambiguate identical values across categories with category cues
-        # present in the clue (e.g. "hair" for HairColor, "loves" for Color).
-        by_value: Dict[str, List[Tuple[CategorySpec, str, str]]] = {}
+        # present in the clue (e.g. "hair" for HairColor, "pet" vs "owner" for
+        # Pet vs Animal).  When multiple categories have cues (e.g. "keeps a
+        # pet bird"), prefer the cue closest to the value mention.
+        by_value: Dict[str, List[Dict[str, Any]]] = {}
         for item in matched:
-            by_value.setdefault(item[1], []).append(item)
-        filtered: List[Tuple[CategorySpec, str, str]] = []
+            by_value.setdefault(str(item["value"]), []).append(item)
+        filtered: List[Dict[str, Any]] = []
         canonical_clue = {_canonical_token(t) for t in clue_tokens}
         for value, items in by_value.items():
             if len(items) <= 1:
                 filtered.extend(items)
                 continue
-            cue_hits = []
+            cue_scored: List[Tuple[int, int, Dict[str, Any]]] = []
             for item in items:
-                cat = item[0]
-                cue_tokens = _category_cue_tokens(header, cat)
-                if any(
-                    _token_matches(ct, word)
-                    for ct in clue_tokens
-                    for word in cue_tokens
-                ):
-                    cue_hits.append(item)
-            if cue_hits:
-                filtered.extend(cue_hits)
+                cat = item["category"]
+                strong_tokens = _category_strong_cue_tokens(header, cat)
+                strong_positions = [
+                    idx
+                    for idx, ct in enumerate(clue_tokens)
+                    if any(_token_matches(ct, word) for word in strong_tokens)
+                ]
+                if strong_positions:
+                    hit_positions = strong_positions
+                    strong_flag = 1
+                else:
+                    cue_tokens = _category_cue_tokens(header, cat)
+                    hit_positions = [
+                        idx
+                        for idx, ct in enumerate(clue_tokens)
+                        if any(_token_matches(ct, word) for word in cue_tokens)
+                    ]
+                    strong_flag = 0
+                if not hit_positions:
+                    continue
+                value_positions = [int(p) for p in item["positions"]]
+                dist = min(
+                    abs(hit - vpos)
+                    for hit in hit_positions
+                    for vpos in value_positions
+                )
+                cue_scored.append((strong_flag, dist, item))
+            if cue_scored:
+                best_strong = max(s for s, _, _ in cue_scored)
+                pool = [
+                    (d, item) for s, d, item in cue_scored if s == best_strong
+                ]
+                best_dist = min(d for d, _ in pool)
+                filtered.extend(
+                    item for d, item in pool if d == best_dist
+                )
                 continue
             # Generic fallbacks for common ZebraLogic duplicate pairs.
-            cat_names = {it[0].name for it in items}
+            cat_names = {
+                _norm_key(str(it["category"].name)) for it in items
+            }
             if {"name", "children"} <= cat_names and not (
-                {"child", "children"} & canonical_clue
+                {"child", "children", "mother", "father", "parent"} & canonical_clue
             ):
-                filtered.extend(it for it in items if it[0].name == "name")
+                filtered.extend(
+                    it for it in items
+                    if _norm_key(str(it["category"].name)) == "name"
+                )
             elif {"color", "haircolor"} <= cat_names and "hair" not in canonical_clue:
-                filtered.extend(it for it in items if it[0].name == "color")
+                filtered.extend(
+                    it for it in items
+                    if _norm_key(str(it["category"].name)) == "color"
+                )
             else:
                 filtered.extend(items)
         matched = filtered
+    matched = _drop_contained_candidates(matched)
+    matched.sort(
+        key=lambda item: (
+            min(int(p) for p in item["positions"]),
+            int(item["order"]),
+        )
+    )
     out: List[str] = []
-    for _cat, _value, rendered in matched:
+    for item in matched:
+        rendered = str(item["rendered"])
         if rendered not in out:
             out.append(rendered)
     return out
@@ -1289,18 +1460,24 @@ def build_shared_clue_prefix(header: PuzzleHeader) -> str:
         entity_rule = 'exact "Category:value"'
     lines.extend([
         'Translate ONE clue to JSON {"constraints":[{"op":...,"a":...,"b":...,"k":...}]} (no cid).',
-        f"a,b = {entity_rule}; a=subject, b=object after of/from (never swap). Positions 1..N.",
-        "ops: same_entity=same house; not_same_entity=different houses; adjacent=next to; "
+        f"a,b = {entity_rule}; a=subject/first-mentioned entity, b=second-mentioned entity "
+        "(after of/from, or the other clause); never swap, even when b is a Name. Positions 1..N.",
+        "ops: same_entity=same house (identity: 'X is Y', 'X is the person who ...', 'the person who ... is X' "
+        "=> same_entity, never at_house_1_based unless a house number/ordinal is given); "
+        "not_same_entity=different houses; adjacent=next to; "
         "anywhere_left_of=left of; anywhere_right_of=right of; immediately_left_of=directly left; "
-        "immediately_right_of=directly right; distance_eq k=exactly k apart ('m houses between'=>k=m+1); "
+        "immediately_right_of=directly right; distance_eq k=exactly k apart "
+        "('one house between'=>k=2, 'two houses between'=>k=3, i.e. k=m+1); "
         "at_house_1_based k=house k; not_at_house_1_based k=not house k.",
         "phrases: with=same_entity; not with/does not=not_same_entity; neighbors/beside/adjacent=adjacent; "
-        "somewhere=anywhere_*; immediately/directly=immediately_*; first=1,last=N; "
+        "somewhere to the left/right, before=anywhere_left_of, after=anywhere_right_of (never immediately_* "
+        "without immediately/directly); immediately/directly=immediately_*; first=1,last=N; "
         "k positions away/apart=distance_eq k.",
         "Descriptive clues: 'the person who uses/owns/keeps/loves/whose ...' names an attribute VALUE, "
-        "not a Name. Use the 'Matched candidates in clue' hint; if the hint is empty or incomplete, "
-        "fall back to the full entity table above. 'is not in the Nth house'/'does not live in house N' "
-        "= not_at_house_1_based (k=N), never not_same_entity; 'is not with'/'does not <verb>' = not_same_entity.",
+        "not a Name. Use the 'Matched candidates in clue' hint (ordered by first mention); if the hint is "
+        "empty or incomplete, fall back to the full entity table above. 'is not in the Nth house'/'does not "
+        "live in house N' = not_at_house_1_based (k=N), never not_same_entity; 'is not with'/'does not <verb>' "
+        "= not_same_entity.",
     ])
     return "\n".join(lines)
 

@@ -496,6 +496,261 @@ def _decode_constrained_ast(
     }
 
 
+def _decode_constrained_ast_batch(
+    model: Any,
+    tokenizer: Any,
+    backend: Any,
+    prompts: Sequence[str],
+    *,
+    schema: Optional[Mapping[str, Any]] = None,
+    max_new_tokens: int,
+    device: str,
+    no_think: bool = False,
+    temperature: float = 0.0,
+) -> List[Dict[str, Any]]:
+    """Batched per-clue constrained decoding (Scatter [M]) with parity.
+
+    All ``M`` clue prompts for one puzzle are rendered with the same chat
+    template, tokenized, left-padded with an explicit attention mask, and
+    prefilled in one frozen-host forward.  Decode keeps one active unmerged
+    Layer-L LoRA adapter for all rows and one XGrammar matcher state per row
+    (``ConstrainedJSONBackend.mask_logits_batch``); positions are derived
+    from the attention mask so padding never shifts RoPE or schema property
+    order.  A single prompt or sampling temperature delegates to the exact
+    verified batch=1 path for bit-identical parity.
+    """
+    prompt_list = [str(p) for p in prompts]
+    if not prompt_list:
+        return []
+    if len(prompt_list) == 1 or float(temperature or 0.0) > 0.0:
+        return [
+            _decode_constrained_ast(
+                model,
+                tokenizer,
+                backend,
+                prompt,
+                schema=schema,
+                max_new_tokens=max_new_tokens,
+                device=device,
+                no_think=no_think,
+                temperature=float(temperature or 0.0),
+            )
+            for prompt in prompt_list
+        ]
+    rendered_list = [
+        render_chat_prompt(
+            tokenizer,
+            prompt,
+            use_chat_template=True,
+            enable_thinking=False if no_think else None,
+        )
+        for prompt in prompt_list
+    ]
+    id_lists: List[List[int]] = []
+    for rendered in rendered_list:
+        enc = tokenizer(rendered, add_special_tokens=False)
+        ids = enc.input_ids if hasattr(enc, "input_ids") else enc["input_ids"]
+        if ids and isinstance(ids[0], list):
+            ids = ids[0]
+        ids_list = [int(x) for x in ids]
+        if not ids_list:
+            # Empty prompt edge case: delegate to single path.
+            return [
+                _decode_constrained_ast(
+                    model, tokenizer, backend, prompt,
+                    schema=schema, max_new_tokens=max_new_tokens,
+                    device=device, no_think=no_think,
+                    temperature=float(temperature or 0.0),
+                )
+                for prompt in prompt_list
+            ]
+        id_lists.append(ids_list)
+    batch = len(id_lists)
+    max_len = max(len(ids) for ids in id_lists)
+    pad_id_raw = getattr(tokenizer, "pad_token_id", None)
+    if pad_id_raw is None:
+        pad_id_raw = getattr(tokenizer, "eos_token_id", 0)
+    pad_id = int(pad_id_raw if pad_id_raw is not None else 0)
+    input_ids = torch.full(
+        (batch, max_len), pad_id, dtype=torch.long, device=device
+    )
+    attention_mask = torch.zeros(
+        (batch, max_len), dtype=torch.long, device=device
+    )
+    for row, ids in enumerate(id_lists):
+        start = max_len - len(ids)
+        input_ids[row, start:] = torch.tensor(ids, dtype=torch.long, device=device)
+        attention_mask[row, start:] = 1
+    active_schema = (
+        copy.deepcopy(dict(schema))
+        if schema is not None
+        else ast_schema.build_logic_ast_schema()
+    )
+    is_composed = hasattr(backend, "begin_decode") and hasattr(backend, "prefill")
+    backend.activate(route_tag="PHASE_SCHEDULE", schema=active_schema)
+    t0 = time.perf_counter()
+    prefill_ms = 0.0
+    decode_refresh_ms = 0.0
+    decode_refresh_reused = False
+    backend_ms = 0.0
+    generated: List[List[int]] = [[] for _ in range(batch)]
+    finished_flags = [False for _ in range(batch)]
+    try:
+        with torch.inference_mode():
+            t_b0 = time.perf_counter()
+            if is_composed:
+                t_p0 = time.perf_counter()
+                out = backend.prefill(
+                    model,
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    use_cache=True,
+                )
+                prefill_ms = (time.perf_counter() - t_p0) * 1000.0
+                t_refresh0 = time.perf_counter()
+                backend.begin_decode(has_prefill_cache=True)
+                past = out.past_key_values
+                cropped = (
+                    crop_past_key_values(past, max_len - 1)
+                    if max_len > 1
+                    else None
+                )
+                if cropped is not None:
+                    last_positions = (
+                        attention_mask.sum(dim=-1, keepdim=True) - 1
+                    ).clamp_min(0)
+                    out = model(
+                        input_ids=input_ids[:, -1:],
+                        attention_mask=attention_mask,
+                        position_ids=last_positions,
+                        past_key_values=cropped,
+                        use_cache=True,
+                    )
+                    past = out.past_key_values
+                    logits = out.logits[:, -1, :]
+                    decode_refresh_reused = True
+                else:
+                    out = model(
+                        input_ids=input_ids,
+                        attention_mask=attention_mask,
+                        use_cache=True,
+                    )
+                    past = out.past_key_values
+                    logits = out.logits[:, -1, :]
+                decode_refresh_ms = (time.perf_counter() - t_refresh0) * 1000.0
+            else:
+                out = model(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    use_cache=True,
+                )
+                prefill_ms = (time.perf_counter() - t_b0) * 1000.0
+                past = out.past_key_values
+                logits = out.logits[:, -1, :]
+            eos_ids = (
+                {int(tokenizer.eos_token_id)}
+                if tokenizer.eos_token_id is not None
+                else set()
+            )
+            current_mask = attention_mask
+            for _ in range(int(max_new_tokens)):
+                active_rows = [
+                    r for r in range(batch) if not finished_flags[r]
+                ]
+                if not active_rows:
+                    break
+                mask_fn = getattr(backend, "mask_logits_batch", None)
+                if callable(mask_fn):
+                    masked = mask_fn(
+                        logits,
+                        prefix_ids_batch=[list(g) for g in generated],
+                        finished_batch=list(finished_flags),
+                    )
+                else:
+                    masked = logits.clone()
+                    for r in active_rows:
+                        row_masked = backend.mask_logits(
+                            logits[r : r + 1, :],
+                            prefix_ids=list(generated[r]),
+                        )
+                        masked[r : r + 1, :] = row_masked
+                tokens = masked.argmax(dim=-1)
+                for r in range(batch):
+                    if finished_flags[r]:
+                        continue
+                    token = int(tokens[r].item())
+                    if token in eos_ids:
+                        finished_flags[r] = True
+                        continue
+                    generated[r].append(token)
+                    accept_row = getattr(backend, "accept_token_row", None)
+                    if callable(accept_row):
+                        accept_row(r, token)
+                    else:
+                        backend.accept_token(token)
+                    text_r = tokenizer.decode(
+                        generated[r], skip_special_tokens=True
+                    )
+                    if backend.is_valid_output(text_r, schema=active_schema):
+                        finished_flags[r] = True
+                if all(finished_flags):
+                    break
+                next_ids = torch.full(
+                    (batch, 1), pad_id, dtype=torch.long, device=device
+                )
+                for r in range(batch):
+                    if not finished_flags[r]:
+                        next_ids[r, 0] = int(tokens[r].item())
+                next_positions = current_mask.sum(dim=-1, keepdim=True)
+                current_mask = torch.cat(
+                    [
+                        current_mask,
+                        torch.ones(
+                            (batch, 1),
+                            dtype=current_mask.dtype,
+                            device=device,
+                        ),
+                    ],
+                    dim=1,
+                )
+                out = model(
+                    input_ids=next_ids,
+                    attention_mask=current_mask,
+                    position_ids=next_positions,
+                    past_key_values=past,
+                    use_cache=True,
+                )
+                past = out.past_key_values
+                logits = out.logits[:, -1, :]
+            backend_ms = (time.perf_counter() - t_b0) * 1000.0
+    finally:
+        backend.deactivate()
+    results: List[Dict[str, Any]] = []
+    n_rows = max(1, batch)
+    for row in range(batch):
+        text = (
+            tokenizer.decode(generated[row], skip_special_tokens=True)
+            if generated[row]
+            else ""
+        )
+        finished = bool(finished_flags[row])
+        if not finished and text:
+            finished = bool(backend.is_valid_output(text, schema=active_schema))
+        results.append({
+            "text": text,
+            "generated_tokens": len(generated[row]),
+            "prefill_ms": float(prefill_ms) / n_rows,
+            "decode_ms": float(backend_ms) / n_rows,
+            "decode_refresh_ms": float(decode_refresh_ms) / n_rows,
+            "decode_refresh_reused_shared_prefill": bool(decode_refresh_reused),
+            "finished": bool(finished),
+            "prompt_tokens": int(len(id_lists[row])),
+            "temperature": 0.0,
+            "batch_size": int(batch),
+        })
+    return results
+
+
 def _gold_compact_nodes(puzzle: Any, header: Any) -> List[Dict[str, Any]]:
     nodes: List[Dict[str, Any]] = []
     for constraint in puzzle.gold_ast["constraints"]:

@@ -279,9 +279,19 @@ class ComposedBackend(ExecutionBackend):
     def mask_logits(self, logits: torch.Tensor, **kwargs: Any) -> torch.Tensor:
         return self._constraint().mask_logits(logits, **kwargs)
 
+    def mask_logits_batch(self, logits: torch.Tensor, **kwargs: Any) -> torch.Tensor:
+        fn = getattr(self._constraint(), "mask_logits_batch", None)
+        if callable(fn):
+            return fn(logits, **kwargs)
+        return logits
+
     def accept_token(self, token_id: int) -> bool:
         fn = getattr(self._constraint(), "accept_token", None)
         return bool(fn(int(token_id))) if callable(fn) else True
+
+    def accept_token_row(self, row: int, token_id: int) -> bool:
+        fn = getattr(self._constraint(), "accept_token_row", None)
+        return bool(fn(int(row), int(token_id))) if callable(fn) else True
 
     def set_prefix_text(self, text: str) -> None:
         fn = getattr(self._constraint(), "set_prefix_text", None)

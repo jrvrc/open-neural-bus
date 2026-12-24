@@ -931,6 +931,7 @@ class ConstrainedJSONBackend(ExecutionBackend):
         self._catalog: Optional[_VocabCatalog] = None
         self._prefix_text: str = ""
         self._last_accept_id: Optional[int] = None
+        self._row_masks: Dict[int, Any] = {}
 
     # -- schema / activation -------------------------------------------------
     def build_turn_schema(
@@ -958,6 +959,7 @@ class ConstrainedJSONBackend(ExecutionBackend):
         self.schema = built
         self.grammar = JSONSchemaPrefixGrammar(built)
         self._prefix_text = ""
+        self._row_masks = {}
         self.active = True
         self._active_turn_tag = turn_tag if turn_tag is not None else route_tag
         if self.provider == "xgrammar" and self.tokenizer is not None:
@@ -974,6 +976,7 @@ class ConstrainedJSONBackend(ExecutionBackend):
         self._native_mask = None
         self._prefix_text = ""
         self._last_accept_id = None
+        self._row_masks = {}
         super().deactivate()
 
     # -- token masking -------------------------------------------------------
@@ -1036,6 +1039,150 @@ class ConstrainedJSONBackend(ExecutionBackend):
             self._native_mask.accept(int(token_id))
         self._last_accept_id = int(token_id)
         return True
+
+    def _decode_prefix_ids(self, prefix_ids: Sequence[int]) -> str:
+        if not prefix_ids:
+            return ""
+        if self.tokenizer is not None:
+            try:
+                return self.tokenizer.decode(
+                    list(prefix_ids), skip_special_tokens=False
+                )
+            except TypeError:
+                return self.tokenizer.decode(list(prefix_ids))
+        catalog = self._get_catalog()
+        return "".join(
+            catalog.id_to_text.get(int(tid), "")
+            for tid in prefix_ids
+            if int(tid) not in catalog.eos_ids
+        )
+
+    def accept_token_row(self, row: int, token_id: int) -> bool:
+        """Advance the per-sequence grammar state for batched decoding."""
+        if not self.active:
+            return True
+        mask = self._row_masks.get(int(row))
+        if mask is not None:
+            mask.accept(int(token_id))
+        self._last_accept_id = int(token_id)
+        return True
+
+    def mask_logits_batch(
+        self,
+        logits: torch.Tensor,
+        *,
+        prefix_ids_batch: Sequence[Sequence[int]],
+        finished_batch: Optional[Sequence[bool]] = None,
+    ) -> torch.Tensor:
+        """Per-sequence constrained logits masking for a padded decode batch.
+
+        Each row owns an independent XGrammar ``GrammarMatcher`` (compiled
+        grammar reused from process cache); their bitmasks are filled into one
+        ``[B, vocab]`` bitmask and applied together.  Finished rows are left
+        untouched.  Inactive returns the exact logits object (idle bypass).
+        """
+        if not self.active or self.grammar is None:
+            return logits
+        if logits.dim() == 1:
+            squeeze = True
+            logits_2d = logits.unsqueeze(0)
+        else:
+            squeeze = False
+            logits_2d = logits
+        batch = int(logits_2d.shape[0])
+        if len(prefix_ids_batch) != batch:
+            raise BackendError(
+                f"prefix_ids_batch length {len(prefix_ids_batch)} != batch {batch}"
+            )
+        active_rows = [
+            row
+            for row in range(batch)
+            if not (
+                finished_batch is not None
+                and row < len(finished_batch)
+                and bool(finished_batch[row])
+            )
+        ]
+        if not active_rows:
+            return logits
+        vocab = int(logits_2d.shape[-1])
+        if isinstance(self._native_mask, _XGrammarMask):
+            row_masks: List[_XGrammarMask] = []
+            native_ok = True
+            for row in active_rows:
+                rm = self._row_masks.get(row)
+                if rm is None:
+                    rm = _XGrammarMask(self.schema or {}, self.tokenizer)
+                    self._row_masks[row] = rm
+                if not rm._ensure():
+                    native_ok = False
+                    break
+                row_masks.append(rm)
+            if native_ok and row_masks:
+                xgr = row_masks[0]._xgr
+                grammar_vocab = int(row_masks[0]._grammar_vocab_size or vocab)
+                grammar_vocab = max(1, min(grammar_vocab, vocab))
+                alloc = getattr(xgr, "allocate_token_bitmask", None)
+                if callable(alloc):
+                    bitmask = alloc(len(active_rows), grammar_vocab)
+                else:  # pragma: no cover - older xgrammar fallback
+                    bitmask = torch.full(
+                        (
+                            len(active_rows),
+                            max(1, (grammar_vocab + 31) // 32),
+                        ),
+                        -1,
+                        dtype=torch.int32,
+                        device=logits_2d.device,
+                    )
+                for j, rm in enumerate(row_masks):
+                    rm._matcher.fill_next_token_bitmask(bitmask, j)
+                bitmask = bitmask.to(logits_2d.device)
+                out = logits_2d.clone()
+                rows = out[active_rows].clone()
+                apply_inplace = getattr(xgr, "apply_token_bitmask_inplace", None)
+                if callable(apply_inplace):
+                    if grammar_vocab < vocab:
+                        sub = rows[:, :grammar_vocab].clone()
+                        apply_inplace(
+                            sub, bitmask, vocab_size=grammar_vocab
+                        )
+                        rows[:, :grammar_vocab] = sub
+                        rows[:, grammar_vocab:] = float("-inf")
+                    else:
+                        apply_inplace(rows, bitmask, vocab_size=vocab)
+                else:
+                    # Manual LSB-first bit unpack fallback (torch 2.5 has no unpackbits).
+                    words = bitmask.to(torch.int64)
+                    shifts = torch.arange(
+                        32, device=words.device, dtype=torch.int64
+                    ).view(1, 1, 32)
+                    bits = (
+                        (words.unsqueeze(-1) >> shifts) & 1
+                    ).reshape(len(active_rows), -1)
+                    allowed = torch.zeros(
+                        (len(active_rows), vocab),
+                        dtype=torch.bool,
+                        device=out.device,
+                    )
+                    allowed[:, :grammar_vocab] = bits[
+                        :, :grammar_vocab
+                    ].bool().to(out.device)
+                    rows = rows.masked_fill(~allowed, float("-inf"))
+                out[active_rows] = rows
+                return out.squeeze(0) if squeeze else out
+        # Builtin/outlines fallback: stateless per-row prefix grammar mask.
+        out = logits_2d.clone()
+        for row in active_rows:
+            full_prefix = self._decode_prefix_ids(prefix_ids_batch[row])
+            mask = self.token_mask(full_prefix, vocab, device=out.device)
+            if not bool(mask.any()):
+                raise BackendError(
+                    "constrained JSON decoder has no valid continuations from "
+                    f"prefix {full_prefix!r}"
+                )
+            out[row] = logits_2d[row].masked_fill(~mask, float("-inf"))
+        return out.squeeze(0) if squeeze else out
 
     def mask_logits(
         self,
