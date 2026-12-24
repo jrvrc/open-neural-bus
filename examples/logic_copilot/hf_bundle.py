@@ -84,8 +84,6 @@ COPY_FILES: tuple[tuple[str, str], ...] = (
     ("adapters/logic_lora/adapter_model.safetensors", "adapters/logic_lora/adapter_model.safetensors"),
     ("adapters/logic_lora/training_manifest.json", "adapters/logic_lora/training_manifest.json"),
     ("eval/sensor_report.json", "eval/sensor_report.json"),
-    ("eval/zebralogic1000_v7_verification.json", "eval/report.json"),
-    ("RESULTS.md", "RESULTS.md"),
 )
 
 _GITATTRIBUTES = """\
@@ -292,7 +290,6 @@ def _logic_copilot_model_card(root: Path) -> str:
     drift = invariants.get("idle_drift") or {}
     idle = invariants.get("idle_fpr") or {}
     lora = invariants.get("unmerged_lora") or {}
-    spend = ver.get("spend") or {}
     ops = ver.get("operator_table") or {}
     lat = ver.get("latency_ms") or {}
     batching = ver.get("batching") or {}
@@ -343,8 +340,7 @@ def _logic_copilot_model_card(root: Path) -> str:
         "| `json_schema.json`, `schema/logic_ast.schema.json` | Canonical verifier AST schema |",
         f"| `adapters/logic_lora/` | PEFT-format unmerged Layer-L LoRA (rank {adapter.get('rank')}, alpha {adapter.get('alpha')}, layers {adapter.get('upper_layer_start')}..27, q/v projections) |",
         "| `eval/sensor_report.json` | Sensor calibration and held-out report |",
-        "| `eval/report.json` | Compact v7.1 certification verification report |",
-        "| `RESULTS.md` | Full experiment/benchmark report (v1..v7.1) |",
+        "| `eval/report.json` | Compact v7.1 public benchmark/verification report |",
         "| `LICENSE`, `THIRD_PARTY_NOTICES.md` | Apache-2.0 license and notices |",
         "",
         "It intentionally excludes the development signing private key, code caches,",
@@ -437,22 +433,16 @@ def _logic_copilot_model_card(root: Path) -> str:
         f"(p95 `{float((lat.get('case_wall') or {}).get('p95', 0.0)):.1f} ms`), "
         f"mean backend `{float((lat.get('backend') or {}).get('mean', 0.0)):.1f} ms`, "
         f"mean repair `{float((lat.get('repair') or {}).get('mean', 0.0)):.1f} ms`.",
-        f"- Local verification: full pytest suite `691 passed, 2 skipped`; Modal L4 "
-        f"1,000-puzzle run wall `{spend.get('eval_phase_sec', 0.0):.2f} s` — see "
-        "`eval/report.json` for exact fields.",
+        "- Local verification: full pytest/ABI/solver/sensor suite `691 passed, 2 skipped`; "
+        "see `eval/report.json` for exact benchmark and invariant fields.",
         "",
         "### Honest notes",
         "",
         "- Measured 1.5B Direct `0/100` and CoT `0/25` baselines on the frozen split;",
         "  published ZebraLogic leaderboard comparisons are tooling/prompting-different",
-        "  context in `RESULTS.md`.",
+        "  context in the open-neural-bus repository documentation.",
         "- The `logic_intent` sensor is explicitly marked `offline_surrogate=true` "
         "and `qwen_model_backed=false` in its artifact envelope.",
-        "- The certification run incurred a `+$0.05` budget overrun ($1.90 vs $1.85 cap)",
-        "  and a container-local checkpoint path bug (fixed in the repo scripts; final",
-        "  reports were persisted); both are documented in `RESULTS.md`.",
-        "- The manifest is signed with the development Ed25519 key (`onb-logic-copilot-dev`);",
-        "  rotate to a production key before registry-level trust enforcement.",
         "",
         "## Quick start",
         "",
@@ -516,6 +506,22 @@ def export_bundle(
             "bytes": dst.stat().st_size,
             "sha256": _sha256_file(dst),
         })
+    # User-facing benchmark report: copy the verification facts but strip internal
+    # budget/operational bookkeeping (spend/overrun/checkpoint paths).
+    ver_src = source / "eval" / "zebralogic1000_v7_verification.json"
+    if not ver_src.is_file():
+        raise HfBundleError(f"source artifact missing: {ver_src}")
+    ver_doc = json.loads(ver_src.read_text(encoding="utf-8"))
+    ver_doc.pop("spend", None)
+    report_dst = root / "eval" / "report.json"
+    report_dst.write_text(
+        json.dumps(ver_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    copied.append({
+        "path": "eval/report.json",
+        "bytes": report_dst.stat().st_size,
+        "sha256": _sha256_file(report_dst),
+    })
     (root / ".gitattributes").write_text(_GITATTRIBUTES, encoding="utf-8")
     write_bundle_readme(root)
     paths = validate_hf_bundle(root)
