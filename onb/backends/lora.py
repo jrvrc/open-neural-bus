@@ -170,6 +170,14 @@ class LoRABackend(ExecutionBackend):
     """Single-active-adapter LoRA backend behind the ONB controller contract."""
 
     kind = LORA
+    modulator_kind = "unmerged_lora"
+    # Unmerged upper-layer LoRA is active only for decode/continuation
+    # (prefill is always host-frozen).  ``activation_mode`` is deliberately
+    # extensible to future ``activated_lora``/``decode_only`` aLoRA-style
+    # adapters without changing the ABI.
+    modulator_mode = "decode_only"
+    activation_mode = "unmerged_decode_only"
+    available_modulator_modes = ("decode_only", "activated_lora")
 
     def __init__(
         self,
@@ -179,6 +187,7 @@ class LoRABackend(ExecutionBackend):
         layer_indices: Optional[Sequence[int]] = None,
         upper_layer_start: Optional[int] = None,
         kv_cache_policy: str = "upper_layers_only",
+        modulation_mode: Optional[str] = None,
     ) -> None:
         super().__init__()
         self.model = model
@@ -190,6 +199,12 @@ class LoRABackend(ExecutionBackend):
                 f"expected one of {KV_CACHE_POLICIES}"
             )
         self.kv_cache_policy_default = kv_cache_policy
+        self.modulator_mode = str(modulation_mode or self.modulator_mode)
+        if self.modulator_mode not in self.available_modulator_modes:
+            raise BackendError(
+                f"unknown LoRA modulation_mode {self.modulator_mode!r}; "
+                f"expected one of {self.available_modulator_modes}"
+            )
         self.registered: List[str] = []
         self.active_adapter: Optional[str] = None
         self.prefill_calls: int = 0
@@ -225,6 +240,10 @@ class LoRABackend(ExecutionBackend):
     @property
     def available_adapters(self) -> List[str]:
         return list(self.registered)
+
+    @property
+    def scope(self) -> str:
+        return self.kv_cache_policy_default
 
     def layer_indices(self) -> List[int]:
         return sorted({int(w.layer_idx) for w in self.wrappers if w.layer_idx is not None})
@@ -487,6 +506,10 @@ class LoRABackend(ExecutionBackend):
             "max_concurrent_active": self._max_concurrent_active,
             "merged_seen": self._merged_seen,
             "layer_indices": self.layer_indices(),
+            "modulator_kind": self.modulator_kind,
+            "modulator_mode": self.modulator_mode,
+            "activation_mode": self.activation_mode,
+            "scope": self.scope,
         })
         return info
 

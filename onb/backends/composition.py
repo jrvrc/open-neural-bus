@@ -22,7 +22,7 @@ composed backend, preserving bit-for-bit logits identity
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Sequence, Tuple
+from typing import Any, Mapping, Optional, Protocol, Sequence, Tuple, runtime_checkable
 
 import torch
 
@@ -32,6 +32,148 @@ from .base import (
     BackendPolicyViolation,
     ExecutionBackend,
 )
+
+MODULATOR_KIND_NONE = "none"
+MODULATOR_KIND_NATIVE_WRITER = "native_writer"
+MODULATOR_KIND_UNMERGED_LORA = "unmerged_lora"
+MODULATOR_MODES = ("prefill_and_decode", "decode_only", "activated_lora")
+CONSTRAINT_KIND_NONE = "none"
+CONSTRAINT_KIND_STATIC_XGRAMMAR = "static_xgrammar"
+CONSTRAINT_KIND_DYNAMIC_XGRAMMAR = "dynamic_xgrammar"
+
+
+@runtime_checkable
+class ModulatorHandle(Protocol):
+    """Standardized activation modulator handle (``None`` or real backend)."""
+
+    kind: str
+    modulator_kind: str
+    modulator_mode: str
+    scope: str
+
+    def activate(self, *args: Any, **kwargs: Any) -> Any: ...
+    def deactivate(self) -> None: ...
+    def filter_logits(self, logits: Any, **kwargs: Any) -> Any: ...
+
+
+@runtime_checkable
+class DecodeConstraint(Protocol):
+    """Standardized logits constraint handle (``None`` or XGrammar)."""
+
+    constraint_kind: str
+    schema_contract: str
+
+    def activate(self, *args: Any, **kwargs: Any) -> Any: ...
+    def deactivate(self) -> None: ...
+    def filter_logits(self, logits: Any, **kwargs: Any) -> Any: ...
+
+
+def modulator_handle_kind(modulator: Any) -> str:
+    if modulator is None:
+        return MODULATOR_KIND_NONE
+    explicit = getattr(modulator, "modulator_kind", None)
+    if explicit:
+        return str(explicit)
+    kind = str(getattr(modulator, "kind", "") or "")
+    if kind == "lora":
+        return MODULATOR_KIND_UNMERGED_LORA
+    if kind in ("native", "constrained_json"):
+        return MODULATOR_KIND_NATIVE_WRITER
+    return kind or "custom"
+
+
+def decode_constraint_kind(constraint: Any) -> str:
+    if constraint is None:
+        return CONSTRAINT_KIND_NONE
+    explicit = getattr(constraint, "constraint_kind", None)
+    if explicit:
+        return str(explicit)
+    if str(getattr(constraint, "kind", "")) == CONSTRAINED_JSON:
+        return CONSTRAINT_KIND_DYNAMIC_XGRAMMAR
+    return "custom"
+
+
+class _XGrammarConstraintProxy:
+    """Shared implementation for static/dynamic XGrammar constraint handles."""
+
+    constraint_kind = CONSTRAINT_KIND_DYNAMIC_XGRAMMAR
+    schema_contract = "onb.schema.v2"
+
+    def __init__(self, backend: Any = None, *, schema: Optional[Mapping[str, Any]] = None) -> None:
+        if backend is None:
+            from .constrained_json import ConstrainedJSONBackend
+
+            backend = ConstrainedJSONBackend(provider="builtin")
+        self.backend = backend
+        self.static_schema = (
+            None if schema is None else dict(schema)
+        )
+        self.active = False
+
+    def activate(
+        self,
+        *,
+        route_tag: Optional[str] = None,
+        schema: Optional[Mapping[str, Any]] = None,
+        base_schema: Optional[Mapping[str, Any]] = None,
+        turn_tag: Optional[str] = None,
+        **kwargs: Any,
+    ) -> Any:
+        chosen = schema
+        if self.constraint_kind == CONSTRAINT_KIND_STATIC_XGRAMMAR:
+            chosen = self.static_schema if self.static_schema is not None else schema
+        result = self.backend.activate(
+            route_tag=route_tag,
+            schema=chosen,
+            base_schema=base_schema,
+            turn_tag=turn_tag,
+        )
+        self.active = bool(getattr(self.backend, "active", True))
+        return result
+
+    def deactivate(self) -> None:
+        if hasattr(self.backend, "deactivate"):
+            self.backend.deactivate()
+        self.active = False
+
+    def filter_logits(self, logits: Any, **kwargs: Any) -> Any:
+        if not self.active:
+            return logits
+        return self.backend.filter_logits(logits, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.backend, name)
+
+    def describe(self) -> Mapping[str, Any]:
+        backend_desc = (
+            dict(self.backend.describe())
+            if hasattr(self.backend, "describe")
+            else None
+        )
+        return {
+            "kind": "constrained_json",
+            "constraint_kind": self.constraint_kind,
+            "schema_contract": self.schema_contract,
+            "active": bool(self.active),
+            "static_schema": self.static_schema is not None,
+            "backend": backend_desc,
+        }
+
+
+class StaticXGrammar(_XGrammarConstraintProxy):
+    """Fixed-schema XGrammar decode constraint."""
+
+    constraint_kind = CONSTRAINT_KIND_STATIC_XGRAMMAR
+
+
+class DynamicXGrammar(_XGrammarConstraintProxy):
+    """Per-request dynamic XGrammar decode constraint."""
+
+    constraint_kind = CONSTRAINT_KIND_DYNAMIC_XGRAMMAR
+
+
+StaticXGrammarConstraint = StaticXGrammar
+DynamicXGrammarConstraint = DynamicXGrammar
 
 
 @dataclass(frozen=True)
@@ -103,6 +245,9 @@ class ComposedBackend(ExecutionBackend):
         adapter_name: Optional[str] = None,
         kv_cache_policy: str = "upper_layers_only",
         name: str = "modulator_x_constraint",
+        fork: Optional[Any] = None,
+        tool: Any = None,
+        grounding: Any = None,
     ) -> None:
         super().__init__()
         if modulator is None and constraint is None:
@@ -116,10 +261,60 @@ class ComposedBackend(ExecutionBackend):
         self._route_tag: Optional[str] = None
         self._last_modulation_decision: Any = None
         self._decode_modulation_active: bool = False
+        self._fork: Optional[Any] = None
+        self._completed_sensor_taps: Tuple[int, ...] = ()
+        self._prefill_complete: bool = False
+        self._active_tool: Any = tool
+        self._active_grounding: Any = grounding
+        self._direct_decode_fast_path: bool = self.should_direct_decode(
+            tool=tool, grounding=grounding
+        )
+        if fork is not None:
+            self.bind_fork(fork)
         if constraint is not None:
             self.kind = str(getattr(constraint, "kind", CONSTRAINED_JSON))
         elif modulator is not None:
             self.kind = str(getattr(modulator, "kind", CONSTRAINED_JSON))
+
+    @property
+    def modulator_handle(self) -> Any:
+        return self.modulator
+
+    @property
+    def decode_constraint(self) -> Any:
+        return self.constraint
+
+    @property
+    def fork_descriptor(self) -> Any:
+        return self._fork
+
+    def bind_fork(self, fork: Any) -> None:
+        self._fork = fork
+        self._completed_sensor_taps = ()
+        self._prefill_complete = False
+
+    @staticmethod
+    def _is_noop_grounding(grounding: Any) -> bool:
+        if grounding is None:
+            return True
+        return bool(
+            getattr(grounding, "pass_through", False)
+            or getattr(grounding, "is_noop", False)
+        )
+
+    @classmethod
+    def should_direct_decode(
+        cls,
+        *,
+        tool: Any = None,
+        grounding: Any = None,
+    ) -> bool:
+        """Direct-decode fast-path: no tool boundary and no active grounding."""
+        return tool is None and cls._is_noop_grounding(grounding)
+
+    @property
+    def direct_decode_fast_path(self) -> bool:
+        return bool(self._direct_decode_fast_path)
 
     # -- lifecycle -----------------------------------------------------------
     @property
@@ -149,6 +344,9 @@ class ComposedBackend(ExecutionBackend):
         adapter_name: Optional[str] = None,
         kv_cache_policy: Optional[str] = None,
         has_prefill_cache: bool = True,
+        tool: Any = None,
+        grounding: Any = None,
+        fork: Optional[Any] = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         if security_override or plan_mode == "SECURITY_OVERRIDE":
@@ -157,6 +355,13 @@ class ComposedBackend(ExecutionBackend):
                 "SECURITY_OVERRIDE forbids activating a composed modulator/constraint backend"
             )
         self.deactivate()
+        if fork is not None:
+            self.bind_fork(fork)
+        self._active_tool = tool
+        self._active_grounding = grounding
+        self._direct_decode_fast_path = self.should_direct_decode(
+            tool=tool, grounding=grounding
+        )
         if adapter_name is not None:
             self.adapter_name = str(adapter_name)
         if kv_cache_policy is not None:
@@ -177,6 +382,8 @@ class ComposedBackend(ExecutionBackend):
             except Exception:
                 pass
         self._decode_modulation_active = False
+        self._prefill_complete = False
+        self._completed_sensor_taps = ()
         self._active_turn_tag = turn_tag if turn_tag is not None else route_tag
         self.active = True
         return {
@@ -185,14 +392,27 @@ class ComposedBackend(ExecutionBackend):
             "constrained_active": self.constrained_active,
             "modulation_active": self.modulation_active,
             "adapter_name": self.adapter_name,
+            "direct_decode_fast_path": bool(self._direct_decode_fast_path),
+            "tool": self._active_tool,
+            "grounding": self._active_grounding,
         }
+
+    def _mark_prefill_complete(self) -> None:
+        self._prefill_complete = True
+        if self._fork is not None:
+            self._completed_sensor_taps = tuple(
+                int(v) for v in getattr(self._fork, "sensor_taps", ())
+            )
 
     def prefill(self, model_call: Any = None, *args: Any, **kwargs: Any) -> Any:
         """Run frozen-host prefill with modulation forced OFF."""
         self._decode_modulation_active = False
+        self._prefill_complete = False
+        self._completed_sensor_taps = ()
         if self.modulator is not None and hasattr(self.modulator, "prefill"):
             out = self.modulator.prefill(model_call, *args, **kwargs)
             self._decode_modulation_active = self.modulation_active
+            self._mark_prefill_complete()
             return out
         if self.modulator is not None:
             for fn_name in ("disable_all", "disable"):
@@ -202,7 +422,9 @@ class ComposedBackend(ExecutionBackend):
                     break
         if model_call is None:
             raise BackendError("ComposedBackend.prefill requires a model or callable")
-        return model_call(*args, **kwargs)
+        out = model_call(*args, **kwargs)
+        self._mark_prefill_complete()
+        return out
 
     def begin_decode(
         self,
@@ -221,6 +443,21 @@ class ComposedBackend(ExecutionBackend):
         if plan_mode == "SECURITY_OVERRIDE":
             raise BackendPolicyViolation(
                 "SECURITY_OVERRIDE forbids activating modulation during decode"
+            )
+        if self._fork is not None and hasattr(self._fork, "validate_modulator_layers"):
+            layers_fn = getattr(self.modulator, "layer_indices", None)
+            if callable(layers_fn):
+                layers = list(layers_fn())
+            else:
+                layers = list(getattr(self.modulator, "layer_indices", []) or [])
+            if not layers and self._fork is not None:
+                # No explicit per-layer index (e.g. native writer): start at
+                # the descriptor's modulator boundary.
+                layers = [int(getattr(self._fork, "modulator_start_layer", 0))]
+            self._fork.validate_modulator_layers(
+                layers,
+                prefill_lora_off_complete=bool(self._prefill_complete),
+                completed_sensor_taps=self._completed_sensor_taps,
             )
         name = adapter_name if adapter_name is not None else self.adapter_name
         if name is None:
@@ -250,6 +487,10 @@ class ComposedBackend(ExecutionBackend):
         self._decode_modulation_active = False
         self._plan_mode = None
         self._route_tag = None
+        self._prefill_complete = False
+        self._completed_sensor_taps = ()
+        self._active_tool = None
+        self._active_grounding = None
         super().deactivate()
 
     # -- logits masking (constraint only) -----------------------------------
@@ -336,6 +577,29 @@ class ComposedBackend(ExecutionBackend):
             "constrained_active": self.constrained_active,
             "modulator": modulator_desc,
             "constraint": constraint_desc,
+            "modulator_handle": {
+                "kind": modulator_handle_kind(self.modulator),
+                "mode": str(getattr(self.modulator, "modulator_mode", "decode_only"))
+                if self.modulator is not None
+                else "none",
+                "scope": str(getattr(self.modulator, "scope", "upper_layers_only"))
+                if self.modulator is not None
+                else "none",
+            },
+            "decode_constraint": {
+                "kind": decode_constraint_kind(self.constraint),
+                "schema_contract": str(
+                    getattr(self.constraint, "schema_contract", "onb.schema.v2")
+                ),
+            },
+            "direct_decode_fast_path": bool(self._direct_decode_fast_path),
+            "prefill_complete": bool(self._prefill_complete),
+            "completed_sensor_taps": [int(v) for v in self._completed_sensor_taps],
+            "fork": (
+                self._fork.to_dict()
+                if self._fork is not None and hasattr(self._fork, "to_dict")
+                else None
+            ),
             "last_modulation_decision": (
                 self._last_modulation_decision.to_dict()
                 if hasattr(self._last_modulation_decision, "to_dict")
@@ -355,5 +619,20 @@ class ComposedBackend(ExecutionBackend):
 __all__ = [
     "LayerLScope",
     "layer_l_scope",
+    "ModulatorHandle",
+    "DecodeConstraint",
+    "StaticXGrammar",
+    "DynamicXGrammar",
+    "StaticXGrammarConstraint",
+    "DynamicXGrammarConstraint",
+    "MODULATOR_KIND_NONE",
+    "MODULATOR_KIND_NATIVE_WRITER",
+    "MODULATOR_KIND_UNMERGED_LORA",
+    "MODULATOR_MODES",
+    "CONSTRAINT_KIND_NONE",
+    "CONSTRAINT_KIND_STATIC_XGRAMMAR",
+    "CONSTRAINT_KIND_DYNAMIC_XGRAMMAR",
+    "modulator_handle_kind",
+    "decode_constraint_kind",
     "ComposedBackend",
 ]

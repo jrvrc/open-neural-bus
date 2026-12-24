@@ -34,6 +34,10 @@ from .base import CONSTRAINED_JSON, BackendError, BackendUnavailableError, Execu
 
 _ROUTED_SUFFIX_KEY = "_onb_route"
 
+SCHEMA_CONTRACT = "onb.schema.v2"
+SCHEMA_SLOT_MARKER = "$onb_slot"
+PROPERTY_ORDER_INVARIANT = True
+
 _NUMBER_RE = re.compile(
     r"^-?(?:(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)?$"
 )
@@ -97,6 +101,208 @@ def with_routed_suffix(
         required.append(suffix_key)
     schema["required"] = required
     return schema
+
+
+def order_preserving_schema_text(schema: Mapping[str, Any]) -> str:
+    """Canonical order-preserving JSON text used for schema cache keys.
+
+    Property insertion order is semantically meaningful for XGrammar
+    (``op,a,b,k`` vs alphabetically sorted ``a,b,k,op``), so this text must
+    never use ``sort_keys=True``.
+    """
+    return json.dumps(dict(schema), sort_keys=False, separators=(",", ":"))
+
+
+def order_preserving_schema_hash(schema: Mapping[str, Any]) -> str:
+    return hashlib.sha256(
+        order_preserving_schema_text(schema).encode("utf-8")
+    ).hexdigest()
+
+
+def property_order_paths(schema: Any, *, path: str = "$") -> Dict[str, List[str]]:
+    """Return ordered property key lists for every object ``properties`` node."""
+    out: Dict[str, List[str]] = {}
+    if isinstance(schema, Mapping):
+        props = schema.get("properties")
+        if isinstance(props, Mapping):
+            out[path] = [str(k) for k in props.keys()]
+        for key, value in schema.items():
+            out.update(property_order_paths(value, path=f"{path}.{key}"))
+    elif isinstance(schema, (list, tuple)):
+        for idx, value in enumerate(schema):
+            out.update(property_order_paths(value, path=f"{path}[{idx}]"))
+    return out
+
+
+def assert_property_order_preserved(
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+) -> None:
+    """Raise :class:`BackendError` if any property order was changed."""
+    before_paths = property_order_paths(before)
+    after_paths = property_order_paths(after)
+    for path, keys in before_paths.items():
+        if path not in after_paths:
+            raise BackendError(
+                f"schema property-order invariant violated: {path} missing after bind"
+            )
+        if after_paths[path] != keys:
+            raise BackendError(
+                "schema property-order invariant violated at "
+                f"{path}: expected {keys}, got {after_paths[path]}"
+            )
+
+
+def _find_schema_slots(node: Any, path: str = "$") -> List[str]:
+    found: List[str] = []
+    if isinstance(node, Mapping):
+        if set(node.keys()) == {SCHEMA_SLOT_MARKER} and isinstance(
+            node.get(SCHEMA_SLOT_MARKER), str
+        ):
+            found.append(str(node[SCHEMA_SLOT_MARKER]))
+        else:
+            for value in node.values():
+                found.extend(_find_schema_slots(value, path))
+    elif isinstance(node, (list, tuple)):
+        for idx, value in enumerate(node):
+            found.extend(_find_schema_slots(value, f"{path}[{idx}]"))
+    return found
+
+
+def _bind_schema_slots(node: Any, bindings: Mapping[str, Any]) -> Any:
+    if isinstance(node, Mapping):
+        if set(node.keys()) == {SCHEMA_SLOT_MARKER} and isinstance(
+            node.get(SCHEMA_SLOT_MARKER), str
+        ):
+            name = str(node[SCHEMA_SLOT_MARKER])
+            if name not in bindings:
+                raise BackendError(f"schema slot {name!r} has no binding")
+            return copy.deepcopy(bindings[name])
+        return {
+            key: _bind_schema_slots(value, bindings)
+            for key, value in node.items()
+        }
+    if isinstance(node, list):
+        return [_bind_schema_slots(value, bindings) for value in node]
+    if isinstance(node, tuple):
+        return [_bind_schema_slots(value, bindings) for value in node]
+    return copy.deepcopy(node)
+
+
+class SchemaTemplate:
+    """Static JSON-schema AST skeleton with dynamic per-request slot binding.
+
+    Slots are represented by the canonical marker mapping
+    ``{"$onb_slot": "slot_name"}`` anywhere inside the static skeleton.
+    :meth:`bind` substitutes each slot without sorting object keys, validates
+    the property-order invariant, and returns the bound schema.  The cache key
+    is the SHA-256 of order-preserving canonical JSON.
+    """
+
+    schema_contract = SCHEMA_CONTRACT
+    property_order_invariant = PROPERTY_ORDER_INVARIANT
+
+    def __init__(
+        self,
+        skeleton: Mapping[str, Any],
+        *,
+        slots: Optional[Sequence[str]] = None,
+        name: str = "schema_template",
+    ) -> None:
+        if not isinstance(skeleton, Mapping):
+            raise BackendError("SchemaTemplate skeleton must be a mapping")
+        self._skeleton: Dict[str, Any] = copy.deepcopy(dict(skeleton))
+        discovered = sorted(set(_find_schema_slots(self._skeleton)))
+        declared = sorted({str(s) for s in (slots or ())})
+        unknown = sorted(set(declared) - set(discovered))
+        if unknown:
+            raise BackendError(
+                f"SchemaTemplate declares unused slot(s): {unknown}"
+            )
+        self.slots: Tuple[str, ...] = tuple(declared or discovered)
+        self.name = str(name)
+
+    @property
+    def skeleton(self) -> Dict[str, Any]:
+        return copy.deepcopy(self._skeleton)
+
+    def bind(
+        self,
+        bindings: Optional[Mapping[str, Any]] = None,
+        *,
+        route_tag: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        mapping = dict(bindings or {})
+        missing = sorted(set(self.slots) - set(mapping))
+        if missing:
+            raise BackendError(f"SchemaTemplate missing slot binding(s): {missing}")
+        bound = _bind_schema_slots(self._skeleton, mapping)
+        if not isinstance(bound, dict):
+            raise BackendError("bound schema template must produce an object schema")
+        # Replace the marker structure's property order check with a check on
+        # the static skeleton object/property layout that survived binding.
+        for path, keys in property_order_paths(self._skeleton).items():
+            target = _lookup_path(bound, path)
+            if isinstance(target, Mapping) and isinstance(target.get("properties"), Mapping):
+                got = [str(k) for k in target["properties"].keys()]
+                if got != keys:
+                    raise BackendError(
+                        "schema property-order invariant violated at "
+                        f"{path}: expected {keys}, got {got}"
+                    )
+        if route_tag is not None:
+            bound = with_routed_suffix(bound, route_tag=route_tag)
+        return bound
+
+    def cache_key(
+        self,
+        bindings: Optional[Mapping[str, Any]] = None,
+        *,
+        route_tag: Optional[str] = None,
+    ) -> str:
+        return order_preserving_schema_hash(
+            self.bind(bindings, route_tag=route_tag)
+        )
+
+    def describe(self) -> Dict[str, Any]:
+        return {
+            "schema_contract": self.schema_contract,
+            "name": self.name,
+            "slots": list(self.slots),
+            "property_order_invariant": self.property_order_invariant,
+        }
+
+
+def _lookup_path(root: Any, path: str) -> Any:
+    if not path.startswith("$"):
+        return None
+    cur = root
+    idx = 1
+    while idx < len(path):
+        if path[idx] == ".":
+            end = idx + 1
+            while end < len(path) and path[end] not in ".[":
+                end += 1
+            key = path[idx + 1 : end]
+            if not isinstance(cur, Mapping) or key not in cur:
+                return None
+            cur = cur[key]
+            idx = end
+        elif path[idx] == "[":
+            end = path.find("]", idx)
+            if end < 0:
+                return None
+            try:
+                pos = int(path[idx + 1 : end])
+            except ValueError:
+                return None
+            if not isinstance(cur, list) or pos < 0 or pos >= len(cur):
+                return None
+            cur = cur[pos]
+            idx = end + 1
+        else:
+            return None
+    return cur
 
 
 # ---------------------------------------------------------------------------
@@ -1260,12 +1466,16 @@ class ConstrainedJSONBackend(ExecutionBackend):
             if schema is not None
             else self.build_turn_schema(route_tag=route_tag, base_schema=base_schema)
         )
+        # Legacy v1 field: retain the historical SHA-256 for compatibility.
         schema_text = json.dumps(built, sort_keys=True, separators=(",", ":"))
         schema_hash = hashlib.sha256(schema_text.encode("utf-8")).hexdigest()
         started = time.perf_counter()
         result: Dict[str, Any] = {
             "provider": self.provider,
             "schema_hash": schema_hash,
+            "schema_contract": SCHEMA_CONTRACT,
+            "order_preserving_schema_hash": order_preserving_schema_hash(built),
+            "property_order_preserved": PROPERTY_ORDER_INVARIANT,
             "schema_valid": True,
             "active_turn_changed": False,
         }
@@ -1315,6 +1525,14 @@ class ConstrainedJSONBackend(ExecutionBackend):
 __all__ = [
     "ConstrainedJSONBackend",
     "JSONSchemaPrefixGrammar",
+    "SchemaTemplate",
+    "SCHEMA_CONTRACT",
+    "SCHEMA_SLOT_MARKER",
+    "PROPERTY_ORDER_INVARIANT",
+    "order_preserving_schema_text",
+    "order_preserving_schema_hash",
+    "property_order_paths",
+    "assert_property_order_preserved",
     "with_routed_suffix",
     "validate_instance",
     "validate_json_text",

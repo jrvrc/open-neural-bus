@@ -27,6 +27,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from onb.backends.constrained_json import SchemaTemplate
+
 TRANSLATION_SCHEMA_VERSION = "onb.logic_translation.v3_compact_cid_enum_symmetric"
 TRANSLATION_SCHEMA_ID = "https://open-neural-bus.dev/schemas/logic_translation.v3.json"
 PER_CLUE_SCHEMA_VERSION = "onb.logic_translation.v4_per_clue_micro"
@@ -947,6 +949,38 @@ def _op_variant(
     }
 
 
+def build_translation_schema_template() -> SchemaTemplate:
+    """Static ``onb.schema.v2`` skeleton for compact per-puzzle translation."""
+    skeleton = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": TRANSLATION_SCHEMA_ID,
+        "title": "ONB Logic Copilot Compact Translation AST v3",
+        "description": (
+            "Compact per-puzzle clue-id constraint AST (exact clue coverage). "
+            "Python attaches the parsed categories table and maps cid -> source_clue."
+        ),
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["constraints"],
+        "properties": {
+            "constraints": {
+                "type": "array",
+                "minItems": {"$onb_slot": "expected"},
+                "maxItems": {"$onb_slot": "expected"},
+                "items": {"$ref": "#/$defs/constraint"},
+            }
+        },
+        "$defs": {
+            "constraint": {"anyOf": {"$onb_slot": "variants"}},
+        },
+    }
+    return SchemaTemplate(
+        skeleton,
+        slots=("expected", "variants"),
+        name="logic_compact_translation_v3",
+    )
+
+
 def build_translation_schema(
     header: PuzzleHeader,
     *,
@@ -996,30 +1030,10 @@ def build_translation_schema(
         ):
             variants.append(_op_variant(header, TRANSLATION_OPS[0], [cid], entities))
     expected = len(used_cids)
-    schema: Dict[str, Any] = {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": TRANSLATION_SCHEMA_ID,
-        "title": "ONB Logic Copilot Compact Translation AST v3",
-        "description": (
-            "Compact per-puzzle clue-id constraint AST (exact clue coverage). "
-            "Python attaches the parsed categories table and maps cid -> source_clue."
-        ),
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["constraints"],
-        "properties": {
-            "constraints": {
-                "type": "array",
-                "minItems": expected,
-                "maxItems": expected,
-                "items": {"$ref": "#/$defs/constraint"},
-            }
-        },
-        "$defs": {
-            "constraint": {"anyOf": variants},
-        },
-    }
-    return schema
+    return build_translation_schema_template().bind({
+        "expected": expected,
+        "variants": variants,
+    })
 
 
 def build_repair_schema(
@@ -1542,26 +1556,12 @@ def _single_clue_op_variant(
     }
 
 
-def build_single_clue_schema(
-    header: PuzzleHeader,
+def build_single_clue_schema_template(
     *,
-    excluded_ops: Optional[Sequence[str]] = None,
     max_constraints: int = 2,
-) -> Dict[str, Any]:
-    """Compile the single-clue dynamic XGrammar schema once per puzzle.
-
-    ``cid`` is attached deterministically in Python after decoding, so the
-    schema only exposes ``op`` / ``a`` / ``b`` / ``k`` with the puzzle's strict
-    entity enum.  ``minItems=1 maxItems=max_constraints`` permits 1-2 atomic
-    constraints for compound clues while keeping outputs ~20-35 tokens.
-    """
-    entities = _entity_pairs_enum(header)
-    excluded = {str(op) for op in (excluded_ops or ())}
-    ops = [op for op in TRANSLATION_OPS if op not in excluded]
-    if not ops:
-        ops = list(TRANSLATION_OPS)
-    variants = [_single_clue_op_variant(header, op, entities) for op in ops]
-    return {
+) -> SchemaTemplate:
+    """Static ``onb.schema.v2`` skeleton for per-clue micro-translation."""
+    skeleton = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": PER_CLUE_SCHEMA_ID,
         "title": "ONB Logic Copilot Per-Clue Micro Translation AST v4",
@@ -1581,9 +1581,38 @@ def build_single_clue_schema(
             }
         },
         "$defs": {
-            "constraint": {"anyOf": variants},
+            "constraint": {"anyOf": {"$onb_slot": "variants"}},
         },
     }
+    return SchemaTemplate(
+        skeleton,
+        slots=("variants",),
+        name=f"logic_single_clue_v4_max{int(max_constraints)}",
+    )
+
+
+def build_single_clue_schema(
+    header: PuzzleHeader,
+    *,
+    excluded_ops: Optional[Sequence[str]] = None,
+    max_constraints: int = 2,
+) -> Dict[str, Any]:
+    """Compile the single-clue dynamic XGrammar schema once per puzzle.
+
+    ``cid`` is attached deterministically in Python after decoding, so the
+    schema only exposes ``op`` / ``a`` / ``b`` / ``k`` with the puzzle's strict
+    entity enum.  ``minItems=1 maxItems=max_constraints`` permits 1-2 atomic
+    constraints for compound clues while keeping outputs ~20-35 tokens.
+    """
+    entities = _entity_pairs_enum(header)
+    excluded = {str(op) for op in (excluded_ops or ())}
+    ops = [op for op in TRANSLATION_OPS if op not in excluded]
+    if not ops:
+        ops = list(TRANSLATION_OPS)
+    variants = [_single_clue_op_variant(header, op, entities) for op in ops]
+    return build_single_clue_schema_template(
+        max_constraints=max_constraints
+    ).bind({"variants": variants})
 
 
 def build_single_clue_repair_prompt(
@@ -1817,6 +1846,7 @@ __all__ = [
     "parse_puzzle_header",
     "number_clues",
     "build_translation_prompt",
+    "build_translation_schema_template",
     "build_translation_schema",
     "build_repair_schema",
     "translation_schema_summary",
@@ -1828,6 +1858,7 @@ __all__ = [
     "build_repair_prompt",
     "build_shared_clue_prefix",
     "build_single_clue_prompt",
+    "build_single_clue_schema_template",
     "build_single_clue_schema",
     "build_single_clue_repair_prompt",
     "normalize_single_clue_constraints",

@@ -47,6 +47,10 @@ from onb.backends import (  # noqa: E402
     layer_l_scope,
 )
 from onb.chat import render_chat_prompt  # noqa: E402
+from onb.fork import (  # noqa: E402
+    build_fork_descriptor,
+    legacy_v1_fork_descriptor,
+)
 from onb.prefill_kv import crop_past_key_values  # noqa: E402
 from onb.trace import TraceRecorder  # noqa: E402
 
@@ -334,12 +338,29 @@ def _build_logic_backend(
         kv_cache_policy=scope.kv_cache_policy,
     )
     lora.load_peft_adapter(adapter_name, adapter_dir)
+    # v1 backward compatibility: the shipped v6 adapter starts at layer 17
+    # while the global safety probe may read up to L20.  Record the explicit
+    # legacy overlap in an ``onb.fork.v2`` descriptor; ComposedBackend then
+    # enforces frozen prefill (LoRA OFF) + sensor-tap completion before decode.
+    if int(scope.upper_layer_start) <= 20:
+        fork = legacy_v1_fork_descriptor(
+            num_layers=total_layers,
+            adapter_start_layer=int(scope.upper_layer_start),
+            sensor_taps=(12, 20),
+        )
+    else:
+        fork = build_fork_descriptor(
+            num_layers=total_layers,
+            sensor_taps=(12, 20),
+            adapter_start_layer=int(scope.upper_layer_start),
+        )
     composed = ComposedBackend(
         lora,
         constrained,
         adapter_name=adapter_name,
         kv_cache_policy=scope.kv_cache_policy,
         name="unmerged_lora_x_xgrammar",
+        fork=fork,
     )
     config: Dict[str, Any] = {}
     config_path = adapter_dir / "adapter_config.json"
@@ -361,6 +382,10 @@ def _build_logic_backend(
         "layer_indices": list(scope.layer_indices),
         "upper_layer_start": int(scope.upper_layer_start),
         "freeze_through": int(freeze_through),
+        "adapter_start_layer": int(scope.upper_layer_start),
+        "sensor_max_layer": int(fork.L_fork),
+        "legacy_v1_overlap": bool(fork.legacy_v1_overlap),
+        "fork": fork.to_dict(),
         "kv_cache_policy": scope.kv_cache_policy,
         "merged": False,
     }

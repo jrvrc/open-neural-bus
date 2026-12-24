@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-neural-bus.dev/abi/v1/trace_event_v2.schema.json",
+  "title": "ONB Trace JSONL Event v2 (onb.trace.v2)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "event", "turn_id", "step_index", "timestamp", "prompt_hash",
+    "prompt_tokens", "probe_scores", "route", "security_override",
+    "sqlite_rule_hit", "permission_check", "backend_selected",
+    "tool_executed", "latencies_ms", "redacted_payload", "prompt_tokens_added",
+    "spans"
+  ],
+  "properties": {
+    "schema": {"const": "onb.trace.v2"},
+    "event": {"type": "string", "enum": ["turn", "step", "tool", "span"]},
+    "turn_id": {"type": ["string", "null"]},
+    "step_index": {"type": "integer", "minimum": 0},
+    "timestamp": {"type": "number"},
+    "prompt_hash": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "prompt_tokens": {"type": "integer", "minimum": 0},
+    "probe_scores": {"type": "object"},
+    "route": {
+      "type": "object",
+      "properties": {
+        "level1": {"type": ["string", "null"]},
+        "level2": {"type": ["string", "null"]},
+        "mode": {"type": ["string", "null"], "enum": ["SECURITY_OVERRIDE", "PHASE_SCHEDULE", "SYMBOLIC_DB", "SINGLE_WRITER", "IDLE_PASSTHROUGH", null]},
+        "fired_sensors": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "security_override": {"type": "boolean"},
+    "sqlite_rule_hit": {"type": ["string", "null"]},
+    "permission_check": {"type": ["object", "null"]},
+    "backend_selected": {"type": ["string", "null"], "enum": ["native", "constrained_json", "lora", "mlx", "torchao_int8", null]},
+    "tool_executed": {"type": ["object", "null"]},
+    "latencies_ms": {
+      "type": "object",
+      "required": ["prefill", "sensors", "arbitration", "backend", "tool", "decode"],
+      "properties": {
+        "prefill": {"type": "number", "minimum": 0},
+        "sensors": {"type": "number", "minimum": 0},
+        "arbitration": {"type": "number", "minimum": 0},
+        "backend": {"type": "number", "minimum": 0},
+        "tool": {"type": "number", "minimum": 0},
+        "decode": {"type": "number", "minimum": 0}
+      }
+    },
+    "redacted_payload": {"type": ["string", "null"]},
+    "prompt_tokens_added": {"const": 0},
+    "spans": {
+      "type": "object",
+      "properties": {
+        "fork": {"type": "array"},
+        "grounding": {"type": "array"},
+        "modulator": {"type": "array"},
+        "constraint": {"type": "array"},
+        "tool": {"type": "array"},
+        "rollback": {"type": "array"},
+        "sync": {"type": "array"}
+      },
+      "additionalProperties": false
+    },
+    "span": {
+      "type": ["object", "null"],
+      "properties": {
+        "name": {"type": "string", "enum": ["fork", "grounding", "modulator", "constraint", "tool", "rollback", "sync"]},
+        "status": {"type": "string"},
+        "duration_ms": {"type": "number", "minimum": 0},
+        "data": {}
+      },
+      "required": ["name"]
+    }
+  }
+}

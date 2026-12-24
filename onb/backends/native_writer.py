@@ -14,11 +14,42 @@ from .base import NATIVE, BackendError, ExecutionBackend
 
 class NativeWriterBackend(ExecutionBackend):
     kind = NATIVE
+    modulator_kind = "native_writer"
+    modulator_mode = "prefill_and_decode"
+    activation_mode = "native_residual"
+    scope = "full_depth"
 
-    def __init__(self, runtime: Any = None) -> None:
+    def __init__(
+        self,
+        runtime: Any = None,
+        *,
+        tau_taps: Optional[Iterable[int]] = None,
+    ) -> None:
         super().__init__()
         self.runtime = runtime
         self.active_writer: Optional[str] = None
+        self._tau_taps: tuple[int, ...] = tuple(
+            int(v) for v in (tau_taps or ())
+        )
+
+    @property
+    def tau_taps(self) -> tuple[int, ...]:
+        return tuple(self._tau_taps)
+
+    def set_tau_taps(self, taps: Iterable[int]) -> tuple[int, ...]:
+        """Bind multi-tap ``tau`` layer indices for ``.nmod`` v2 writers."""
+        values = tuple(sorted({int(v) for v in taps}))
+        if any(v < 0 for v in values):
+            raise BackendError("tau taps must be non-negative layer indices")
+        self._tau_taps = values
+        return values
+
+    def tau_interface(self) -> dict[str, Any]:
+        return {
+            "kind": "multi_tap_tau",
+            "taps": list(self._tau_taps),
+            "num_taps": len(self._tau_taps),
+        }
 
     def attach(self, runtime: Any) -> None:
         self.runtime = runtime
@@ -83,6 +114,11 @@ class NativeWriterBackend(ExecutionBackend):
     def describe(self) -> Mapping[str, Any]:
         info = dict(super().describe())
         info["active_writer"] = self.active_writer
+        info["modulator_kind"] = self.modulator_kind
+        info["modulator_mode"] = self.modulator_mode
+        info["activation_mode"] = self.activation_mode
+        info["scope"] = self.scope
+        info["tau_taps"] = list(self._tau_taps)
         return info
 
 

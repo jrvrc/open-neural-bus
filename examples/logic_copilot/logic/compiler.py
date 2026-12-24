@@ -44,6 +44,8 @@ from .policy import (
     effective_policy,
     validate_ast_policy,
 )
+from onb.tool import SymbolicTool, ToolOutcome
+
 from .safety import detect_security_override
 
 RESULT_SCHEMA = "onb.logic_result.v1"
@@ -967,6 +969,106 @@ def result_to_json(result: Mapping[str, Any], *, sort_keys: bool = True) -> str:
     return json.dumps(dict(result), sort_keys=sort_keys, separators=(",", ":"))
 
 
+class LogicSolverTool(SymbolicTool):
+    """``onb.tool.v1`` boundary wrapping the deterministic Z3 verifier."""
+
+    name = "logic_solver"
+
+    def __init__(
+        self,
+        *,
+        policy_path: Optional[str | Path] = None,
+        connection: Optional[sqlite3.Connection] = None,
+        solver_timeout_ms: Optional[int] = None,
+    ) -> None:
+        self.policy_path = policy_path
+        self.connection = connection
+        self.solver_timeout_ms = solver_timeout_ms
+        self.last_result: Optional[Dict[str, Any]] = None
+
+    @staticmethod
+    def outcome_from_result(result: Mapping[str, Any]) -> ToolOutcome:
+        status = str(result.get("status", STATUS_VALIDATION_ERROR))
+        blame_ids: List[str] = []
+        if status == STATUS_UNSAT:
+            indices = list(result.get("unsat_core_indices") or [])
+            if indices:
+                blame_ids = [f"clue:{int(i)}" for i in indices]
+            else:
+                blame_ids = [
+                    f"clue:{clue}"
+                    for clue in (result.get("unsat_core_clues") or [])
+                ]
+        elif status in (STATUS_VALIDATION_ERROR, STATUS_POLICY_REJECTED):
+            diagnostic = result.get("diagnostic")
+            if isinstance(diagnostic, Mapping):
+                details = diagnostic.get("details")
+                if isinstance(details, Mapping):
+                    cid = details.get("cid")
+                    if isinstance(cid, int):
+                        blame_ids = [f"cid:{cid}"]
+                    elif isinstance(cid, list):
+                        blame_ids = [f"cid:{int(c)}" for c in cid]
+            if not blame_ids:
+                blame_ids = ["logic_ast"]
+        facts: Dict[str, Any] = {
+            "status": status,
+            "clauses": int(result.get("clauses", 0) or 0),
+            "num_positions": result.get("num_positions"),
+            "categories": list(result.get("categories") or []),
+        }
+        if result.get("solution_table") is not None:
+            facts["solution_table"] = list(result.get("solution_table") or [])
+        if result.get("unsat_core_clues"):
+            facts["unsat_core_clues"] = list(result.get("unsat_core_clues") or [])
+        if result.get("assignment") is not None:
+            facts["assignment"] = dict(result.get("assignment") or {})
+        diagnostics = {
+            "logic_result": dict(result),
+            "diagnostic": result.get("diagnostic"),
+            "solve_ms": float(result.get("solve_ms", 0.0) or 0.0),
+            "result_schema": RESULT_SCHEMA,
+        }
+        return ToolOutcome(
+            status=status,
+            blame_ids=tuple(blame_ids),
+            facts_json=facts,
+            diagnostics=diagnostics,
+        )
+
+    def invoke(
+        self,
+        payload: Any,
+        *,
+        context: Optional[Mapping[str, Any]] = None,
+    ) -> ToolOutcome:
+        ast: Mapping[str, Any]
+        if isinstance(payload, Mapping) and "ast" in payload and isinstance(
+            payload.get("ast"), Mapping
+        ):
+            ast = payload["ast"]  # type: ignore[assignment]
+        elif isinstance(payload, Mapping):
+            ast = payload
+        else:
+            raise TypeError("LogicSolverTool payload must be an AST mapping")
+        ctx = dict(context or {})
+        result = solve_ast(
+            ast,
+            policy_path=ctx.get("policy_path", self.policy_path),
+            connection=ctx.get("connection", self.connection),
+            solver_timeout_ms=ctx.get("solver_timeout_ms", self.solver_timeout_ms),
+        )
+        self.last_result = dict(result)
+        return self.outcome_from_result(result)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "name": self.name,
+            "tool_schema": self.schema,
+            "invokable": True,
+        }
+
+
 __all__ = [
     "RESULT_SCHEMA",
     "STATUS_UNIQUE_SAT",
@@ -980,5 +1082,6 @@ __all__ = [
     "ASTPolicyRejected",
     "validate_ast",
     "solve_ast",
+    "LogicSolverTool",
     "result_to_json",
 ]

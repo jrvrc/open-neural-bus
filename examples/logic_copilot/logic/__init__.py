@@ -7,6 +7,7 @@ __all__ = [
     "compiler",
     "controller",
     "dataset_gen",
+    "grounding",
     "policy",
     "safety",
     "sensor",

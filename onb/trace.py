@@ -19,7 +19,17 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional, Sequence
 
 TRACE_SCHEMA = "onb.trace.v1"
+TRACE_SCHEMA_V2 = "onb.trace.v2"
 LEGACY_TRACE_SCHEMAS = ("onb.trace.v090",)
+TRACE_V2_SPANS = (
+    "fork",
+    "grounding",
+    "modulator",
+    "constraint",
+    "tool",
+    "rollback",
+    "sync",
+)
 TRACE_KEYS = (
     "schema",
     "event",
@@ -84,6 +94,43 @@ def redact_value(value: Any, *, depth: int = 0) -> Any:
     return value
 
 
+def normalize_spans(spans: Any) -> dict[str, list[dict[str, Any]]]:
+    """Normalize v2 span data into ``{span_name: [span, ...]}``."""
+    if spans is None:
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    items: list[Any]
+    if isinstance(spans, Mapping):
+        for name, value in spans.items():
+            key = str(name)
+            if key not in TRACE_V2_SPANS:
+                raise ValueError(
+                    f"unknown onb.trace.v2 span {key!r}; expected one of {TRACE_V2_SPANS}"
+                )
+            if isinstance(value, (list, tuple)):
+                out[key] = [dict(v) if isinstance(v, Mapping) else {"value": v} for v in value]
+            elif value is None:
+                out[key] = []
+            else:
+                out[key] = [dict(value) if isinstance(value, Mapping) else {"value": value}]
+        return out
+    if isinstance(spans, (list, tuple)):
+        items = list(spans)
+    else:
+        raise ValueError("spans must be a mapping or sequence")
+    for item in items:
+        if not isinstance(item, Mapping) or "name" not in item:
+            raise ValueError("each v2 span record must be a mapping with a 'name'")
+        name = str(item["name"])
+        if name not in TRACE_V2_SPANS:
+            raise ValueError(
+                f"unknown onb.trace.v2 span {name!r}; expected one of {TRACE_V2_SPANS}"
+            )
+        payload = {k: v for k, v in item.items() if k != "name"}
+        out.setdefault(name, []).append(payload)
+    return out
+
+
 @dataclass
 class TraceRecorder:
     """Append-only JSONL trace writer (in-memory fallback when path is None)."""
@@ -96,6 +143,11 @@ class TraceRecorder:
     def __post_init__(self) -> None:
         if self.path is not None:
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        if self.schema not in (TRACE_SCHEMA, TRACE_SCHEMA_V2):
+            raise ValueError(
+                f"unsupported trace schema {self.schema!r}; expected "
+                f"{TRACE_SCHEMA!r} or {TRACE_SCHEMA_V2!r}"
+            )
 
     def emit(self, record: Mapping[str, Any]) -> dict[str, Any]:
         row = {
@@ -117,6 +169,8 @@ class TraceRecorder:
             "redacted_payload": None,
             "prompt_tokens_added": 0,
         }
+        if self.schema == TRACE_SCHEMA_V2:
+            row["spans"] = {}
         for key, value in record.items():
             if key == "redacted_payload" and self.redact:
                 row[key] = redact_value(value)
@@ -124,6 +178,20 @@ class TraceRecorder:
                 base = dict(row["latencies_ms"])
                 base.update({str(k): float(v) for k, v in value.items()})
                 row[key] = base
+            elif key == "spans" and self.schema == TRACE_SCHEMA_V2:
+                normalized = normalize_spans(value)
+                if self.redact:
+                    normalized = redact_value(normalized)
+                row["spans"] = normalized
+            elif key == "span" and self.schema == TRACE_SCHEMA_V2:
+                if not isinstance(value, Mapping):
+                    raise ValueError("v2 span event requires a span mapping")
+                span_name = str(value.get("name", ""))
+                if span_name not in TRACE_V2_SPANS:
+                    raise ValueError(
+                        f"unknown onb.trace.v2 span {span_name!r}; expected one of {TRACE_V2_SPANS}"
+                    )
+                row["span"] = dict(redact_value(value) if self.redact else value)
             else:
                 row[key] = value
         # Sanitize any payload-bearing fields even when nested under free keys.
@@ -154,8 +222,9 @@ class TraceRecorder:
         payload: Any = None,
         event: str = "turn",
         step_index: int = 0,
+        spans: Any = None,
     ) -> dict[str, Any]:
-        return self.emit({
+        row = {
             "event": event,
             "turn_id": str(turn_id),
             "step_index": int(step_index),
@@ -174,7 +243,87 @@ class TraceRecorder:
             },
             "redacted_payload": payload if not self.redact else redact_text(payload),
             "prompt_tokens_added": 0,
+        }
+        if self.schema == TRACE_SCHEMA_V2:
+            row["spans"] = normalize_spans(spans)
+        return self.emit(row)
+
+    def emit_span(
+        self,
+        span_name: str,
+        *,
+        turn_id: Optional[str] = None,
+        status: str = "ok",
+        duration_ms: float = 0.0,
+        data: Any = None,
+        span_id: Optional[str] = None,
+        step_index: int = 0,
+        timestamp: Optional[float] = None,
+        **extra: Any,
+    ) -> dict[str, Any]:
+        """Emit a standalone ``onb.trace.v2`` span event."""
+        if self.schema != TRACE_SCHEMA_V2:
+            raise ValueError(
+                "emit_span requires TraceRecorder(schema='onb.trace.v2')"
+            )
+        name = str(span_name)
+        if name not in TRACE_V2_SPANS:
+            raise ValueError(
+                f"unknown onb.trace.v2 span {name!r}; expected one of {TRACE_V2_SPANS}"
+            )
+        span = {
+            "name": name,
+            "span_id": span_id,
+            "status": str(status),
+            "duration_ms": float(duration_ms),
+            "data": data,
+        }
+        span.update(extra)
+        return self.emit({
+            "event": "span",
+            "turn_id": str(turn_id) if turn_id is not None else None,
+            "step_index": int(step_index),
+            "timestamp": time.time() if timestamp is None else float(timestamp),
+            "span": span,
+            "spans": {name: [span]},
         })
+
+    def record_span(self, span_name: str, **kwargs: Any) -> dict[str, Any]:
+        return self.emit_span(span_name, **kwargs)
+
+    @contextmanager
+    def span(
+        self,
+        span_name: str,
+        *,
+        turn_id: Optional[str] = None,
+        data: Any = None,
+        **extra: Any,
+    ) -> Iterator[dict[str, Any]]:
+        """Context manager measuring and emitting one v2 span."""
+        if self.schema != TRACE_SCHEMA_V2:
+            raise ValueError(
+                "span() requires TraceRecorder(schema='onb.trace.v2')"
+            )
+        t0 = time.perf_counter()
+        payload: dict[str, Any] = {
+            "name": str(span_name),
+            "status": "ok",
+            "data": data,
+        }
+        payload.update(extra)
+        try:
+            yield payload
+        finally:
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            self.emit_span(
+                span_name,
+                turn_id=turn_id,
+                status=str(payload.get("status", "ok")),
+                duration_ms=elapsed,
+                data=payload.get("data"),
+                **{k: v for k, v in extra.items() if k not in ("status", "data")},
+            )
 
     @contextmanager
     def stage(self, record: dict[str, Any], name: str) -> Iterator[None]:

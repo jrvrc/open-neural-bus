@@ -4,9 +4,19 @@
 
 ## Architecture
 
-![ONB architecture](docs/onb-v0.8.0-architecture.png)
+![ONB 5-plane architecture](docs/onb-architecture.png)
 
-Vector source: [`docs/onb-v0.8.0-architecture.svg`](docs/onb-v0.8.0-architecture.svg) · v0.9.0 additions and verification: [`docs/v0.9.0-verification.md`](docs/v0.9.0-verification.md)
+Vector source: [`docs/onb-architecture.svg`](docs/onb-architecture.svg) (2× PNG render) · archived v0.8.0 visual: [`docs/onb-v0.8.0-architecture.svg`](docs/onb-v0.8.0-architecture.svg) · v0.9.0 additions and verification: [`docs/v0.9.0-verification.md`](docs/v0.9.0-verification.md)
+
+### Five standardized planes (`L_fork`-safe)
+
+1. **Frozen Trunk (`0 → L_fork`) + `onb.fork.v2`:** multimodal `inputs_embeds` and text share one universal `KV[0..L_fork]` cache. Single- and multi-layer batched sensors read taps `<= L_fork` (e.g. `hidden_L12_L20_avg` with taps `[12, 20]` and `L_fork = 20`, or single-layer `L16`). `IDLE BYPASS` preserves `0.000000%` drift; `SECURITY_OVERRIDE` early-exits at `L_fork` with `0` generated tokens. For v1 backward compatibility, frozen prefill arbitration runs with LoRA/modulators OFF and completes every sensor tap `<= L_fork` before any cartridge modulator activates for decode/continuation; legacy per-cartridge `adapter_start_layer` (e.g. `17`) is tracked explicitly against `sensor_max_layer` (`20`).
+2. **Pre-Decode Grounding & Schema (`onb.grounding.v1` + `onb.schema.v2`):** opt-in `scatter_and_extract()` (parallel `[M]` scatter or sequential Stage-2 zoom) feeds a static skeleton + dynamic slot-bound `SchemaTemplate`; constrained decoding preserves the `sort_keys=False` property-order invariant and order-preserving schema cache key.
+3. **Composable Execution (`> L_fork`):** orthogonal `ActivationModulator` (`None` | `.nmod` multi-tap `τ` | `LoRA[> L_fork]`, with an extensible mode field reserved for future `decode_only` / aLoRA-style adapters) × `DecodeConstraint` (`None` | `StaticXGrammar` | `DynamicXGrammar`), with a direct-decode fast-path when `Tool = None` (e.g. pure `.nmod` behavioral cartridges).
+4. **Post-Decode Sanity Firewall (`onb.grounding.v1`):** opt-in `sanity_gate()` with a typed error classifier (`grounding_fail` | `bounds_fail` | `coverage_fail`) and deterministic pre-solver blame filter (`blame_ids`).
+5. **Tool Boundary & Non-Destructive SQLite Governor (`onb.tool.v1` + `onb.blackboard.v1` + `onb.sync.v1`):** standardized `{status, blame_ids, facts_json}` solver contract; SQLite `jobs / attempts / verified_facts` tables with `max_hops`, duplicate-patch `dedup`, `suspect_filter`, and `rollback_on_regress` commit rule; optional signed JSON replication (`onb.sync.v1`) over ROS 2, Zenoh, or HTTP, with `onb.trace.v2` spans (`fork`, `grounding`, `modulator`, `constraint`, `tool`, `rollback`, `sync`).
+
+**Why not regex + Z3?** ZebraLogic is templated, so benchmark-specific regular expressions could parse its clues without generalizing beyond that benchmark. ONB deliberately used zero benchmark regexes (`0` overlap with the benchmark) to validate general frozen-1.5B neural `NL → AST` autoformalization behind the grounding and solver firewalls.
 
 > **v1.0.1 released (2026-12-23) — honest caveats**
 > - **Registry:** 5 official core bundles pinned in `registry/index.json` with validator/PR template; external community bundle submissions are welcome under the same hard gates (external bundle count target removed from the v1.0.0 roadmap).
@@ -30,6 +40,17 @@ Published Hugging Face bundles: [Capability Router `onb-capability-router-qwen2.
 * **Not a Multi-LoRA Server (LoRAX, S-LoRA, vLLM):** Those scale request-level serving of standard, model-locked LoRAs. ONB defines a model-agnostic binary interface where `.nmod` cartridges self-route per token and re-seat across different host architectures.
 * **Not a Closed-Set MoE Router (X-LoRA, LoRA-Flow):** Those require retraining gating layers whenever you add or swap an expert. ONB uses open-set cosine keys in a canonical 256-dimensional bus (`ONB-Canon-v1`) for zero-retrain plug-and-play loading.
 * **Not Destructive Weight Merging (LoRAHub, TIES, DARE):** ONB keeps the host frozen, isolates cartridge updates from the protected structural subspace ($S_{\text{kernel}}$), and mathematically decorrelates co-firing cartridges via Gram–Schmidt orthogonalization.
+
+### Related Work & Prior Art
+
+- **Internal-state safety & early-exit:** Zou et al. (2024), *Improving Alignment and Robustness with Circuit Breakers* ([arXiv:2406.04313](https://arxiv.org/abs/2406.04313)); Jiao & Anderson (2026), *Agent Safety From Within: Detecting Harmful Trajectories from LLM Internal States* (TACIT, [arXiv:2609.33039](https://arxiv.org/abs/2609.33039)).
+- **Probe-gated activation steering & cross-model transfer:** Wang et al. (2026), *ASA: Activation Steering for Tool-Calling Domain Adaptation* ([arXiv:2602.04935](https://arxiv.org/abs/2602.04935)); *Activation Space Interventions Can Be Transferred Between LLMs* (ICML 2025).
+- **KV-cache-preserving dynamic LoRA:** Greenewald et al. (2025), *Activated LoRA: Fine-tuned LLMs for Intrinsics* (aLoRA, [arXiv:2504.12397](https://arxiv.org/abs/2504.12397)); Li et al. (2025), *Efficient Multi-Adapter LLM Serving via Cross-Model KV-Cache Reuse with Activated LoRA*.
+- **Structured constrained decoding:** Dong et al. (MLSys 2025), *XGrammar: Flexible and Efficient Structured Generation Engine for Large Language Models* ([arXiv:2411.15100](https://arxiv.org/abs/2411.15100)); Li et al. (ACM CAIS 2026), *XGrammar-2: Dynamic and Efficient Structured Generation Engine for Agentic LLMs* ([arXiv:2601.04426](https://arxiv.org/abs/2601.04426)).
+- **Neuro-symbolic constraint solving & ZebraLogic:** Lin et al. (ICML 2025), *ZebraLogic: On the Scaling Limits of LLMs for Logical Reasoning* ([arXiv:2502.01100](https://arxiv.org/abs/2502.01100)); Pan et al. (Findings of EMNLP 2023), *Logic-LM: Empowering Large Language Models with Symbolic Solvers for Faithful Logical Reasoning* ([arXiv:2305.12295](https://arxiv.org/abs/2305.12295)); Kesseli, O'Hearn & Cabral (2025), *Logic.py: Bridging the Gap between LLMs and Constraint Solvers* ([arXiv:2502.15776](https://arxiv.org/abs/2502.15776)); Skaisgiris et al. (2026), *From Natural Language to Exact Cover: A Neuro-Symbolic Approach to Zebra Puzzles* ([arXiv:2611.03641](https://arxiv.org/abs/2611.03641)).
+- **Deterministic multi-agent blackboards:** Han & Zhang (2025), *Exploring Advanced LLM Multi-Agent Systems Based on Blackboard Architecture* ([arXiv:2507.01701](https://arxiv.org/abs/2507.01701)); Bass (ACM IAIT 2026), *Deterministic Blackboard Pipelines with Specialized LLM Knowledge Sources: A Generalizable Architecture for Intelligent Multi-Stage Reasoning* (`doi:10.1145/3816713.3818808`).
+
+Existing works address individual layers—mid-layer safety probes, activation steering, horizontal aLoRA/KV-cache reuse, constrained decoding, or external solver/blackboard loops. ONB differs by unifying these pieces into a single in-model ABI with `0.000000%` idle drift, composable `Modulator × Constraint` execution, `L_fork`-safe sensor ordering, pre/post grounding firewalls, and non-destructive SQLite rollback with signed replication.
 
 ## Demos
 

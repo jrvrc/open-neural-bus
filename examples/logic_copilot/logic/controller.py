@@ -39,7 +39,9 @@ from onb.backends import (  # noqa: E402
     BackendPolicyViolation,
     resolve_turn_backend,
 )
+from onb.blackboard import GovernorError, SQLiteGovernor  # noqa: E402
 from onb.cartridge_yaml import CartridgeSpec, load_cartridge_yaml  # noqa: E402
+from onb.grounding import GroundingContract, PassThroughGrounding  # noqa: E402
 from onb.permissions import PermissionDenied, PermissionGate  # noqa: E402
 from onb.trace import STAGE_KEYS, TraceRecorder  # noqa: E402
 
@@ -52,10 +54,15 @@ from .compiler import (  # noqa: E402
     STATUS_UNIQUE_SAT,
     STATUS_UNSAT,
     STATUS_VALIDATION_ERROR,
+    LogicSolverTool,
     result_to_json,
-    solve_ast,
 )
 from .dataset_gen import BUNDLE_ID, LOGIC_ACTIVE, LOGIC_CLOSED  # noqa: E402
+from .grounding import (  # noqa: E402
+    LogicGrounding,
+    coverage_issues as _logic_coverage_issues,
+    suspect_repair_cids as _logic_suspect_repair_cids,
+)
 from .policy import DEFAULT_DB_PATH, effective_policy  # noqa: E402
 from .translation import (  # noqa: E402
     AT_HOUSE_1_BASED,
@@ -262,20 +269,11 @@ def _coverage_issues(
     *,
     allow_multi_per_cid: bool = False,
 ) -> Tuple[List[int], List[int]]:
-    counts: Dict[int, int] = {}
-    for node in compact_constraints:
-        try:
-            cid = int(node.get("cid", -1))
-        except (TypeError, ValueError):
-            continue
-        counts[cid] = counts.get(cid, 0) + 1
-    all_cids = set(range(1, len(header.clues) + 1))
-    missing = sorted(cid for cid in all_cids if cid not in counts)
-    duplicate = sorted(
-        cid for cid, n in counts.items()
-        if n > 1 and cid in all_cids and not allow_multi_per_cid
+    return _logic_coverage_issues(
+        header,
+        compact_constraints,
+        allow_multi_per_cid=allow_multi_per_cid,
     )
-    return missing, duplicate
 
 
 def _coverage_complete(
@@ -372,41 +370,10 @@ def _suspect_repair_cids(
 ) -> List[int]:
     """Deterministic suspect signals for per-clue repair targeting.
 
-    Flags clues whose parsed operator contradicts the surface position cue:
-    an ``at_house_1_based`` / ``not_at_house_1_based`` operator on a clue with
-    no positional phrase (e.g. "X is Bob" misread as "X in first house"), or a
-    ``same_entity`` / ``not_same_entity`` operator on a clue that explicitly
-    names a house position (e.g. "X is not in the first house").  Only flagged
-    clues are re-decoded during blind multi_sat / huge-core repair, instead of
-    blindly re-translating every clue.
+    Delegates to :func:`examples.logic_copilot.logic.grounding.suspect_repair_cids`
+    (the logic grounding adapter) and remains exported for v7.1 parity tests.
     """
-    ops_by_cid: Dict[int, List[str]] = {}
-    for constraint in compact_constraints:
-        try:
-            cid = int(constraint.get("cid", -1))
-        except (TypeError, ValueError):
-            continue
-        ops_by_cid.setdefault(cid, []).append(
-            str(constraint.get("op", ""))
-        )
-    suspects: List[int] = []
-    clues = list(getattr(header, "clues", []) or [])
-    for cid, ops in ops_by_cid.items():
-        if not (1 <= cid <= len(clues)):
-            continue
-        has_position_cue = bool(_POSITION_CUE_RE.search(str(clues[cid - 1])))
-        if any(
-            op in (AT_HOUSE_1_BASED, NOT_AT_HOUSE_1_BASED)
-            and not has_position_cue
-            for op in ops
-        ):
-            suspects.append(cid)
-        elif any(
-            op in (SAME_ENTITY, NOT_SAME_ENTITY) and has_position_cue
-            for op in ops
-        ):
-            suspects.append(cid)
-    return sorted(set(suspects))
+    return _logic_suspect_repair_cids(header, compact_constraints)
 
 
 def _merge_compact_constraints(
@@ -541,6 +508,10 @@ class LogicCopilotController:
         policy_path: Optional[str | Path] = None,
         trace: Optional[TraceRecorder] = None,
         translator: Optional[Callable[[str, Mapping[str, Any]], Any]] = None,
+        grounding: Optional[GroundingContract] = None,
+        blackboard: Optional[SQLiteGovernor] = None,
+        blackboard_path: Optional[str | Path] = None,
+        tool: Optional[LogicSolverTool] = None,
     ) -> None:
         self.cartridge_root = Path(cartridge_root) if cartridge_root is not None else DEFAULT_CARTRIDGE_ROOT
         if spec is None:
@@ -569,6 +540,109 @@ class LogicCopilotController:
         self.backend_active: bool = False
         self._active_backend: Optional[Any] = None
         self.last_decision: Optional[Dict[str, Any]] = None
+        # Standardized onb.grounding.v1 / onb.tool.v1 / onb.blackboard.v1 hooks.
+        self.grounding: GroundingContract = grounding or LogicGrounding()
+        self.blackboard: SQLiteGovernor = blackboard or SQLiteGovernor(
+            blackboard_path if blackboard_path is not None else ":memory:",
+            max_hops=2,
+        )
+        self.tool: LogicSolverTool = tool or LogicSolverTool(
+            policy_path=self.policy_path
+        )
+        self.last_tool_outcome: Any = None
+        self.last_grounding_result: Any = None
+        self._blackboard_job_seq: int = 0
+
+    # ------------------------------------------------- standardized contracts
+    def _next_blackboard_job_id(self, turn_id: str) -> str:
+        self._blackboard_job_seq += 1
+        return f"{turn_id}:{self._blackboard_job_seq}"
+
+    def _prepare_grounded_batch(
+        self,
+        header: Any,
+        *,
+        allow_multi_per_cid: bool,
+    ) -> Any:
+        batch = self.grounding.scatter_and_extract(header)
+        try:
+            batch.metadata["allow_multi_per_cid"] = bool(allow_multi_per_cid)
+        except Exception:
+            pass
+        return batch
+
+    def _grounding_metadata(
+        self,
+        header: Any,
+        constraints: Sequence[Mapping[str, Any]],
+        *,
+        allow_multi_per_cid: bool,
+        grounded_batch: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        batch = grounded_batch or self._prepare_grounded_batch(
+            header, allow_multi_per_cid=allow_multi_per_cid
+        )
+        result = self.grounding.sanity_gate(
+            {"constraints": list(constraints)},
+            header,
+            batch,
+        )
+        self.last_grounding_result = result
+        meta = dict(getattr(result, "metadata", {}) or {})
+        if not {"missing_cids", "duplicate_cids", "grounding_issues"}.issubset(meta):
+            # Fallback for custom grounding adapters: preserve v7.1 parity.
+            missing, duplicate = _coverage_issues(
+                header,
+                constraints,
+                allow_multi_per_cid=allow_multi_per_cid,
+            )
+            meta.update({
+                "missing_cids": missing,
+                "duplicate_cids": duplicate,
+                "grounding_issues": list(
+                    grounding_issues_for_constraints(header, constraints)
+                ),
+            })
+        meta.setdefault(
+            "ungrounded_cids",
+            sorted({
+                int(i["cid"])
+                for i in meta.get("grounding_issues", [])
+                if isinstance(i, Mapping) and "cid" in i
+            }),
+        )
+        return meta
+
+    def _grounding_issues_for(
+        self,
+        header: Any,
+        constraints: Sequence[Mapping[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        if hasattr(self.grounding, "issues_for_constraints"):
+            meta = self.grounding.issues_for_constraints(  # type: ignore[attr-defined]
+                header, list(constraints)
+            )
+            return list(meta.get("grounding_issues", []))
+        return list(grounding_issues_for_constraints(header, list(constraints)))
+
+    def _invoke_solver(
+        self,
+        ast: Mapping[str, Any],
+        *,
+        connection: Any = None,
+    ) -> Dict[str, Any]:
+        outcome = self.tool.invoke(
+            ast,
+            context={
+                "policy_path": self.policy_path if connection is None else None,
+                "connection": connection,
+            },
+        )
+        self.last_tool_outcome = outcome
+        result = outcome.diagnostics.get("logic_result")
+        if not isinstance(result, Mapping):
+            result = dict(self.tool.last_result or {})
+        return dict(result)
 
     # ----------------------------------------------------------- backend API
     def attach_backend(self, backend: Any) -> None:
@@ -682,6 +756,7 @@ class LogicCopilotController:
         translation_meta: Optional[Dict[str, Any]] = None
         translator_fn = translator or self.translator
         active_schema = schema or LOGIC_AST_SCHEMA
+        grounded_batch: Optional[Any] = None
 
         if security_override:
             failure_type = None
@@ -733,6 +808,11 @@ class LogicCopilotController:
                 output = f"Blocked: permission_denied: {exc}"
                 answer = output
             if not blocked:
+                if puzzle_header is not None:
+                    grounded_batch = self._prepare_grounded_batch(
+                        puzzle_header,
+                        allow_multi_per_cid=per_clue_mode,
+                    )
                 t_backend0 = time.perf_counter()
                 activation = self.activate_for_turn(schema=active_schema)
                 if translator_fn is None:
@@ -826,9 +906,14 @@ class LogicCopilotController:
                             working_compact = {
                                 "constraints": list(working_meta.get("compact_constraints", []))
                             }
-                            initial_grounding = grounding_issues_for_constraints(
+                            initial_grounding_meta = self._grounding_metadata(
                                 puzzle_header,
                                 working_compact.get("constraints", []),
+                                allow_multi_per_cid=per_clue_mode,
+                                grounded_batch=grounded_batch,
+                            )
+                            initial_grounding = list(
+                                initial_grounding_meta.get("grounding_issues", [])
                             )
                             translation_meta["initial_grounding_violations"] = list(
                                 initial_grounding
@@ -900,9 +985,8 @@ class LogicCopilotController:
                             }
                         else:
                             t_tool0 = time.perf_counter()
-                            logic_result = solve_ast(
+                            logic_result = self._invoke_solver(
                                 ast,
-                                policy_path=self.policy_path if connection is None else None,
                                 connection=connection,
                             )
                             tool_ms = (time.perf_counter() - t_tool0) * 1000.0
@@ -950,9 +1034,66 @@ class LogicCopilotController:
                                     max_repair_hops = int(live_policy.max_repair_hops)
                                 except Exception:
                                     max_repair_hops = 0
-                                failed_signatures: set[str] = set()
-                                failed_signatures_by_cid: Dict[int, set[str]] = {}
+                                blackboard_job_id = self._next_blackboard_job_id(turn_id)
+                                self.blackboard.begin_job(
+                                    blackboard_job_id,
+                                    kind="logic_repair",
+                                    max_hops=max_repair_hops,
+                                    payload={
+                                        "turn_id": turn_id,
+                                        "initial_status": initial_status,
+                                        "num_clues": len(puzzle_header.clues),
+                                        "per_clue": bool(per_clue_mode),
+                                    },
+                                    suspect_filter=lambda cid_i: (
+                                        1 <= int(cid_i) <= len(puzzle_header.clues)
+                                    ),
+                                )
+                                self.blackboard.commit_facts(
+                                    blackboard_job_id,
+                                    {
+                                        "constraints": [dict(c) for c in working_compact.get("constraints", [])],
+                                        "status": initial_status,
+                                    },
+                                    status="open",
+                                )
                                 rejected_ops_by_cid: Dict[int, set[str]] = {}
+
+                                def _attempt_seen(signature: str, cid_i: Optional[int] = None) -> bool:
+                                    scope = "global" if cid_i is None else str(int(cid_i))
+                                    return self.blackboard.was_attempted(
+                                        blackboard_job_id, signature, scope=scope
+                                    )
+
+                                def _record_attempt(
+                                    signature: str,
+                                    *,
+                                    hop_i: int,
+                                    patch: Any,
+                                    status: str,
+                                    cid_i: Optional[int] = None,
+                                    scope: Optional[str] = None,
+                                    accepted: bool = False,
+                                    diagnostic: Optional[Mapping[str, Any]] = None,
+                                ) -> Any:
+                                    scope_s = (
+                                        str(scope)
+                                        if scope is not None
+                                        else ("global" if cid_i is None else str(int(cid_i)))
+                                    )
+                                    targets = [] if cid_i is None else [int(cid_i)]
+                                    return self.blackboard.record_attempt(
+                                        blackboard_job_id,
+                                        hop=max(1, int(hop_i)),
+                                        patch=patch,
+                                        signature=signature,
+                                        scope=scope_s,
+                                        status=status,
+                                        accepted=bool(accepted),
+                                        diagnostic=dict(diagnostic or {}),
+                                        target_ids=targets,
+                                    )
+
                                 _repair_batch_fn = getattr(
                                     repair_translator, "batch", None
                                 )
@@ -1102,13 +1243,20 @@ class LogicCopilotController:
                                         working_compact.get("constraints", [])
                                     )
                                     current_status = str(logic_result["status"])
-                                    missing_now, duplicate_now = _coverage_issues(
+                                    current_grounding_meta = self._grounding_metadata(
                                         puzzle_header,
                                         current_compact,
                                         allow_multi_per_cid=per_clue_mode,
+                                        grounded_batch=grounded_batch,
                                     )
-                                    current_grounding = grounding_issues_for_constraints(
-                                        puzzle_header, current_compact
+                                    missing_now = list(
+                                        current_grounding_meta.get("missing_cids", [])
+                                    )
+                                    duplicate_now = list(
+                                        current_grounding_meta.get("duplicate_cids", [])
+                                    )
+                                    current_grounding = list(
+                                        current_grounding_meta.get("grounding_issues", [])
                                     )
                                     if (
                                         current_status not in (STATUS_UNSAT, STATUS_MULTI_SAT)
@@ -1132,9 +1280,19 @@ class LogicCopilotController:
                                     grounding_cids = sorted({
                                         int(issue["cid"]) for issue in current_grounding
                                     })
-                                    suspect_cids = (
-                                        _suspect_repair_cids(
+                                    suspect_raw = (
+                                        self.grounding.suspect_ids(
                                             puzzle_header, current_compact
+                                        )
+                                        if hasattr(self.grounding, "suspect_ids")
+                                        else _suspect_repair_cids(
+                                            puzzle_header, current_compact
+                                        )
+                                    ) if per_clue_mode else []
+                                    suspect_cids = (
+                                        self.blackboard.filter_suspects(
+                                            suspect_raw,
+                                            job_id=blackboard_job_id,
                                         )
                                         if per_clue_mode
                                         else []
@@ -1307,7 +1465,7 @@ class LogicCopilotController:
                                             patch_sig = _compact_signature(patch_nodes)
                                             repeated = (
                                                 patch_sig == current_sig
-                                                or patch_sig in failed_signatures_by_cid.get(cid_i, set())
+                                                or _attempt_seen(patch_sig, cid_i)
                                             )
                                             needs_fallback = bool(
                                                 repeated
@@ -1390,7 +1548,7 @@ class LogicCopilotController:
                                                         fb_sig = _compact_signature(fb_nodes)
                                                         if (
                                                             fb_sig != current_sig
-                                                            and fb_sig not in failed_signatures_by_cid.get(cid_i, set())
+                                                            and not _attempt_seen(fb_sig, cid_i)
                                                         ):
                                                             patch_raw, patch_obj = fb_raw, fb_obj
                                                             patch_nodes = fb_nodes
@@ -1407,7 +1565,14 @@ class LogicCopilotController:
                                                         )
                                                 if repeated:
                                                     repeated_patch_rejections += 1
-                                                    failed_signatures_by_cid.setdefault(cid_i, set()).add(patch_sig)
+                                                    _record_attempt(
+                                                        patch_sig,
+                                                        hop_i=hop + 1,
+                                                        patch=patch_nodes,
+                                                        status="repeated_patch_rejected",
+                                                        cid_i=cid_i,
+                                                        accepted=False,
+                                                    )
                                                     for node in patch_nodes:
                                                         rejected_ops_by_cid.setdefault(cid_i, set()).add(
                                                             str(node.get("op", ""))
@@ -1440,13 +1605,21 @@ class LogicCopilotController:
                                                         "fallback_error": fallback_error,
                                                     })
                                                     continue
-                                            patch_grounding = grounding_issues_for_constraints(
+                                            patch_grounding = self._grounding_issues_for(
                                                 puzzle_header, patch_nodes
                                             )
                                             if patch_grounding:
                                                 hop_grounding_rejected = True
                                                 rejected_non_improving += 1
-                                                failed_signatures_by_cid.setdefault(cid_i, set()).add(patch_sig)
+                                                _record_attempt(
+                                                    patch_sig,
+                                                    hop_i=hop + 1,
+                                                    patch=patch_nodes,
+                                                    status="grounding_violation_rejected",
+                                                    cid_i=cid_i,
+                                                    accepted=False,
+                                                    diagnostic={"grounding_violations": list(patch_grounding)},
+                                                )
                                                 rejected_constraints_all.extend(patch_nodes)
                                                 attempt = {
                                                     "hop": hop + 1,
@@ -1471,7 +1644,6 @@ class LogicCopilotController:
                                                 continue
                                             accepted_cids.append(cid_i)
                                             applied_constraints.extend(patch_nodes)
-                                            failed_signatures_by_cid.setdefault(cid_i, set()).add(patch_sig)
                                             per_clue_details.append({
                                                 "cid": cid_i,
                                                 "status": "applied",
@@ -1578,11 +1750,8 @@ class LogicCopilotController:
                                             break
                                         previous_status = current_status
                                         t_clean0 = time.perf_counter()
-                                        new_result = solve_ast(
+                                        new_result = self._invoke_solver(
                                             new_ast,
-                                            policy_path=(
-                                                self.policy_path if connection is None else None
-                                            ),
                                             connection=connection,
                                         )
                                         repair_tool_ms += (
@@ -1605,6 +1774,23 @@ class LogicCopilotController:
                                             # original (better) constraint state
                                             # instead of degrading valid clues.
                                             rejected_non_improving += 1
+                                            self.blackboard.rollback(blackboard_job_id)
+                                            for cid_i in accepted_cids:
+                                                nodes_for_cid = [
+                                                    dict(c) for c in applied_constraints
+                                                    if int(c["cid"]) == cid_i
+                                                ]
+                                                _record_attempt(
+                                                    _compact_signature(nodes_for_cid),
+                                                    hop_i=hop + 1,
+                                                    patch=nodes_for_cid,
+                                                    status="repair_rejected_non_improving",
+                                                    cid_i=cid_i,
+                                                    accepted=False,
+                                                    diagnostic={
+                                                        "result_status": new_status,
+                                                    },
+                                                )
                                             rejected_constraints_all.extend(applied_constraints)
                                             rejected_entry = {
                                                 "hop": hop + 1,
@@ -1670,6 +1856,15 @@ class LogicCopilotController:
                                         if fb_values:
                                             history_entry["fallback_temperature"] = float(fb_values[0])
                                         repair_history.append(history_entry)
+                                        self.blackboard.commit_facts(
+                                            blackboard_job_id,
+                                            {
+                                                "constraints": list(merged_compact),
+                                                "status": new_status,
+                                            },
+                                            status=new_status,
+                                            validator=lambda _cand, _prev: bool(patch_resolves),
+                                        )
                                         logic_result = new_result
                                         translated_ast = new_ast
                                         working_compact = {
@@ -1687,6 +1882,17 @@ class LogicCopilotController:
                                                 dict(c) for c in applied_constraints
                                                 if int(c["cid"]) == cid_i
                                             ]
+                                            _record_attempt(
+                                                _compact_signature(nodes_for_cid),
+                                                hop_i=hop + 1,
+                                                patch=nodes_for_cid,
+                                                status=final_status,
+                                                cid_i=cid_i,
+                                                accepted=True,
+                                                diagnostic={
+                                                    "result_status": final_status,
+                                                },
+                                            )
                                             failed_attempts_by_cid.setdefault(cid_i, []).append({
                                                 "hop": hop + 1,
                                                 "cid": cid_i,
@@ -1813,7 +2019,7 @@ class LogicCopilotController:
                                     )
                                     current_sig = _compact_signature(current_compact)
                                     repeated = (
-                                        patch_sig in failed_signatures
+                                        _attempt_seen(patch_sig)
                                         or _compact_signature(merged_compact) == current_sig
                                     )
                                     fallback_temperature_used: Optional[float] = None
@@ -1849,7 +2055,7 @@ class LogicCopilotController:
                                                     target_cids,
                                                 )
                                                 if (
-                                                    fb_sig not in failed_signatures
+                                                    not _attempt_seen(fb_sig)
                                                     and _compact_signature(fb_merged)
                                                     != current_sig
                                                 ):
@@ -1878,7 +2084,14 @@ class LogicCopilotController:
                                                 )
                                         if repeated:
                                             repeated_patch_rejections += 1
-                                            failed_signatures.add(patch_sig)
+                                            _record_attempt(
+                                                patch_sig,
+                                                hop_i=hop + 1,
+                                                patch=patch_constraints,
+                                                status="repeated_patch_rejected",
+                                                scope="global",
+                                                accepted=False,
+                                            )
                                             for node in patch_constraints:
                                                 try:
                                                     cid_i = int(node["cid"])
@@ -1920,12 +2133,20 @@ class LogicCopilotController:
                                             })
                                             continue
 
-                                    patch_grounding = grounding_issues_for_constraints(
+                                    patch_grounding = self._grounding_issues_for(
                                         puzzle_header, patch_constraints
                                     )
                                     if patch_grounding:
                                         rejected_non_improving += 1
-                                        failed_signatures.add(patch_sig)
+                                        _record_attempt(
+                                            patch_sig,
+                                            hop_i=hop + 1,
+                                            patch=patch_constraints,
+                                            status="grounding_violation_rejected",
+                                            scope="global",
+                                            accepted=False,
+                                            diagnostic={"grounding_violations": list(patch_grounding)},
+                                        )
                                         repair_hops += 1
                                         repair_history.append({
                                             "hop": hop + 1,
@@ -2005,11 +2226,8 @@ class LogicCopilotController:
                                         break
                                     previous_status = current_status
                                     t_clean0 = time.perf_counter()
-                                    new_result = solve_ast(
+                                    new_result = self._invoke_solver(
                                         new_ast,
-                                        policy_path=(
-                                            self.policy_path if connection is None else None
-                                        ),
                                         connection=connection,
                                     )
                                     repair_tool_ms += (
@@ -2030,7 +2248,16 @@ class LogicCopilotController:
                                         # patch that fails to resolve unsat or
                                         # would degrade valid clues.
                                         rejected_non_improving += 1
-                                        failed_signatures.add(patch_sig)
+                                        self.blackboard.rollback(blackboard_job_id)
+                                        _record_attempt(
+                                            patch_sig,
+                                            hop_i=hop + 1,
+                                            patch=patch_constraints,
+                                            status="repair_rejected_non_improving",
+                                            scope="global",
+                                            accepted=False,
+                                            diagnostic={"result_status": new_status},
+                                        )
                                         repair_history.append({
                                             "hop": hop + 1,
                                             "target_cids": list(target_cids),
@@ -2078,7 +2305,24 @@ class LogicCopilotController:
                                         history_entry["fallback_temperature"] = float(
                                             fallback_temperature_used
                                         )
-                                    failed_signatures.add(patch_sig)
+                                    self.blackboard.commit_facts(
+                                        blackboard_job_id,
+                                        {
+                                            "constraints": list(merged_compact),
+                                            "status": new_status,
+                                        },
+                                        status=new_status,
+                                        validator=lambda _cand, _prev: bool(patch_resolves),
+                                    )
+                                    _record_attempt(
+                                        patch_sig,
+                                        hop_i=hop + 1,
+                                        patch=patch_constraints,
+                                        status=new_status,
+                                        scope="global",
+                                        accepted=True,
+                                        diagnostic={"result_status": new_status},
+                                    )
                                     repair_history.append(history_entry)
                                     logic_result = new_result
                                     translated_ast = new_ast
@@ -2125,10 +2369,20 @@ class LogicCopilotController:
                                 and working_compact is not None
                                 and logic_result is not None
                             ):
-                                final_missing, final_duplicate = _coverage_issues(
+                                final_grounding_meta = self._grounding_metadata(
                                     puzzle_header,
                                     working_compact.get("constraints", []),
                                     allow_multi_per_cid=per_clue_mode,
+                                    grounded_batch=grounded_batch,
+                                )
+                                final_missing = list(
+                                    final_grounding_meta.get("missing_cids", [])
+                                )
+                                final_duplicate = list(
+                                    final_grounding_meta.get("duplicate_cids", [])
+                                )
+                                final_grounding = list(
+                                    final_grounding_meta.get("grounding_issues", [])
                                 )
                                 coverage_ok = not final_missing and not final_duplicate
                                 translation_meta["final_missing_cids"] = final_missing
@@ -2142,10 +2396,6 @@ class LogicCopilotController:
                                 ]
                                 translation_meta["repeated_patch_rejections"] = int(
                                     repeated_patch_rejections
-                                )
-                                final_grounding = grounding_issues_for_constraints(
-                                    puzzle_header,
-                                    working_compact.get("constraints", []),
                                 )
                                 translation_meta["final_grounding_violations"] = list(
                                     final_grounding
@@ -2162,11 +2412,16 @@ class LogicCopilotController:
                                 ):
                                     failure_type = FAILURE_INCOMPLETE_COVERAGE
                             if not security_override:
+                                outcome = self.last_tool_outcome
                                 tool_executed = {
                                     "name": LOGIC_TOOL_NAME,
                                     "operation": "tool",
                                     "target": LOGIC_TOOL_NAME,
+                                    "tool_schema": "onb.tool.v1",
                                     "status": logic_result["status"],
+                                    "blame_ids": list(
+                                        getattr(outcome, "blame_ids", ()) or ()
+                                    ),
                                     "under_constrained": bool(
                                         logic_result.get("under_constrained")
                                     ),

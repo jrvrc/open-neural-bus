@@ -9,7 +9,14 @@ from typing import Any, Mapping, Optional, Sequence
 from .backends.base import BACKEND_NAMES, TURN_MODES
 from .cartridge_yaml import CARTRIDGE_SCHEMA, CONTROLLER_CONTRACT, validate_cartridge_yaml
 from .permissions import DEFAULT_PERMISSIONS, normalize_permissions, validate_signature_block
-from .trace import LEGACY_TRACE_SCHEMAS, STAGE_KEYS, TRACE_KEYS, TRACE_SCHEMA
+from .trace import (
+    LEGACY_TRACE_SCHEMAS,
+    STAGE_KEYS,
+    TRACE_KEYS,
+    TRACE_SCHEMA,
+    TRACE_SCHEMA_V2,
+    TRACE_V2_SPANS,
+)
 
 ABI_VERSION = "1.0.0"
 ABI_DIR = Path(__file__).resolve().parent.parent / "specs" / "abi-v1"
@@ -17,6 +24,7 @@ SCHEMA_FILES = {
     "cartridge": "cartridge.schema.json",
     "sensor_artifact": "sensor_artifact.schema.json",
     "trace_event": "trace_event.schema.json",
+    "trace_event_v2": "trace_event_v2.schema.json",
     "permission_manifest": "permission_manifest.schema.json",
     "backend_protocol": "backend_protocol.schema.json",
 }
@@ -192,9 +200,18 @@ def envelope_from_torch_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
 def validate_trace_record(record: Mapping[str, Any], *, allow_legacy: bool = True) -> dict[str, Any]:
     data = dict(record)
     schema = str(data.get("schema", ""))
+    if schema == TRACE_SCHEMA_V2:
+        validate_against_schema(data, "trace_event_v2")
+        return {
+            "valid": True,
+            "schema": schema,
+            "legacy": False,
+            "v2": True,
+        }
     if schema != TRACE_SCHEMA and not (allow_legacy and schema in LEGACY_TRACE_SCHEMAS):
         raise ABIValidationError(
-            f"trace schema {schema!r} is not {TRACE_SCHEMA!r} or a supported legacy schema"
+            f"trace schema {schema!r} is not {TRACE_SCHEMA!r}, "
+            f"{TRACE_SCHEMA_V2!r}, or a supported legacy schema"
         )
     # Validate using the canonical v1 schema by temporarily presenting v1.
     check = dict(data)
@@ -245,6 +262,8 @@ def artifact_abi_summary() -> dict[str, Any]:
         "abi_version": ABI_VERSION,
         "cartridge_schema": CARTRIDGE_SCHEMA,
         "trace_schema": TRACE_SCHEMA,
+        "trace_v2_schema": TRACE_SCHEMA_V2,
+        "trace_v2_spans": list(TRACE_V2_SPANS),
         "legacy_trace_schemas": list(LEGACY_TRACE_SCHEMAS),
         "sensor_artifact_schema": SENSOR_ARTIFACT_SCHEMA,
         "schemas": sorted(SCHEMA_FILES.values()),
