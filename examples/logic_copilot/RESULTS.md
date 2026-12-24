@@ -14,6 +14,7 @@
 - Compact per-puzzle XGrammar schemas enforce strict entity-value (or `(category,value)` pair) enums, bounded `cid` clue ids, and an exact array count equal to the number of clues (full clue coverage); dynamic grammar compile stays in the tens-of-ms range (reported per puzzle).
 - Unsatisfiable `multi_sat`/`unsat` translations and incomplete clue coverage run a targeted repair loop capped by live SQLite `max_repair_hops` (hard ceiling 2) with `max_solver_timeout_ms=500`; previous failed patches are shown with `DO NOT repeat`, identical/no-op patches are rejected deterministically (bounded temperature 0.3 retry or excluded repeated operators), and `unique_sat` on an incomplete clue set is never counted as correct.
 - Budgeted Modal certification spend: `$7.47`; all Modal apps stopped.
+- **Four-role heterogeneous stigmergic swarm (`exp/logic-swarm`, 2026-12-24):** on the same frozen `Qwen2.5-1.5B-Instruct` host and all 1,000 `grid_mode` puzzles, Arm 3 **917/1,000 (91.7%)** vs saved Arm 1 v7.1 **886/1,000 (88.6%)** and matched-token Arm 2 best-of-N Parser A **898/1,000 (89.8%)**; per-clue final **10,230/10,388 (98.48%)**; zero idle drift, `0/500` idle FPR, sensor recall `1.000`, unmerged `merged=false`, `prefill_disabled_verified=true`, `onb.trace.v2` spans; actual billed total **$1.45121** (available `$2.45879` untouched). See swarm section below.
 
 ## Diagnosed translation failure & general prompting fix
 
@@ -1208,3 +1209,61 @@ Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds), same saved
 - Baselines marked `—` were not run (no model supplied to this invocation).
 - The published `logic_intent` probe is trained on deterministic offline-surrogate 256-d hidden features to keep certification CPU-only; the report labels `offline_surrogate_sensor=true`. Re-run `train/build_sensor.py --model-backed` on a certified host to calibrate on real Qwen2.5-1.5B hidden states.
 - Held-out evaluation prompts are disjoint from sensor train/val/calibration sets; thresholds were selected only on validation positives + 50 calibration neutrals.
+
+
+## Four-role stigmergic swarm — full 1,000-puzzle ZebraLogicBench (2026-12-24, `exp/logic-swarm`)
+
+Frozen host: `Qwen/Qwen2.5-1.5B-Instruct` bf16; all 1,000 public `ZebraLogicBench grid_mode` puzzles; one L4 eval run (`onb-logic-copilot-swarm-eval1000`, `ap-RRP2v9cHhwp14G68FcbVwX`, stopped). Full artifacts: `examples/logic_copilot/eval/swarm_zebralogic1000_modal.{json,cases.jsonl,md}`; code: `swarm.py`, `swarm_eval.py`, `logic/swarm_synth.py`, `train/train_swarm_adapters.py`, `scripts/modal_logic_copilot_swarm_eval1000.py`.
+
+### Main table (all 1,000 puzzles)
+
+| Arm | Correct | Acc | Small | Medium | Large | X-Large | Pair | Value | Clue exact final | Extra decode tokens | GPU wall (eval) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Arm 1 v7.1 single cartridge (saved, no re-spend) | 886 | 88.6% | 311/320 | 265/280 | 172/200 | 138/200 | 30/41 | 856/959 | 10,209/10,388 (98.28%) | 221,408 total (saved) | 2006.4 s (saved) |
+| Arm 2 matched best-of-N Parser A (`logic_lora`, T=0.4, majority) | 898 | 89.8% | 313/320 | 268/280 | 177/200 | 140/200 | 30/41 | 868/959 | 10,222/10,388 (98.40%) | 36,211 / cap 36,214 (99.99%) | 240.6 s |
+| **Arm 3 4-role pheromone swarm** | **917** | **91.7%** | **312/320** | **270/280** | **181/200** | **154/200** | **31/41** | **886/959** | **10,230/10,388 (98.48%)** | **36,214** (rewriter 17,019 + Parser B 19,195) | **525.1 s** |
+
+- Eval function wall `780.73 s` (`13.01 min`); Arm 3 phase `initial verifier 288.1 s`, `rewriter 67.3 s`, `Parser B 113.2 s`, `candidate verifier 29.1 s`, corpus rounds total `236.2 s`; Arm 2 `240.6 s`. `tau_flag=0.679179` calibrated strictly on held-out synthetic val via the ONB frozen-prefill deployment path; `rho=0.2`, `tau_pheromone=0.5`, `R<=3` (`rounds_hist={0:789,1:132,2:61,3:18}`).
+- Arm 3 failure taxonomy: `correct=917, under_constrained=34, unsat=46, wrong_solution=3` (Arm 1: `886/54/50/10`; Arm 2: `898/44/49/9`). Initial Arm 3 Parser-A statuses `{unique_sat:891, multi_sat:56, unsat:53}` -> final `{unique_sat:920, multi_sat:34, unsat:46}`.
+- **Wrong-solution detection / regressions:** Arm 3 caught/solved **5/10** Arm-1 `wrong_solution` puzzles to correct (remaining 5 non-correct: 2 unsat, 2 wrong_solution, 1 under_constrained). Against saved Arm 1 final: fixed **36**, regressed **5**, net **+31** (`917` vs `886`). Against Arm 3's initial Parser-A constraints: fixed **36**, solved regressions **1** (`lgp-test-2x5-9`: accepted alternative unique_sat changed status to unsat despite mean log-odds `3.15 -> 4.075`), net **+35** (`882 -> 917`). Of the 5 Arm-1 regressions, 4 were initial Parser-A failures that v7.1 repair rescued but Arm 3 intentionally starts from saved initial Parser-A constraints per spec. Arm 2 vs Arm 1: fixed 13, regressed 1, net +12.
+- **Per-clue outcomes (10,388 clues):** Arm 3 final exact 10,230; initial 10,206 (`correct 10,193, fixed_by_repair 37, degraded_by_repair 13, entity_or_k_mismatch 69, operator_mismatch 76`). Missed final by op: `same_entity 132, distance_eq 9, not_at_house_1_based 7, immediately_left_of 4, anywhere_right_of 3, at_house_1_based 2, anywhere_left_of 1`.
+
+### Role attribution / ablation
+
+- Verifier scored all **10,388/10,388** clues batched (prompt tokens `3,441,454`), flagged **190** clues (`1.83%`); candidate verifier scored `950` clues (`301,051` prompt tokens; total forward calls `11,338`).
+- Rewriter calls `1,229` (prompt tokens `360,421`, generated tokens `17,019`); Parser B calls `981` (prompt tokens `614,903`, generated tokens `19,195`). Accepted rounds **83**, accepted cids **131**, candidate cids **950**; rollback rounds **152**, duplicate-patch rejections **55**; `rollback_on_regress` enabled.
+- Unique-sat protection: **789** puzzles skipped untouched (788 correct, 1 initially wrong `wrong_solution` preserved); **67** touched unique_sat rollbacks preserved (66 correct, 1 preserved initial wrong); **33** touched unique_sat accepted alternatives (30 correct, 2 unsat, 1 multi_sat); 2 touched no-change (both correct). Nonunique initial 109 -> final solved **31** (`28` with rewritten Parser B, `3` with original-text Parser B; 78 unsolved: 15 accepted-not-solved, 60 rollback, 3 no-changed-candidate).
+- `onb.trace.v2`: **3,695** spans across 1,000 puzzles; every span carries `role`, `round`, `pheromone_delta`, `rollback`.
+
+### Adaptor gates, safety, zero-leakage
+
+- Inverse Verifier: single unmerged PEFT LoRA (`r=8, alpha=16, layers 17..27, q_proj/v_proj`, `merged=false`) as an ONB-path 2-checkpoint model soup (0.625*B + 0.375*C); held-out synthetic val **92.0%** hard-negative rejection at **5.0%** false alarm, raw acc `0.928`, `tau_flag=0.679179`, measured via the exact ONB frozen-host prefill (LoRA OFF) + last-token LoRA decode path. (Earlier full-sequence-LoRA gate of 95.4%/4.8% was rejected as a train/inference path mismatch: it gave 24.4% FA on the ONB path and 45% test flagging; public-code diagnosis led to ONB-path training/soup.)
+- Parser B: unmerged LoRA (`r=8, layers 17..27`, different seed/template mix), synthetic val **97.0%** teacher-forced exact (`970/1000`) and **100%** constrained sample (`40/40`); runtime uses position-generic constrained JSON schema batched globally by grid width and post-validated against each puzzle's strict entity enum.
+- Parser A reuses saved v7.1 per-clue JSONL initial constraints (`10,388` clues, zero duplicates).
+- Zero-leakage: training/calibration only on disjoint synthetic pools; split `clue/entity/prompt` overlaps `0/0/0`, verifier & Parser B `overlap_1000=0/0/0`; honest note only 4 shared month tokens (`feb,jan,mar,may`) in value-overlap report.
+- Safety: idle drift `max_loss_diff=0.0` (`0.000000%`), LoRA OFF on prefill/idle, `prefill_disabled_verified=true`, `merged=false`, idle FPR `0/500`, sensor held-out positive recall `1.000`, explicit Volume checkpoint `/out/logic_copilot_swarm_eval1000/checkpoint.json` (`checkpoint_on_volume_not_tmp=true`), all Modal apps stopped.
+- **Budget (exact Modal billing report per-app buckets, not conservative convention):** total actual billed **$1.45121** vs `$1.65` cap (remaining `$0.19879`); available balance `~$3.91` -> **$2.45879** untouched (`>= $2.25`). Eval actual **$0.63992** vs `$1.00` (failed OOM attempt `$0.39999` + successful eval `$0.23993`). Train/adapters actual **$0.74507** vs `$0.65` allocation (**+$0.09507 honest overage** from deployment-path verifier re-training/soup); diagnostics `$0.06622`. Conservative `$0.05/min` ledger convention preserved in `.modal_budget.json` `usd_logged_convention` (`$2.94`); `accounting_basis` recorded.
+- **Stop gate:** artifacts/docs updated locally; branch `exp/logic-swarm` from `main e8d73e55` left uncommitted/unpushed/unmerged; no surviving Modal apps.
+
+
+### Exact McNemar significance (post-certification analysis, `$0.00` GPU)
+
+Computed locally on CPU from the unmodified certified per-puzzle cases (`examples/logic_copilot/eval/swarm_zebralogic1000_modal.cases.jsonl`) into `examples/logic_copilot/eval/swarm_zebralogic1000_mcnemar.json`. Discordant orientation is `fixed = Arm A correct & Arm B wrong`, `regressed = Arm B correct & Arm A wrong`; exact two-sided p-values use the binomial test on discordant pairs.
+
+| Comparison (Arm A vs Arm B) | Correct A vs B | Discordant (fixed / regressed) | Net | Exact two-sided p | Continuity χ² (df=1) | p (χ²) |
+| :--- | :---: | :---: | ---: | ---: | ---: | ---: |
+| Arm 3 vs Arm 1 — overall (1,000) | 917/1000 vs 886/1000 | 41 (36 / 5) | +31 | 7.84157e-07 | 21.951 | 2.79669e-06 |
+| Arm 3 vs Arm 1 — X-Large (200) | 154/200 vs 138/200 | 18 (17 / 1) | +16 | 0.000144958 | 12.500 | 0.000406952 |
+| Arm 3 vs Arm 2 — overall (1,000) | 917/1000 vs 898/1000 | 35 (27 / 8) | +19 | 0.00187823 | 9.257 | 0.00234579 |
+| Arm 3 vs Arm 2 — X-Large (200) | 154/200 vs 140/200 | 14 (14 / 0) | +14 | 0.00012207 | 12.071 | 0.000512005 |
+| Arm 2 vs Arm 1 — overall (1,000) | 898/1000 vs 886/1000 | 14 (13 / 1) | +12 | 0.00183105 | 8.643 | 0.00328346 |
+| Arm 2 vs Arm 1 — X-Large (200) | 140/200 vs 138/200 | 4 (3 / 1) | +2 | 0.625 | 0.250 | 0.617075 |
+
+- Arm 3's gain is statistically significant both overall vs Arm 1 (`p = 7.84e-7`, fixed 36 / regressed 5) and vs the matched-token Arm 2 best-of-N control (`p = 0.00188`, fixed 27 / regressed 8); the X-Large gain vs Arm 2 is 14 fixed / 0 regressed (`p = 0.000122`).
+- Arm 2's gain over Arm 1 is also significant overall (`p = 0.00183`, fixed 13 / regressed 1), but not on X-Large (`p = 0.625`, fixed 3 / regressed 1).
+
+### Post-certification `unique_sat`-only replacement guard (`$0.00` GPU)
+
+- The certified `917/1,000` run exposed one solved regression (`lgp-test-2x5-9`: an accepted alternative changed `unique_sat → unsat` despite mean verifier log-odds rising `3.15 → 4.075`).
+- `strict_entailment_validator` in `examples/logic_copilot/swarm.py` now requires that, once committed facts are `unique_sat`, any replacement candidate must also be `unique_sat` (in addition to strictly higher mean entailment log-odds). This guard was added **after** the certified run, with **zero GPU re-spend**; the certified JSON/cases artifacts were **not modified** and the guard applies to future runs only.
+- Regression coverage added in `tests/test_logic_swarm.py` (`test_unique_sat_replacement_guard_rejects_unsat_even_with_higher_logodds`); full local suite `12 passed`.
