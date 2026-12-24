@@ -580,6 +580,7 @@ def run_eval(
     preloaded_tokenizer: Optional[Any] = None,
     preloaded_backend: Optional[Any] = None,
     preloaded_lora_info: Optional[Mapping[str, Any]] = None,
+    preloaded_controller: Optional[LogicCopilotController] = None,
     preloaded_model_load_ms: float = 0.0,
     max_new_tokens: int = 512,
     baseline_max_new_tokens: int = 384,
@@ -616,7 +617,7 @@ def run_eval(
     lora_info: Dict[str, Any] = {"enabled": False, "loaded": False, "composition": "constrained_json_only"}
     model_load_ms = 0.0
     sensor = LogicIntentSensor.load(Path(bundle_root) / "sensors" / "logic_intent.pt")
-    controller = LogicCopilotController(
+    controller = preloaded_controller if preloaded_controller is not None else LogicCopilotController(
         cartridge_root=bundle_root,
         policy_path=Path(bundle_root) / "policy" / "policy.db",
         trace=TraceRecorder(),

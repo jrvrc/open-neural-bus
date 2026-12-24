@@ -624,6 +624,24 @@ Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds), same saved
 - **Files:** `examples/logic_copilot/eval/zebralogic1000_split.json`, `examples/logic_copilot/eval/zebralogic1000_v7_verification.json`, `examples/logic_copilot/eval/benchmark_zebralogic1000_v7_qwen2.5_1.5b_lora_modal.{json,cases.jsonl,md}` (final report/cases/run.log on volume; incremental checkpoint path bug noted above), `examples/logic_copilot/eval/benchmark_zebralogic100_v7_qwen2.5_1.5b_lora_modal.*`, `examples/logic_copilot/logic/controller.py`, `examples/logic_copilot/benchmark.py`, `examples/logic_copilot/zebralogic100_eval.py`, `tests/test_logic_copilot.py`, `scripts/modal_logic_copilot_v7_eval100.py`, `scripts/modal_logic_copilot_v7_eval1000.py`, `examples/logic_copilot/make_report.py`, `examples/logic_copilot/RESULTS.md`, `EXPERIMENTS.md`.
 
 
+## Refactored 5-plane runtime GPU parity smoke — 25-puzzle subset (2026-12-24, `exp/onb-5plane-architecture`)
+
+**Setup:** deterministic 1-per-size subset (`2x2..6x6`, 25 puzzles; lexicographically first recorded v7.1 `puzzle_id` per size: `258` clues, `21` solved, `4` repair cases / `7` repair hops) from `examples/logic_copilot/eval/benchmark_zebralogic1000_v7_qwen2.5_1.5b_lora_modal.cases.jsonl`. Same frozen `Qwen/Qwen2.5-1.5B-Instruct` bfloat16 + saved unmerged v6 LoRA (`rank 16`, layers `17..27`, no retraining) on Modal L4 through the refactored 5-plane code (`LogicGrounding`, `SchemaTemplate`, `LogicSolverTool`, `SQLiteGovernor`, `onb.fork.v2` legacy `L_fork=20` overlap). Explicit Modal Volume checkpoint `/out/logic_copilot_smoke25_v11/checkpoint.jsonl`; raw JSON report `examples/logic_copilot/eval/smoke25_5plane_parity_modal.json`.
+
+| Verification | Result |
+| :--- | ---: |
+| Puzzle outcome parity vs v7.1 cases | **`25/25`** (`21/25` solved identical; status/failure/repair history/translation meta/solutions) |
+| Clue parity (raw JSON / constraints / clue outcomes) | **`258/258`** each; token counts equal `25/25` |
+| Repair/failure slice includes | `4` repair cases, `7` hops; `3` `unsat` + `1` `multi_sat` outcomes identical |
+| Fork/LoRA ordering | `onb.fork.v2`, `L_fork=20`, taps `[12,20]`, legacy overlap `17..20`, `prefill_disabled_verified=true`, `merged_seen=false`, layers `17..27`, rank `16` |
+| Idle bypass | `max_loss_diff=0.0`, `max_logits_abs_diff=0.0` (`0.000000%`), `0/500` FIRE (`IDLE 494`/`UNCERTAIN 6`), sensor positive recall `1.000` (`60/60`) |
+| `onb.trace.v2` | `32` records (`25` turn + `7` spans: fork/grounding/modulator/constraint/tool/rollback/sync) all valid via `jsonschema` against `specs/abi-v1/trace_event_v2.schema.json` |
+| `onb.sync.v1` | Real governor state `jobs=4` / `attempts=21` / `verified_facts=8`: Ed25519 signed packet verify + idempotent import round-trip exact; tampered + unsigned packets rejected |
+| Wall / Modal spend (task cap `<= $0.25`) | `85.81 s` (`1.43 min`; eval phase `68.52 s`, model load `10.36 s`) → **`$0.07`** successful-run ledger; `+$0.02` conservative failed-attempt ledger = **`$0.09`** task total; user-confirmed `$4.00` before → **`~$3.91`** after; all Modal apps stopped |
+
+- **Honest diagnostic note:** `24/25` `unsat_core_clues` lists equal exactly; on already-unsat `lgp-test-5x6-0` Z3 5.5.0 returned a different valid minimal core (`18` clue sentences vs recorded `13`) while `status=unsat`, all `21` clue outcomes, `2` repair hops and tokens match exactly. Both cores verify `unsat`; repeated identical local solves with z3-solver 5.5.0 produced 4 distinct valid cores in 10 calls, so core choice is nondeterministic solver diagnostic output, not a 5-plane outcome regression. `0` solved-puzzle or clue regressions.
+- **Files:** `scripts/modal_logic_copilot_v11_smoke25.py`, `examples/logic_copilot/eval/smoke25_5plane_parity_modal.json`; `examples/logic_copilot/zebralogic100_eval.py` adds optional `preloaded_controller` hook used only by smoke (default path unchanged).
+
 ## Frozen-model run — `benchmark_qwen2.5_1.5b_modal.json`
 
 ### ONB Logic Copilot — Benchmark Report
