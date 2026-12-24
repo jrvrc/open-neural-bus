@@ -1,8 +1,8 @@
-# ONB v1.1.0 Release Notes (Prepared — pending explicit user sign-off)
+# ONB v1.1.0 Release Notes (Published 2026-12-24)
 
-**Status:** Release candidate prepared on branch `exp/onb-5plane-architecture` (base `a1f94eb`, plus smoke-certification/release-prep commits listed below). **Not merged, tagged, pushed, or published.** Merge/tag `v1.1.0`/push and PyPI/HF/Spaces publication require explicit user approval.
+**Released:** merged to `main` (feature commits `a1f94eb`, `0c5257d`, version bump `3ac8917`, README/release-notes sync commit), annotated tag `v1.1.0` updated to the release commit, GitHub release **`v1.1.0`** published 2026-12-24. Package/runtime metadata synced to `1.1.0` (`pyproject.toml`, `onb/__init__.py`, `onb/serve_runtime.py`, `onb/server.py`). PyPI `open-neural-bus==1.1.0`, HF bundle tags and Space runtime mirror redeployments were **not** performed (PyPI/Space runtime remains `1.0.1`).
 
-**Date prepared:** 2026-12-24
+**Date prepared / released:** 2026-12-24
 
 ## 1. Standardized 5-plane runtime contracts (`L_fork`-safe)
 
@@ -75,8 +75,9 @@
 - [x] 25-puzzle GPU parity smoke completed on the refactored runtime: `25/25` puzzle outcomes, `258/258` clues, invariants/trace/sync pass; `$0.09` total task spend (`<= $0.25`) (see §3)
 - [x] README relative links/images audited (`35` checked, `0` missing; includes `docs/onb-architecture.png`, `examples/logic_copilot/RESULTS.md`, `specs/abi-v1/trace_event_v2.schema.json`); architecture PNG `2560×2130` valid; `git merge-tree --write-tree main HEAD` exits `0` (clean)
 - [x] Registry validator PASS; no unsupported schema changes
-- [ ] **User approval to merge `exp/onb-5plane-architecture` into `main`, tag `v1.1.0`, and push** (not performed)
+- [x] **User approval to merge `exp/onb-5plane-architecture` into `main`, tag `v1.1.0`, push, and create GitHub release** — performed 2026-12-24
 - [x] Package version metadata bumped to `1.1.0` (`pyproject.toml`, `onb/__init__.py`, `onb/serve_runtime.py` health/FastAPI metadata, `onb/server.py` FastAPI metadata) to match tag `v1.1.0`
-- [ ] PyPI `v1.1.0` publish / GitHub release / HF or Space updates (not performed; README/PyPI/Space runtime mirrors remain on 1.0.1 until publish/deploy on sign-off)
+- [x] GitHub release `v1.1.0` published; README runtime version synced to `v1.1.0`
+- [ ] PyPI `v1.1.0` publish / HF bundle tags / Space runtime redeploy (not performed; PyPI and Space runtime mirrors remain on `1.0.1` until separately approved)
 
-**Verdict:** Prepared and verified locally/GPU-smoke; **awaiting user sign-off** before merge/tag/push/publish.
+**Verdict:** **Released** — merged to `main`, annotated tag `v1.1.0`, GitHub release published 2026-12-24; package/runtime metadata `1.1.0` synced. PyPI/HF/Space publication remains separate and was not performed.
