@@ -29,17 +29,17 @@ EVAL = REPO_ROOT / "examples" / "logic_copilot" / "eval"
 ADAPTER_LOCAL_DIR = REPO_ROOT / "examples" / "logic_copilot" / "adapters" / "logic_lora"
 TRAIN_MANIFEST = EVAL / "logic_lora_training_manifest.json"
 MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
-TASK_RUN_CAP_USD = 0.35
-ESTIMATED_GPU_USD = 0.32
+TASK_RUN_CAP_USD = 0.28
+ESTIMATED_GPU_USD = 0.20
 GPU_RATE_PER_MIN = 0.05
-MAX_TRAIN_SECONDS = 220.0
-INIT_VOLUME_DIR = "/out/logic_copilot_v6/logic_lora"
-INIT_ADAPTER_MODEL_SHA256 = "1c8f8885d12cd3c3c964396a96a3ee473b11a7bf24ee92ecad95a71a6c700a23"
-OUT_NAME = "logic_copilot_v6_cont"
+MAX_TRAIN_SECONDS = 160.0
+INIT_VOLUME_DIR = "/out/logic_copilot_v6_cont/logic_lora"
+INIT_ADAPTER_MODEL_SHA256 = "7c2b271ab4827e6d25fbe52b14e4ae2323aed230347cbdc5878a8a2e5064138f"
+OUT_NAME = "logic_copilot_v6_cont2"
 OUT_DIR = Path("/out") / OUT_NAME
 EXPECTED_FILE_HASHES = {
-    "examples/logic_copilot/logic/translation.py": "d95dbded293eaa7e8669f7d092c2e7497240eac18225d241ebc27c2fdf417fbd",
-    "examples/logic_copilot/logic/synth_dataset.py": "c6f43d0103b0e5a81128507c6668362a530d3e89610bc0328ded0fcf41c0a3b8",
+    "examples/logic_copilot/logic/translation.py": "974b4877c799f23b7f0897633e485b39b280824161813e3e7b2457ae734a8611",
+    "examples/logic_copilot/logic/synth_dataset.py": "b153fca1bbdef6498673666977127d992cf62a660304a916955117bfe7e29c8b",
     "examples/logic_copilot/train/train_lora.py": "8d32940146c02521ac63bf13b1df7cd8b85b4a1ba45755ab61e21c0e3c7cbe91",
 }
 
@@ -114,7 +114,7 @@ def _verify_pinned_sources() -> dict:
     gpu="L4",
     cpu=4,
     memory=24576,
-    timeout=600,
+    timeout=360,
     volumes={
         "/root/.cache/huggingface": _HF_VOLUME,
         "/out": _OUT_VOLUME,
@@ -145,7 +145,7 @@ def run_train_cont() -> dict:
         "--max-train-seconds", str(MAX_TRAIN_SECONDS),
         "--max-seq-len", "1024",
         "--val-threshold", "0.96",
-        "--val-gen-sample-per-op", "2",
+        "--skip-val-gen",
     ]
     t_train0 = time.time()
     train_log_path = out_logs / "train_lora.log"

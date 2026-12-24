@@ -559,6 +559,11 @@ def run_eval(
     checkpoint_path: str | Path = "/tmp/logic_copilot_zebralogic100_checkpoint.jsonl",
     resume: bool = True,
     max_puzzles: Optional[int] = None,
+    preloaded_model: Optional[Any] = None,
+    preloaded_tokenizer: Optional[Any] = None,
+    preloaded_backend: Optional[Any] = None,
+    preloaded_lora_info: Optional[Mapping[str, Any]] = None,
+    preloaded_model_load_ms: float = 0.0,
     max_new_tokens: int = 512,
     baseline_max_new_tokens: int = 384,
     no_think: bool = False,
@@ -598,16 +603,27 @@ def run_eval(
     if translator == "model":
         if not model_name:
             raise ValueError("translator=model requires model_name")
-        t0 = time.perf_counter()
-        tokenizer, model = bm.load_model(model_name, device, dtype=dtype)
-        model_load_ms = (time.perf_counter() - t0) * 1000.0
-        backend, lora_info = bm._build_logic_backend(
-            model,
-            tokenizer,
-            lora_adapter=lora_adapter,
-            adapter_name=adapter_name,
-            freeze_through=freeze_through,
-        )
+        if (
+            preloaded_model is not None
+            and preloaded_tokenizer is not None
+            and preloaded_backend is not None
+        ):
+            model = preloaded_model
+            tokenizer = preloaded_tokenizer
+            backend = preloaded_backend
+            lora_info = dict(preloaded_lora_info or {})
+            model_load_ms = float(preloaded_model_load_ms)
+        else:
+            t0 = time.perf_counter()
+            tokenizer, model = bm.load_model(model_name, device, dtype=dtype)
+            model_load_ms = (time.perf_counter() - t0) * 1000.0
+            backend, lora_info = bm._build_logic_backend(
+                model,
+                tokenizer,
+                lora_adapter=lora_adapter,
+                adapter_name=adapter_name,
+                freeze_through=freeze_through,
+            )
         base_precompile = backend.precompile(
             route_tag="PHASE_SCHEDULE",
             schema=ast_schema.build_logic_ast_schema(),

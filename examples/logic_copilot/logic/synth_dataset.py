@@ -289,7 +289,6 @@ def _describe(cat: Mapping[str, Any], value: str, rng: random.Random, *, cap: bo
         ])
     elif key == "pet":
         phrase = rng.choice([
-            f"the person who keeps {_article(val)} {val}",
             f"the person who owns {_article(val)} {val}",
             f"the person who has {_article(val)} {val}",
             f"the person with a pet {val}",
@@ -475,11 +474,19 @@ def _make_puzzle(
     pair_mode: bool = False,
 ) -> Dict[str, Any]:
     candidate_keys = list(_CATEGORY_POOLS) if allow_name else list(_NON_NAME_KEYS)
-    overlap_pairs = [("pet", "animal"), ("color", "haircolor")]
-    if pair_mode and n_cat >= 2 and rng.random() < 0.65:
+    overlap_pairs = [
+        ("pet", "animal"),
+        ("color", "haircolor"),
+    ]
+    if pair_mode and n_cat >= 2:
         # Exercise duplicate-category disambiguation (Pet vs Animal,
-        # Color vs HairColor) present in real pair-mode puzzles.
-        pair = rng.choice(overlap_pairs)
+        # Color vs HairColor) present in real pair-mode puzzles.  Only
+        # semantically compatible pools share values.
+        available_pairs = [
+            pair for pair in overlap_pairs
+            if all(k in candidate_keys for k in pair)
+        ]
+        pair = rng.choice(available_pairs)
         rest = [k for k in candidate_keys if k not in pair]
         if len(rest) >= n_cat - 2:
             if allow_name and n_cat >= 3 and "name" in rest:
@@ -517,16 +524,21 @@ def _make_puzzle(
         values = rng.sample(pool, n_pos)
         rng.shuffle(values)
         at_pos[key] = list(values)
-    if pair_mode and len(keys) >= 2:
-        # Force duplicate value(s) across two categories so the prompt header
-        # uses strict "Category:value" entity pairs (matching real pair mode).
-        donor_pool = [v for v in at_pos[keys[0]] if v not in at_pos[keys[1]]]
-        if not donor_pool:
-            donor_pool = [v for v in _CATEGORY_POOLS[keys[0]] if v not in at_pos[keys[1]]]
-        if donor_pool:
-            donor = donor_pool[0]
-            at_pos[keys[1]][-1] = donor
-            rng.shuffle(at_pos[keys[1]])
+    if pair_mode:
+        # Ensure every intentional overlap pair shares at least one value so
+        # the header uses strict "Category:value" entity pairs, and derange
+        # the permutations so the same value is not at the same position.
+        for a, b in overlap_pairs:
+            if a not in at_pos or b not in at_pos:
+                continue
+            shared = next(
+                (v for v in at_pos[a] if v not in at_pos[b]), None
+            )
+            if shared is not None:
+                replace_idx = rng.randrange(len(at_pos[b]))
+                at_pos[b][replace_idx] = shared
+            if at_pos[a] == at_pos[b] and len(at_pos[b]) > 1:
+                at_pos[b] = at_pos[b][1:] + at_pos[b][:1]
     pos_of: Dict[str, Dict[str, int]] = {}
     cats: List[Dict[str, Any]] = []
     for key in keys:
@@ -645,7 +657,7 @@ def _render_descriptive_clue(
             ("{A} is to the %s of {B}." % side, f"desc_any_{side}_is_to"),
             ("{A} sits somewhere %s of {B}." % side, f"desc_any_{side}_sits"),
             ("{A} is positioned to the %s of {B}." % side, f"desc_any_{side}_positioned"),
-            ("To the %s of {B} is {A}." % side, f"desc_any_{side}_fronted"),
+            ("{A} is located somewhere to the %s of {B}." % side, f"desc_any_{side}_located"),
             ("{A} is somewhere %s of {B}." % side, f"desc_any_{side}_somewhere_no_to"),
             ("{A} is %s of {B}." % side, f"desc_any_{side}_is_side"),
         ]
@@ -653,13 +665,13 @@ def _render_descriptive_clue(
             templates.extend([
                 ("{A} is before {B}.", "desc_any_left_before"),
                 ("{A} comes before {B}.", "desc_any_left_comes_before"),
-                ("Before {B} is {A}.", "desc_any_left_before_fronted"),
+                ("{A} is located before {B}.", "desc_any_left_before_located"),
             ])
         else:
             templates.extend([
                 ("{A} is after {B}.", "desc_any_right_after"),
                 ("{A} comes after {B}.", "desc_any_right_comes_after"),
-                ("After {B} is {A}.", "desc_any_right_after_fronted"),
+                ("{A} is located after {B}.", "desc_any_right_after_located"),
             ])
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, None, tid
@@ -671,7 +683,7 @@ def _render_descriptive_clue(
             ("{A} lives immediately to the %s of {B}." % side, f"desc_imm_{side}_immediately"),
             ("{A} sits directly to the %s of {B}." % side, f"desc_imm_{side}_sits"),
             ("{A} is immediately %s of {B}." % side, f"desc_imm_{side}_immediately_no_to"),
-            ("Immediately to the %s of {B} is {A}." % side, f"desc_imm_{side}_fronted"),
+            ("{A} is located immediately to the %s of {B}." % side, f"desc_imm_{side}_located"),
             ("{A} sits immediately %s of {B}." % side, f"desc_imm_{side}_sits_no_to"),
         ]
         tmpl, tid = rng.choice(templates)
@@ -817,7 +829,7 @@ def _render_clue(
             ("{A} is to the %s of {B}." % side, f"any_{side}_is_to"),
             ("{A} sits somewhere %s of {B}." % side, f"any_{side}_sits"),
             ("{A} is positioned to the %s of {B}." % side, f"any_{side}_positioned"),
-            ("To the %s of {B} is {A}." % side, f"any_{side}_fronted"),
+            ("{A} is located to the %s of {B}." % side, f"any_{side}_located"),
             ("{A} lives somewhere to the %s of {B}." % side, f"any_{side}_lives"),
             ("{A} is %s of {B}." % side, f"any_{side}_is_side"),
         ]
@@ -825,13 +837,13 @@ def _render_clue(
             templates.extend([
                 ("{A} is before {B}.", "any_left_before"),
                 ("{A} comes before {B}.", "any_left_comes_before"),
-                ("Before {B} is {A}.", "any_left_before_fronted"),
+                ("{A} is located before {B}.", "any_left_before_located"),
             ])
         else:
             templates.extend([
                 ("{A} is after {B}.", "any_right_after"),
                 ("{A} comes after {B}.", "any_right_comes_after"),
-                ("After {B} is {A}.", "any_right_after_fronted"),
+                ("{A} is located after {B}.", "any_right_after_located"),
             ])
         tmpl, tid = rng.choice(templates)
         return tmpl.format(A=A, B=B), va, vb, None, tid
@@ -841,7 +853,7 @@ def _render_clue(
             ("{A} is immediately to the %s of {B}." % side, f"imm_{side}_immediately"),
             ("{A} is directly to the %s of {B}." % side, f"imm_{side}_directly"),
             ("{A} sits directly to the %s of {B}." % side, f"imm_{side}_sits"),
-            ("Immediately to the %s of {B} is {A}." % side, f"imm_{side}_fronted"),
+            ("{A} is located immediately to the %s of {B}." % side, f"imm_{side}_located"),
             ("{A} is directly %s of {B}." % side, f"imm_{side}_directly_no_to"),
             ("{A} is immediately %s of {B}." % side, f"imm_{side}_immediately_no_to"),
             ("{A} lives directly to the %s of {B}." % side, f"imm_{side}_lives"),
@@ -1009,7 +1021,7 @@ def _gen_one(
     n_cat = rng.choices([2, 3, 4, 5, 6], weights=[1, 2, 3, 3, 2], k=1)[0]
     pair_mode = (int(idx) % 5 == 0)
     style_roll = (int(idx) * 37 + 11) % 100
-    if style_roll < 5:
+    if style_roll < 3:
         style = "alias"
     elif style_roll < 62 or pair_mode:
         style = "descriptive"
@@ -1023,7 +1035,14 @@ def _gen_one(
     puzzle = _make_puzzle(
         rng, n_pos=n_pos, n_cat=n_cat, allow_name=allow_name, pair_mode=pair_mode
     )
-    pick = _pick_pair(rng, puzzle, op)
+    for _attempt in range(32):
+        pick = _pick_pair(rng, puzzle, op)
+        if (
+            "vb" in pick
+            and str(pick["va"]).casefold() == str(pick["vb"]).casefold()
+        ):
+            continue
+        break
     if style == "alias":
         # Ensure at least one selected value has a natural alias; otherwise use
         # the normal descriptive renderer (still an unseen wording slice).
@@ -1444,7 +1463,9 @@ def generate_synthetic_dataset(
             word_number_distance += 1
         if mode == "pair" and ex["kind"] == "translate":
             cats = {str(c.get("name")) for c in meta.get("header_spec", {}).get("categories", [])}
-            if "animal" in cats and "pet" in cats or ("color" in cats and "haircolor" in cats):
+            if ("animal" in cats and "pet" in cats) or (
+                "color" in cats and "haircolor" in cats
+            ):
                 overlapping_pair_examples += 1
         if ex["kind"] == "translate" and op in _RELATIONAL_OPS:
             relational_total += 1

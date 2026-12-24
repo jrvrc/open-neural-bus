@@ -212,6 +212,9 @@ def _norm_key(text: Any) -> str:
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _TOKEN_ALIASES: Dict[str, str] = {
+    "children": "child",
+    "kids": "child",
+    "persons": "person",
     # Months (short forms used by the real corpus).
     "jan": "january", "january": "january",
     "feb": "february", "february": "february",
@@ -266,23 +269,27 @@ _CATEGORY_HINT_WORDS: Dict[str, Tuple[str, ...]] = {
     "animal": ("animal", "owner", "enthusiast", "lover", "keeper", "keeps"),
     "pet": ("pet", "owns", "has"),
     "child": ("child", "children", "mother", "father", "parent", "named"),
-    "color": ("color", "house", "loves", "favorite"),
+    "color": ("color", "house", "loves", "lover", "favorite"),
     "haircolor": ("hair",),
     "musicgenre": ("music", "loves", "prefers", "fan"),
     "bookgenre": ("book", "books", "reads", "genre"),
 }
 
 
-def _tokenize_text(text: Any) -> List[str]:
+def _tokenize_text_all(text: Any) -> List[str]:
     s = str(text or "").casefold().replace("'", "").replace("\u2019", "")
     # Include both split and joined forms for hyphenated tokens: "F-150" ->
     # f, 150, f150; "hip-hop" -> hip, hop, hiphop.
     joined = re.sub(r"(?<=[a-z0-9])[_-](?=[a-z0-9])", "", s)
     tokens = _TOKEN_RE.findall(s)
     tokens.extend(_TOKEN_RE.findall(joined))
+    return tokens
+
+
+def _tokenize_text(text: Any) -> List[str]:
     out: List[str] = []
     seen: set[str] = set()
-    for tok in tokens:
+    for tok in _tokenize_text_all(text):
         if tok not in seen:
             seen.add(tok)
             out.append(tok)
@@ -325,21 +332,30 @@ def _token_matches(left: str, right: str) -> bool:
         if x != y:
             break
         lcp += 1
-    if min(len(a), len(b)) >= 5 and lcp >= 3 and abs(len(a) - len(b)) <= 3:
-        return True
     return (
-        min(len(a), len(b)) >= 4
-        and lcp >= 4
+        min(len(a), len(b)) >= 5
+        and lcp >= 5
         and abs(len(a) - len(b)) <= 3
     )
 
 
+_CLUE_MATCH_STOPWORDS = {"person", "people"}
+
+
+def _matchable_clue_tokens(clue_tokens: Sequence[str]) -> List[str]:
+    return [
+        tok for tok in clue_tokens
+        if _canonical_token(tok) not in _CLUE_MATCH_STOPWORDS
+    ]
+
+
 def _value_matches_tokens(value: str, clue_tokens: Sequence[str]) -> bool:
     value_tokens = _tokenize_text(value)
-    if not value_tokens or not clue_tokens:
+    usable = _matchable_clue_tokens(clue_tokens)
+    if not value_tokens or not usable:
         return False
     for vtoken in value_tokens:
-        if not any(_token_matches(vtoken, ctok) for ctok in clue_tokens):
+        if not any(_token_matches(vtoken, ctok) for ctok in usable):
             return False
     return True
 
@@ -391,16 +407,17 @@ def _value_match_detail(
     Exact canonical token matches are preferred over fuzzy stem matches.
     """
     value_tokens = _tokenize_text(value)
-    if not value_tokens or not clue_tokens:
+    usable = _matchable_clue_tokens(clue_tokens)
+    if not value_tokens or not usable:
         return [], 0
-    clue_canon = [_canonical_token(t) for t in clue_tokens]
+    clue_canon = [_canonical_token(t) for t in usable]
     out: List[int] = []
     exact_hits = 0
     start = 0
     for vtoken in value_tokens:
         cv = _canonical_token(vtoken)
         exact_idx: Optional[int] = None
-        for idx in range(start, len(clue_tokens)):
+        for idx in range(start, len(usable)):
             if clue_canon[idx] == cv:
                 exact_idx = idx
                 break
@@ -410,8 +427,8 @@ def _value_match_detail(
             start = exact_idx + 1
             continue
         found: Optional[int] = None
-        for idx in range(start, len(clue_tokens)):
-            if _token_matches(vtoken, clue_tokens[idx]):
+        for idx in range(start, len(usable)):
+            if _token_matches(vtoken, usable[idx]):
                 found = idx
                 break
         if found is None:
@@ -485,7 +502,7 @@ def matched_entity_candidates(header: PuzzleHeader, clue: str) -> List[str]:
     (``short`` inside ``very short``, ``tea`` inside ``boba tea``) are dropped
     when a longer candidate covers the same clue tokens.
     """
-    clue_tokens = _tokenize_text(clue)
+    clue_tokens = _matchable_clue_tokens(_tokenize_text_all(clue))
     if not clue_tokens:
         return []
     mode = header.entity_mode()
@@ -530,17 +547,12 @@ def matched_entity_candidates(header: PuzzleHeader, clue: str) -> List[str]:
                     for idx, ct in enumerate(clue_tokens)
                     if any(_token_matches(ct, word) for word in strong_tokens)
                 ]
-                if strong_positions:
-                    hit_positions = strong_positions
-                    strong_flag = 1
-                else:
-                    cue_tokens = _category_cue_tokens(header, cat)
-                    hit_positions = [
-                        idx
-                        for idx, ct in enumerate(clue_tokens)
-                        if any(_token_matches(ct, word) for word in cue_tokens)
-                    ]
-                    strong_flag = 0
+                cue_tokens = _category_cue_tokens(header, cat)
+                hit_positions = [
+                    idx
+                    for idx, ct in enumerate(clue_tokens)
+                    if any(_token_matches(ct, word) for word in cue_tokens)
+                ]
                 if not hit_positions:
                     continue
                 value_positions = [int(p) for p in item["positions"]]
@@ -549,15 +561,16 @@ def matched_entity_candidates(header: PuzzleHeader, clue: str) -> List[str]:
                     for hit in hit_positions
                     for vpos in value_positions
                 )
-                cue_scored.append((strong_flag, dist, item))
+                strong_flag = 1 if strong_positions else 0
+                cue_scored.append((dist, strong_flag, item))
             if cue_scored:
-                best_strong = max(s for s, _, _ in cue_scored)
+                best_dist = min(d for d, _, _ in cue_scored)
                 pool = [
-                    (d, item) for s, d, item in cue_scored if s == best_strong
+                    (s, item) for d, s, item in cue_scored if d == best_dist
                 ]
-                best_dist = min(d for d, _ in pool)
+                best_strong = max(s for s, _ in pool)
                 filtered.extend(
-                    item for d, item in pool if d == best_dist
+                    item for s, item in pool if s == best_strong
                 )
                 continue
             # Generic fallbacks for common ZebraLogic duplicate pairs.
