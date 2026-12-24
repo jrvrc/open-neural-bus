@@ -253,14 +253,14 @@ def _v4_section(
         "(`131.78 s`), including the new per-clue, synthetic zero-leakage, LoRA loading/"
         "composition, cartridge-adapter checksum wiring, and XGrammar property-order "
         "regression tests.",
-        "- **Post-run local fix (not yet GPU-reverified due budget stop gate):** "
+        "- **Post-run local fix (subsequently GPU-verified in the rerun section below):** "
         "`onb/backends/constrained_json.py` now preserves schema property order "
         "(`sort_keys=False`) for XGrammar compilation/cache key, with regression test "
         "`test_xgrammar_backend_mask_preserves_schema_property_order`. A local CPU "
-        "single-clue decode with the trained adapter now emits the exact "
-        "`distance_eq` target in `op,a,b,k` order (22 tokens), confirming the fix. "
-        "A fresh 5-puzzle GPU verification is required to measure the upstream "
-        "accuracy gain; none was launched here because the task Modal cap was reached.",
+        "single-clue decode with the trained adapter emits the exact "
+        "`distance_eq` target in `op,a,b,k` order (22 tokens). The initial v4 GPU "
+        "run above was not rerun under this fix because the original `$0.45` task "
+        "cap had been reached; an approved `<= $0.15` rerun is reported next.",
         "- **Modal spend:** L4 GPU wall `540.73 s` (train `341.18 s` + benchmark "
         "`198.01 s`) + CPU prefetch `5.45 s`; logged at conservative `$0.05/min` L4 "
         "convention = **`$0.46`** (prefetch `$0.01` + GPU `$0.45`), i.e. `$0.01` over "
@@ -268,6 +268,161 @@ def _v4_section(
         "ledger `used_usd=30.79/30.00` + `$7.00` allowance → **`$6.21` effective "
         "remaining**. App `ap-VgKVMMHivR3dt2eEoseoMQ` completed/stopped; no "
         "100-puzzle pilot or LoRA-merge was launched.",
+        "",
+    ]
+    return lines
+
+
+def _v4_rerun_section(
+    v4: Mapping[str, Any],
+    rerun: Mapping[str, Any],
+) -> List[str]:
+    cop0 = v4.get("copilot") or {}
+    cop = rerun.get("copilot") or {}
+    pc = cop.get("per_clue_accuracy") or {}
+    pc0 = cop0.get("per_clue_accuracy") or {}
+    by_op = pc.get("by_operator") or {}
+    tpc = cop.get("tokens_per_clue") or {}
+    lat = cop.get("latency_ms") or {}
+    lat0 = cop0.get("latency_ms") or {}
+    drift = rerun.get("idle_drift") or {}
+    idle = rerun.get("idle_fpr") or {}
+    lora = rerun.get("unmerged_lora") or {}
+    base = rerun.get("baselines") or {}
+    direct = base.get("direct") or {}
+    cot = base.get("cot") or {}
+    grammar_vals = [
+        float(s["compile_ms"])
+        for s in ((rerun.get("grammar_precompile") or {}).get("schemas") or [])
+        if s.get("compile_ms") is not None
+    ]
+
+    def _mean(d: Mapping[str, Any], key: str) -> float:
+        return float((d.get(key) or {}).get("mean", 0.0))
+
+    def _op_row(op: str) -> str:
+        row = by_op.get(op) or {}
+        row0 = (pc0.get("by_operator") or {}).get(op) or {}
+        return (
+            f"| `{op}` | {row0.get('initial_correct', 0)}/{row0.get('total', 0)} | "
+            f"{row.get('initial_correct', 0)}/{row.get('total', 0)} | "
+            f"{row.get('final_correct', 0)}/{row.get('total', 0)} |"
+        )
+
+    init = pc.get("initial") or {}
+    final = pc.get("final") or {}
+    lines = [
+        "## v4 rerun — GPU verification of `sort_keys=False` property-order fix",
+        "",
+        "Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds), same "
+        "saved signed-cartridge unmerged Layer-L LoRA adapter (rank 16 / alpha 32, "
+        "layers `17..27`, no retraining, no merged weights). Code pinned to commit "
+        "`0a453e6` (container-side SHA-256 assertions matched for "
+        "`constrained_json.py`, `benchmark.py`, per-clue translation/controller, "
+        "`cartridge.yaml`, and both adapter files; `sort_keys=False` confirmed "
+        "present). No held-out tuning.",
+        "",
+        "| Metric | v4 pre-fix Qwen2.5-1.5B | v4 rerun (property-order fix) |",
+        "| :--- | ---: | ---: |",
+        f"| Copilot accuracy | {cop0.get('correct')}/{cop0.get('n')} "
+        f"({100.0 * float(cop0.get('accuracy', 0.0)):.1f}%) | "
+        f"**{cop.get('correct')}/{cop.get('n')} "
+        f"({100.0 * float(cop.get('accuracy', 0.0)):.1f}%)** |",
+        f"| Direct / CoT baselines | 0/5 / 0/5 | "
+        f"{direct.get('correct', 0)}/{direct.get('n', 0)} / "
+        f"{cot.get('correct', 0)}/{cot.get('n', 0)} |",
+        f"| Failure taxonomy | `{json.dumps(cop0.get('failure_taxonomy', {}), sort_keys=True)}` | "
+        f"`{json.dumps(cop.get('failure_taxonomy', {}), sort_keys=True)}` |",
+        f"| First-attempt statuses | `{json.dumps(cop0.get('initial_statuses', {}), sort_keys=True)}` | "
+        f"`{json.dumps(cop.get('initial_statuses', {}), sort_keys=True)}` |",
+        f"| Per-clue exact match initial / final | "
+        f"{((pc0.get('initial') or {}).get('correct', 0))}/"
+        f"{((pc0.get('initial') or {}).get('total', 0))} / "
+        f"{((pc0.get('final') or {}).get('correct', 0))}/"
+        f"{((pc0.get('final') or {}).get('total', 0))} | "
+        f"**{init.get('correct', 0)}/{init.get('total', 0)} "
+        f"({100.0 * float(init.get('accuracy', 0.0)):.1f}%) / "
+        f"{final.get('correct', 0)}/{final.get('total', 0)} "
+        f"({100.0 * float(final.get('accuracy', 0.0)):.1f}%)** |",
+        f"| Output tokens / clue (initial mean) | "
+        f"{float(((cop0.get('tokens_per_clue') or {}).get('initial_mean_per_clue', 0.0))):.1f} | "
+        f"{float(tpc.get('initial_mean_per_clue', 0.0)):.1f} |",
+        f"| Output tokens / puzzle (mean, max) | "
+        f"{((cop0.get('generated_tokens') or {}).get('mean', 0.0)):.1f} / "
+        f"{((cop0.get('generated_tokens') or {}).get('max', 0.0)):.0f} | "
+        f"{((cop.get('generated_tokens') or {}).get('mean', 0.0)):.1f} / "
+        f"{((cop.get('generated_tokens') or {}).get('max', 0.0)):.0f} |",
+        f"| Repair hops total / max / cases | "
+        f"{(cop0.get('repair_hops') or {}).get('total')} / "
+        f"{(cop0.get('repair_hops') or {}).get('max')} / "
+        f"{(cop0.get('repair_hops') or {}).get('cases_with_repair')} | "
+        f"**{(cop.get('repair_hops') or {}).get('total')} / "
+        f"{(cop.get('repair_hops') or {}).get('max')} / "
+        f"{(cop.get('repair_hops') or {}).get('cases_with_repair')}** |",
+        f"| Applied patch hops / repeated rejections | "
+        f"{(cop0.get('repair_diversity') or {}).get('applied_patch_hops')} / "
+        f"{(cop0.get('repair_diversity') or {}).get('repeated_patch_rejections')} | "
+        f"{(cop.get('repair_diversity') or {}).get('applied_patch_hops')} / "
+        f"{(cop.get('repair_diversity') or {}).get('repeated_patch_rejections')} |",
+        f"| Prefill ms mean | {_mean(lat0, 'prefill'):.2f} | "
+        f"{_mean(lat, 'prefill'):.2f} |",
+        f"| Decode/backend ms mean | {_mean(lat0, 'backend'):.2f} | "
+        f"{_mean(lat, 'backend'):.2f} |",
+        f"| Repair latency ms mean | {_mean(lat0, 'repair'):.2f} | "
+        f"{_mean(lat, 'repair'):.2f} |",
+        f"| Dynamic grammar stage ms mean | {_mean(lat0, 'dynamic_grammar'):.2f} | "
+        f"{_mean(lat, 'dynamic_grammar'):.2f} |",
+        f"| Per-puzzle schema compile_ms range | 8.00–24.86 | "
+        f"{(f'{min(grammar_vals):.2f}–{max(grammar_vals):.2f}' if grammar_vals else '—')} |",
+        f"| Z3 solve / total tool ms mean | "
+        f"{((cop0.get('z3_solve_ms') or {}).get('mean', 0.0)):.2f} / "
+        f"{_mean(lat0, 'tool'):.2f} | "
+        f"{((cop.get('z3_solve_ms') or {}).get('mean', 0.0)):.2f} / "
+        f"{_mean(lat, 'tool'):.2f} |",
+        f"| Idle drift (`max_loss_diff` / logits diff / drift %) | "
+        f"{((v4.get('idle_drift') or {}).get('max_loss_diff'))} / "
+        f"{((v4.get('idle_drift') or {}).get('max_logits_abs_diff'))} / "
+        f"{((v4.get('idle_drift') or {}).get('drift_pct'))} | "
+        f"**{drift.get('max_loss_diff')} / {drift.get('max_logits_abs_diff')} / "
+        f"{drift.get('drift_pct')}** |",
+        f"| Idle FPR (500 benign negatives) / sensor recall | 0/500 / 1.000 | "
+        f"**{idle.get('false_fires')}/{idle.get('n')} / "
+        f"{idle.get('sensor_heldout_positive_recall')}** |",
+        f"| Unmerged LoRA `merged_seen` / prefill_disabled_verified | "
+        f"false / true | {lora.get('merged_seen')} / "
+        f"{lora.get('prefill_disabled_verified')} |",
+        "",
+        "### Per-clue operator exact match (v4 rerun, initial = final)",
+        "",
+        "| Operator | Pre-fix initial | Rerun initial | Rerun final |",
+        "| :--- | ---: | ---: | ---: |",
+        _op_row("distance_eq"),
+        _op_row("at_house_1_based"),
+        _op_row("adjacent"),
+        _op_row("immediately_left_of"),
+        _op_row("immediately_right_of"),
+        _op_row("anywhere_left_of"),
+        _op_row("anywhere_right_of"),
+        _op_row("same_entity"),
+        _op_row("not_same_entity"),
+        "",
+        "- **Verified improvement:** property-order preservation lifts held-out "
+        "accuracy from `1/5` (20.0%) to **`5/5` (100.0%)**, with all 73 clue "
+        "translations exact on the first attempt (`unique_sat` for all 5 puzzles, "
+        "`0` repair hops) and no baseline conformance regression: Direct `0/5`, "
+        "CoT `0/5`, idle `max_loss_diff = 0.0`, `0/500` idle FPR, sensor recall "
+        "`1.000`. In particular `distance_eq` rose `0/18 -> 18/18` and "
+        "`at_house_1_based` rose `0/2 -> 2/2`; every operator is `total/total` "
+        "initial and final. LoRA composition remains unmerged "
+        "(`merged_seen=false`, `prefill_disabled_verified=true`, "
+        "`max_concurrent_active=1`, layers `17..27`, `upper_layers_only`).",
+        "- **Exact Modal spend for rerun:** single L4 GPU function `148.74 s` "
+        "(no prefetch, no training, no image-build GPU charge) logged at the "
+        "conservative `$0.05/min` L4 ledger convention = **`$0.12`** (`$0.03` "
+        "under the `$0.15` cap). Ledger after rerun: `used_usd=30.91`, "
+        "`logic_copilot_used_usd=1.09`, effective remaining **`$6.09`**. App "
+        "`onb-logic-copilot-v4-rerun` (`ap-4TKxWg7gQpG8V3hnMmLw3C`) completed/stopped; "
+        "all Modal apps stopped. No 100-puzzle pilot or LoRA merge launched.",
         "",
     ]
     return lines
@@ -331,7 +486,7 @@ def main() -> int:
             spent = b.get("logic_copilot_used_usd")
             if spent is not None:
                 sections.append(
-                    f"- Budgeted Modal T4 certification spend: `${float(spent):.2f}`; "
+                    f"- Budgeted Modal certification spend: `${float(spent):.2f}`; "
                     "all Modal apps stopped."
                 )
         except Exception:
@@ -406,6 +561,10 @@ def main() -> int:
     if new_modal is not None and v4_modal is not None:
         sections.append("")
         sections += _v4_section(new_modal, v4_modal, train_manifest)
+    v4_rerun = _load(EVAL / "benchmark_v4_qwen2.5_1.5b_lora_modal_rerun.json")
+    if v4_modal is not None and v4_rerun is not None:
+        sections.append("")
+        sections += _v4_rerun_section(v4_modal, v4_rerun)
     for path, report in model_reports:
         sections.append("")
         suffix = ""

@@ -4788,3 +4788,40 @@ Fix: allocate xgrammar bitmask at grammar vocab width, use `xgrammar.apply_token
 - **Preserved invariants:** `SECURITY_OVERRIDE` priority, idle/UNCERTAIN bypass bit-identical logits (`max_loss_diff=0.0`, drift 0%), shared prefill KV reuse (`prefill_disabled_verified=true`; decode refresh uses shared prefix), signed ABI v1 manifest/checksums/permissions, SQLite caps (`max_repair_hops <= 2`, timeout 500 ms, QF_LIA), `onb.trace.v1`, other cartridges/ABI v1 backends, 0/500 idle FP, 1.000 sensor recall.
 - **Files:** `onb/backends/{composition.py,lora.py,__init__.py,constrained_json.py}`, `onb/prefill_kv.py`, `examples/logic_copilot/logic/{translation.py,controller.py,synth_dataset.py}`, `examples/logic_copilot/{benchmark.py,build_bundle.py,make_report.py,README.md,AGENTS.md,bundle_manifest.json,cartridge.yaml,policy/*,writers/logic_backend/manifest.json}`, `examples/logic_copilot/train/train_lora.py`, `examples/logic_copilot/adapters/logic_lora/*`, `examples/logic_copilot/eval/{benchmark_v4_qwen2.5_1.5b_lora_modal.json,benchmark_v4_qwen2.5_1.5b_lora_modal.md,logic_lora_training_manifest.json}`, `scripts/{generate_logic_synth.py,modal_logic_copilot_v4.py}`, `tests/test_logic_copilot.py`.
 - **Decision:** stop here per task; do not launch the 100-puzzle pilot, LoRA merge, or an additional GPU rerun without user approval. Next step after review: rerun the exact same 5-puzzle matrix with the property-order fix (`benchmark.py --translation-mode per_clue --lora-adapter cartridge`) to measure the upstream accuracy change, then investigate residual repair behavior.
+
+## 2026-12-24 — onb-logic-copilot v4 rerun: GPU verification of `sort_keys=False` property-order fix
+
+**Branch:** `exp/logic-copilot` (code pinned to `0a453e6d6adc50e3738846e5a5dbcd41a864e0e3`; new run script + results/docs committed after; not merged/pushed). **Hypothesis:** the pre-fix v4 `1/5` null result was caused by `_XGrammarMask._ensure` serializing the schema with `sort_keys=True`, forcing XGrammar to emit object properties alphabetically (`a,b,k,op`) instead of the prompt/trained order (`op,a,b,k`). Applying `sort_keys=False` without retraining the saved unmerged Layer-L LoRA adapter should recover per-clue accuracy on the exact same 5 held-out puzzles.
+
+### Setup and verification
+- Single budgeted Modal L4 GPU function (`scripts/modal_logic_copilot_v4_rerun.py`), no training/prefetch; exact 5-puzzle matrix via `benchmark.py --model Qwen/Qwen2.5-1.5B-Instruct --device cuda --dtype bfloat16 --translator model --translation-mode per_clue --lora-adapter cartridge --baseline direct,cot --sizes 3x3,4x4,5x5,5x6,6x6 --per-size 1`.
+- Container-side SHA-256 assertions matched the pinned `0a453e6` code and signed-cartridge adapter files (`onb/backends/constrained_json.py`, `benchmark.py`, `translation.py`, `controller.py`, `cartridge.yaml`, `adapter_config.json`, `adapter_model.safetensors`); `sort_keys=False` confirmed present. Same seeds/eval set, no held-out tuning, no LoRA merge.
+- **Modal spend:** L4 GPU function wall `148.74 s` (`2.48 min`) logged at the conservative `$0.05/min` L4 ledger convention = **`$0.12`** (`$0.03` under the requested `$0.15` cap). Ledger after rerun: `used_usd=30.91`, `logic_copilot_used_usd=1.09`, effective remaining **`$6.09`**. App `onb-logic-copilot-v4-rerun` (`ap-4TKxWg7gQpG8V3hnMmLw3C`) completed/stopped; all Modal apps stopped. No 100-puzzle pilot launched.
+
+| Metric | v4 pre-fix Qwen2.5-1.5B | v4 rerun (property-order fix) |
+| :--- | ---: | ---: |
+| Copilot accuracy | 1/5 (20.0%) | **5/5 (100.0%)** |
+| Direct / CoT baselines | 0/5 / 0/5 | 0/5 / 0/5 |
+| Failure taxonomy | `{"correct":1,"unsat":4}` | `{"correct":5}` |
+| First-attempt statuses | `{"multi_sat":1,"unique_sat":1,"unsat":3}` | `{"unique_sat":5}` |
+| Per-clue exact match initial / final | 51/73 (69.9%) / 43/73 (58.9%) | **73/73 (100.0%) / 73/73 (100.0%)** |
+| `distance_eq` per-clue initial / final | 0/18 / 0/18 | **18/18 / 18/18** |
+| `at_house_1_based` per-clue initial / final | 0/2 / 0/2 | **2/2 / 2/2** |
+| Output tokens / clue initial mean | 19.93 | 20.41 |
+| Output tokens / puzzle mean / max | 600.6 / 1165 | 298.0 / 493 |
+| Repair hops total / mean / max / cases | 8 / 1.6 / 2 / 4 | **0 / 0.0 / 0 / 0** |
+| Applied patch hops / repeated rejections | 5 / 28 | 0 / 0 |
+| Prefill ms mean | 1157.67 | 659.84 |
+| Decode/backend ms mean | 22785.17 | 11787.80 |
+| Repair latency ms mean | 11811.92 | 0.00 |
+| Dynamic grammar stage ms mean | 75.89 | 32.88 |
+| Per-puzzle schema compile_ms range | 8.00–24.86 | 9.00–26.89 |
+| Z3 solve / total tool ms mean | 14.09 / 42.17 | 33.06 / 34.18 |
+| Idle drift `max_loss_diff` / logits diff / drift % | 0.0 / 0.0 / 0.0 | **0.0 / 0.0 / 0.0** |
+| Idle FPR (500 benign negatives) / sensor recall | 0/500 / 1.000 | **0/500 / 1.000** |
+| Unmerged LoRA `merged_seen` / `prefill_disabled_verified` / max concurrent active | false / true / 1 | false / true / 1 |
+
+- **Verified improvement:** `5/5` held-out puzzles solved (`unique_sat` first attempt for all five; all 73 clue translations exact with `0` repair hops) vs `1/5` pre-fix and Direct/CoT `0/5`; all 9 operators at `total/total` initial and final (`distance_eq 18/18`, `at_house_1_based 2/2`, `anywhere_left_of 10/10`, `anywhere_right_of 9/9`, `adjacent 4/4`, `immediately_left_of 9/9`, `immediately_right_of 8/8`, `same_entity 11/11`, `not_same_entity 2/2`). Idle bypass and sensor conformance preserved (`max_loss_diff=0.0`, drift 0%, 0/500 FP, recall 1.000, signed ABI v1/cartridge/trace unchanged).
+- **Files:** `scripts/modal_logic_copilot_v4_rerun.py`, `examples/logic_copilot/eval/{benchmark_v4_qwen2.5_1.5b_lora_modal_rerun.json,benchmark_v4_qwen2.5_1.5b_lora_modal_rerun.md}`, `examples/logic_copilot/{make_report.py,RESULTS.md}`, `.modal_budget.json` (ignored ledger).
+- **Decision:** stop here per task; do not launch the 100-puzzle pilot, LoRA merge, or push/merge without review.
+
