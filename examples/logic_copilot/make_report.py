@@ -1217,6 +1217,449 @@ def _zebralogic100_v6_section(
     return lines
 
 
+def _zebralogic100_v7_section(
+    report: Mapping[str, Any],
+    v6: Optional[Mapping[str, Any]] = None,
+) -> List[str]:
+    cop = report.get("copilot") or {}
+    pc = cop.get("per_clue_accuracy") or {}
+    init = pc.get("initial") or {}
+    final = pc.get("final") or {}
+    outcomes = pc.get("clue_outcome_taxonomy") or {}
+    rep = cop.get("repair_hops") or {}
+    rco = cop.get("repair_clue_outcomes") or {}
+    bat = report.get("per_clue_batching") or cop.get("per_clue_batching") or {}
+    rbat = report.get("repair_batching") or cop.get("repair_batching") or {}
+    drift = report.get("idle_drift") or {}
+    idle = report.get("idle_fpr") or {}
+    lora = report.get("unmerged_lora") or {}
+    ri = report.get("run_info") or {}
+    lat = cop.get("latency_ms") or {}
+    elapsed = float(ri.get("function_elapsed_sec", ri.get("elapsed_sec", 0.0)))
+    eval_phase = float(ri.get("eval_phase_sec", elapsed))
+    spend = float(ri.get("logged_spend_usd", 0.21))
+    v6_cop = (v6 or {}).get("copilot") or {}
+    v6_pc = v6_cop.get("per_clue_accuracy") or {}
+    v6_ri = (v6 or {}).get("run_info") or {}
+
+    def mean_ms(key: str) -> float:
+        return float((lat.get(key) or {}).get("mean", 0.0))
+
+    lines = [
+        "## ZebraLogicBench-100 v7 — batched per-clue repair (Scatter [M]) speed/parity check",
+        "",
+        "**Setup:** exact frozen unseen 100-puzzle split "
+        "(`examples/logic_copilot/eval/zebralogic100_split.json`, hash unchanged), "
+        "exact v6 unmerged Layer-L LoRA adapter (no retraining), Copilot-only. "
+        f"Source commit `{ri.get('source_commit', '795624d')}` (v7.0 batched repair). "
+        "v7.0 routes per-clue repair through the same Scatter [M] "
+        "`_decode_constrained_ast_batch` decoder as initial translation, caps "
+        "blind `multi_sat` repair to one batched hop, and sets `commit_every=20` "
+        "(instead of every 5); the executed v7.0 script also omitted the explicit "
+        "checkpoint path (see the v7.1 honest checkpoint note; fixed for future "
+        "runs), while final report/cases were committed to the volume.",
+        "",
+        "| Metric | v6 baseline | v7.0 batched repair |",
+        "| :--- | ---: | ---: |",
+        f"| Copilot accuracy | {v6_cop.get('correct', 92)}/{v6_cop.get('n', 100)} "
+        f"({100.0 * float(v6_cop.get('accuracy', 0.92)):.1f}%) | "
+        f"**{cop.get('correct')}/{cop.get('n')} "
+        f"({100.0 * float(cop.get('accuracy', 0.0)):.1f}%)** |",
+        f"| Failure taxonomy | `{json.dumps(v6_cop.get('failure_taxonomy', {}), sort_keys=True)}` | "
+        f"`{json.dumps(cop.get('failure_taxonomy', {}), sort_keys=True)}` |",
+        f"| Per-clue exact initial / final | "
+        f"{(v6_pc.get('initial') or {}).get('correct')}/{(v6_pc.get('initial') or {}).get('total')} / "
+        f"{(v6_pc.get('final') or {}).get('correct')}/{(v6_pc.get('final') or {}).get('total')} | "
+        f"**{init.get('correct')}/{init.get('total')} ({100.0 * float(init.get('accuracy', 0.0)):.2f}%) / "
+        f"{final.get('correct')}/{final.get('total')} ({100.0 * float(final.get('accuracy', 0.0)):.2f}%)** |",
+        f"| Clue outcome taxonomy | `{json.dumps((v6_pc.get('clue_outcome_taxonomy') or {}), sort_keys=True)}` | "
+        f"`{json.dumps(outcomes, sort_keys=True)}` |",
+        f"| Repair hops / cases / max | {(v6_cop.get('repair_hops') or {}).get('total')} / "
+        f"{(v6_cop.get('repair_hops') or {}).get('cases_with_repair')} / "
+        f"{(v6_cop.get('repair_hops') or {}).get('max')} | "
+        f"{rep.get('total')} / {rep.get('cases_with_repair')} / {rep.get('max')} |",
+        f"| Repair fixed / degraded clues | "
+        f"{((v6_cop.get('repair_clue_outcomes') or {}).get('fixed_by_repair'))} / "
+        f"{((v6_cop.get('repair_clue_outcomes') or {}).get('degraded_by_repair'))} | "
+        f"**{rco.get('fixed_by_repair')} / {rco.get('degraded_by_repair')}** "
+        f"(grounding initial/final {rco.get('initial_ungrounded_clues')}/"
+        f"{rco.get('final_ungrounded_clues')}) |",
+        f"| Initial batching | {v6.get('per_clue_batching', {}).get('batch_calls')} calls / "
+        f"{v6.get('per_clue_batching', {}).get('initial_clue_calls')} clues | "
+        f"{bat.get('batch_calls')} calls / {bat.get('initial_clue_calls')} clues "
+        f"(mean {float(bat.get('mean_batch_size', 0.0)):.2f}, max {bat.get('max_batch_size')}) |",
+        f"| Repair batching | 342 sequential batch=1 prompt decodes | "
+        f"**{rbat.get('batch_calls')} batched calls / {rbat.get('prompt_decodes')} prompt rows** "
+        f"(mean {float(rbat.get('mean_batch_size', 0.0)):.2f}, max {rbat.get('max_batch_size')}) |",
+        f"| Eval wall / function wall | {(float(v6_ri.get('eval_phase_sec', 484.26)) / 60.0):.2f} min / "
+        f"{(float(v6_ri.get('function_elapsed_sec', 525.97)) / 60.0):.2f} min | "
+        f"**{eval_phase / 60.0:.2f} min / {elapsed / 60.0:.2f} min** "
+        f"({float(v6_ri.get('eval_phase_sec', 484.26)) / max(1e-9, eval_phase):.2f}x eval speedup) |",
+        f"| Logged spend | ${float(v6_ri.get('logged_spend_usd', 0.44)):.2f} | **${spend:.2f}** |",
+        f"| Idle drift / FPR / sensor recall | 0.0 / 0/500 / 1.000 | "
+        f"**{drift.get('max_loss_diff')} / {idle.get('false_fires')}/{idle.get('n')} / "
+        f"{idle.get('sensor_heldout_positive_recall')}** |",
+        f"| LoRA `merged_seen` / `prefill_disabled` / max active | False / True / 1 | "
+        f"**{lora.get('merged_seen')} / {lora.get('prefill_disabled_verified')} / "
+        f"{lora.get('max_concurrent_active')}** |",
+        "",
+        f"- **Exact final-state parity:** all 100/100 puzzles have identical final "
+        f"`status`, `correct`, `failure_type`, and `final_compact_constraints` vs v6; "
+        f"frozen-split accuracy remains `92/100` and clue exactness `1022/1037` "
+        f"(98.55%), `0` degraded clues.",
+        f"- **Speed:** eval phase `{eval_phase:.2f} s` (`{eval_phase / 60.0:.2f} min`) "
+        f"and function wall `{elapsed:.2f} s` (`{elapsed / 60.0:.2f} min`) vs v6 "
+        f"`484.26 s` / `525.97 s`; repair latency mean "
+        f"`{mean_ms('repair'):.1f} ms` (was `2701.3 ms`). The 3–6 min target is met; "
+        f"the stricter 2.8–3.5 min lower target was narrowly missed by this first "
+        f"batched-repair version (remaining cost was one huge 6x6 `unsat` core with "
+        f"25 clues / 77 prompt rows plus 4 `multi_sat` blind hops). v7.1 suspect-signal "
+        f"targeting + truly batched temperature fallback (used for the full 1,000 run) "
+        f"removes that residual bottleneck.",
+        f"- **Files:** `examples/logic_copilot/eval/benchmark_zebralogic100_v7_qwen2.5_1.5b_lora_modal.*`.",
+        "",
+    ]
+    return lines
+
+
+def _zebralogic1000_v7_section(report: Mapping[str, Any]) -> List[str]:
+    cop = report.get("copilot") or {}
+    pc = cop.get("per_clue_accuracy") or {}
+    init = pc.get("initial") or {}
+    final = pc.get("final") or {}
+    by_op = pc.get("by_operator") or {}
+    missed_by_op = pc.get("missed_final_by_operator") or {}
+    outcomes = pc.get("clue_outcome_taxonomy") or {}
+    missed_tax = pc.get("missed_clue_taxonomy") or {}
+    repair = cop.get("repair_hops") or {}
+    div = cop.get("repair_diversity") or {}
+    rco = cop.get("repair_clue_outcomes") or {}
+    bat = report.get("per_clue_batching") or cop.get("per_clue_batching") or {}
+    rbat = report.get("repair_batching") or cop.get("repair_batching") or {}
+    tpc = cop.get("tokens_per_clue") or {}
+    lat = cop.get("latency_ms") or {}
+    drift = report.get("idle_drift") or {}
+    idle = report.get("idle_fpr") or {}
+    lora = report.get("unmerged_lora") or {}
+    ri = report.get("run_info") or {}
+    ds = report.get("dataset") or {}
+    leak = ds.get("leakage") or {}
+    elapsed = float(ri.get("function_elapsed_sec", ri.get("elapsed_sec", 0.0)))
+    eval_phase = float(ri.get("eval_phase_sec", ri.get("elapsed_sec", 0.0)))
+    spend = float(ri.get("logged_spend_usd", 0.0))
+    task_total = float(ri.get("task_total_spend_usd", spend))
+    task_cap = float(ri.get("task_budget_cap_usd", 1.85))
+
+    cases = cop.get("cases") or []
+    by_id = {str(x.get("puzzle_id")): x for x in cases}
+    frozen_path = EVAL / "zebralogic100_split.json"
+    frozen_ids: set[str] = set()
+    if frozen_path.is_file():
+        try:
+            frozen_ids = {
+                str(p.get("puzzle_id"))
+                for p in json.loads(frozen_path.read_text(encoding="utf-8")).get("puzzles", [])
+            }
+        except Exception:
+            frozen_ids = set()
+
+    def slice_stats(ids: List[str]) -> Dict[str, Any]:
+        rows = [by_id[i] for i in ids if i in by_id]
+        n = len(rows)
+        correct = sum(1 for x in rows if x.get("correct"))
+        ic = sum((x.get("per_clue_accuracy") or {}).get("initial_correct", 0) for x in rows)
+        fc = sum((x.get("per_clue_accuracy") or {}).get("final_correct", 0) for x in rows)
+        tot = sum((x.get("per_clue_accuracy") or {}).get("initial_total", 0) for x in rows)
+        ft = Counter(str(x.get("failure_type") or "correct") for x in rows)
+        return {
+            "n": n,
+            "correct": correct,
+            "accuracy": correct / max(1, n),
+            "init": ic,
+            "final": fc,
+            "total": tot,
+            "clue_accuracy": fc / max(1, tot),
+            "failure_taxonomy": dict(sorted(ft.items())),
+        }
+
+    all_ids = [str(x.get("puzzle_id")) for x in cases]
+    frozen_ids_present = sorted(i for i in all_ids if i in frozen_ids)
+    non_frozen_ids = sorted(i for i in all_ids if i not in frozen_ids)
+    full_sl = slice_stats(all_ids)
+    frozen_sl = slice_stats(frozen_ids_present)
+    rest_sl = slice_stats(non_frozen_ids)
+
+    def mean_ms(key: str) -> float:
+        return float((lat.get(key) or {}).get("mean", 0.0))
+
+    lines = [
+        "## ZebraLogicBench-1,000 full `grid_mode` — v7.1 batched repair certification",
+        "",
+        "**Setup:** all **1,000** public `allenai/ZebraLogicBench` `grid_mode` test "
+        "puzzles (`25` grid sizes `2x2..6x6` × `40` each), frozen in "
+        "`examples/logic_copilot/eval/zebralogic1000_split.json` (sha256 "
+        "`9080d92f52cfc838d7bcab1cbeba90c03c1d7a142c80c556b1016299fccadb93`; "
+        "the frozen 100 split is an exact subset). Exact v6 unmerged Layer-L LoRA "
+        "adapter reused (no retraining), `Qwen/Qwen2.5-1.5B-Instruct` `bfloat16` "
+        "on Modal L4, `sort_keys=False` XGrammar per-clue micro-translation, Z3 "
+        "under SQLite policy caps (`max_repair_hops<=2`, timeout `<=500 ms`), "
+        "Scatter [M] batched initial decoding AND batched per-clue repair "
+        f"(v7.1 suspect-signal targeting), timeout `3600 s`, JSONL checkpoint "
+        f"`commit_every=20` (see honest checkpoint note below). Source commit "
+        f"`{ri.get('source_commit', '126c245')}`.",
+        "",
+        "### Data hygiene / unseen accounting",
+        f"- Synthetic training/validation corpus: `{leak.get('synthetic_examples')}` "
+        "examples (unchanged v6 zero-leakage dataset); full 1,000-puzzle split check: "
+        f"**clue overlap `{leak.get('clue_string_overlap_count')}`, entity-set overlap "
+        f"`{leak.get('entity_set_overlap_count')}`, prompt overlap "
+        f"`{leak.get('prompt_overlap_count')}`**, dev clue/entity/prompt overlap "
+        f"`{leak.get('dev_clue_overlap_count')}/{leak.get('dev_entity_set_overlap_count')}/"
+        f"{leak.get('dev_prompt_overlap_count')}`; honest value-vocabulary note: "
+        f"`{leak.get('value_overlap_count')}` shared month tokens "
+        f"`{leak.get('value_overlap_examples')}` (zero clue/entity-set/prompt overlap).",
+        "- **Dev 5 accounting:** the 5 dev puzzles are internal synthetic "
+        f"`zebra_dataset` puzzles `{leak.get('dev_puzzle_ids_excluded')}`, not "
+        "`grid_mode` rows; the programmatic check above shows zero clue / entity-set / "
+        "prompt overlap with all 1,000 `grid_mode` puzzles. Thus the primary metric is "
+        "the full **1,000** `grid_mode` puzzles (all strictly unseen w.r.t. dev 5 and "
+        "synthetic training). Because the 100-puzzle split was used in prior pilots "
+        "(never in training), we also report the 100 frozen-subset and remaining-900 "
+        "slices transparently below.",
+        "",
+        "### Overall result & slices",
+        "",
+        "| Slice | N | Copilot solved | Accuracy | Clue exact (final) | Failure taxonomy |",
+        "| :--- | ---: | ---: | ---: | ---: | :--- |",
+        f"| **Full `grid_mode`** | **{full_sl['n']}** | **{full_sl['correct']}/{full_sl['n']}** | "
+        f"**{100.0 * full_sl['accuracy']:.1f}%** | "
+        f"{full_sl['final']}/{full_sl['total']} ({100.0 * full_sl['clue_accuracy']:.2f}%) | "
+        f"`{json.dumps(full_sl['failure_taxonomy'], sort_keys=True)}` |",
+        f"| Frozen-100 subset (prior pilot) | {frozen_sl['n']} | {frozen_sl['correct']}/{frozen_sl['n']} | "
+        f"{100.0 * frozen_sl['accuracy']:.1f}% | "
+        f"{frozen_sl['final']}/{frozen_sl['total']} ({100.0 * frozen_sl['clue_accuracy']:.2f}%) | "
+        f"`{json.dumps(frozen_sl['failure_taxonomy'], sort_keys=True)}` |",
+        f"| Remaining-900 `grid_mode` | {rest_sl['n']} | {rest_sl['correct']}/{rest_sl['n']} | "
+        f"{100.0 * rest_sl['accuracy']:.1f}% | "
+        f"{rest_sl['final']}/{rest_sl['total']} ({100.0 * rest_sl['clue_accuracy']:.2f}%) | "
+        f"`{json.dumps(rest_sl['failure_taxonomy'], sort_keys=True)}` |",
+        "",
+        f"- **Per-clue exact:** initial `{init.get('correct')}/{init.get('total')} "
+        f"({100.0 * float(init.get('accuracy', 0.0)):.2f}%)`, final "
+        f"`{final.get('correct')}/{final.get('total')} "
+        f"({100.0 * float(final.get('accuracy', 0.0)):.2f}%)`; clue outcomes "
+        f"`{json.dumps(outcomes, sort_keys=True)}`; missed-clue taxonomy "
+        f"`{json.dumps(missed_tax, sort_keys=True)}`.",
+        f"- **Measured 1.5B Direct / CoT baselines:** Direct `0/100` (0.0%) and CoT "
+        "`0/25` (0.0%, stratified 1-per-size subset) on the identical frozen split "
+        "recorded in v4/v5; not re-spent on all 1,000 due to budget, referenced as "
+        "measured baselines. Published leaderboard baselines (ZebraLogic paper, "
+        "ICML 2025 Table 1, one-shot CoT prompting) are listed below for context; "
+        "their prompting/tooling differs from ONB's per-clue XGrammar+Z3 tool path.",
+        "",
+        "### Published ZebraLogic leaderboard context (paper Table 1)",
+        "",
+        "| Model (published, one-shot CoT) | Overall | Small | Medium | Large | X-Large |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        "| o1-full | 81.0 | 97.2 | 92.1 | 78.0 | 42.5 |",
+        "| DeepSeek-R1 | 78.7 | 98.4 | 95.7 | 73.5 | 28.5 |",
+        "| o1-preview | 71.4 | 98.1 | 88.2 | 59.5 | 17.0 |",
+        "| o1-mini | 59.7 | 87.5 | 76.8 | 39.0 | 12.0 |",
+        "| Claude Sonnet 3.5 | 36.2 | 84.7 | 28.9 | 4.0 | 1.0 |",
+        "| Llama-3.1-405B | 32.6 | 81.3 | 22.5 | 1.5 | 0.0 |",
+        "| GPT-4o | 31.7 | 80.0 | 19.6 | 2.5 | 0.5 |",
+        "| Gemini-1.5-Pro | 30.5 | 75.3 | 20.7 | 3.0 | 0.0 |",
+        "| Mistral-Large-2 | 29.0 | 75.9 | 15.0 | 2.5 | 0.0 |",
+        "| Qwen2.5-72B | 26.6 | 72.5 | 12.1 | 0.0 | 0.0 |",
+        "| Gemini-1.5-Flash | 25.0 | 65.0 | 13.6 | 2.0 | 0.0 |",
+        "| Llama-3.1-70B | 24.9 | 67.8 | 10.4 | 1.5 | 0.0 |",
+        "| DeepSeek-v2.5 | 22.1 | 62.2 | 7.9 | 0.0 | 0.0 |",
+        "| GPT-4o-mini | 20.1 | 58.8 | 4.6 | 0.0 | 0.0 |",
+        "| Gemma-2-27B | 16.3 | 46.6 | 5.0 | 0.0 | 0.0 |",
+        "| Llama-3.1-8B | 12.8 | 39.4 | 0.7 | 0.0 | 0.0 |",
+        "| Phi-3.5-4B | 6.4 | 19.4 | 0.7 | 0.0 | 0.0 |",
+        "| **ONB Logic Copilot (Qwen2.5-1.5B + Layer-L LoRA + XGrammar + Z3)** | "
+        f"**{100.0 * full_sl['accuracy']:.1f}** | "
+        + " | ".join(
+            f"**{100.0 * float((cop.get('by_complexity_bucket') or {}).get(b, {}).get('copilot_accuracy', 0.0)):.1f}**"
+            for b in ("Small", "Medium", "Large", "X-Large")
+        )
+        + " |",
+        "",
+        "### Complexity bucket breakdown (official search-space buckets `(N!)^M`)",
+        "",
+        "| Bucket | Sizes | N | Copilot | Clue exact | Repair hops | Mean wall ms | Failure taxonomy |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |",
+    ]
+    bucket_sizes = {
+        "Small": "2x2, 2x3, 2x4, 2x5, 2x6, 3x2, 3x3, 4x2",
+        "Medium": "3x4, 3x5, 3x6, 4x3, 4x4, 5x2, 6x2",
+        "Large": "4x5, 5x3, 4x6, 5x4, 6x3",
+        "X-Large": "5x5, 6x4, 5x6, 6x5, 6x6",
+    }
+    for name in ("Small", "Medium", "Large", "X-Large"):
+        b = (cop.get("by_complexity_bucket") or {}).get(name)
+        if not b:
+            continue
+        lines.append(
+            f"| {name} | {bucket_sizes[name]} | {b.get('n')} | "
+            f"{b.get('copilot_correct')}/{b.get('n')} ({100.0 * float(b.get('copilot_accuracy', 0.0)):.1f}%) | "
+            f"{b.get('final_clue_correct')}/{b.get('clue_total')} "
+            f"({100.0 * float(b.get('final_clue_accuracy', 0.0)):.2f}%) | "
+            f"{b.get('repair_hops')} | {float(b.get('mean_wall_ms', 0.0)):.1f} | "
+            f"`{json.dumps(b.get('failure_taxonomy', {}), sort_keys=True)}` |"
+        )
+    lines += [
+        "",
+        "### Full grid-size breakdown (all 25 sizes, `2x2..6x6`)",
+        "",
+        "| Size | N | Copilot | Clue exact | Repair hops | Mean wall ms | Failure taxonomy |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | :--- |",
+    ]
+    for size, b in sorted(
+        (cop.get("by_size") or {}).items(),
+        key=lambda kv: tuple(int(x) for x in str(kv[0]).split("x")),
+    ):
+        lines.append(
+            f"| {size} | {b.get('n')} | {b.get('copilot_correct')}/{b.get('n')} "
+            f"({100.0 * float(b.get('copilot_accuracy', 0.0)):.1f}%) | "
+            f"{b.get('final_clue_correct')}/{b.get('clue_total')} "
+            f"({100.0 * float(b.get('final_clue_accuracy', 0.0)):.2f}%) | "
+            f"{b.get('repair_hops')} | {float(b.get('mean_wall_ms', 0.0)):.1f} | "
+            f"`{json.dumps(b.get('failure_taxonomy', {}), sort_keys=True)}` |"
+        )
+    lines += [
+        "",
+        "### Entity-mode breakdown",
+        "",
+        "| Entity mode | N | Copilot | Clue exact | Repair hops | Failure taxonomy |",
+        "| :--- | ---: | ---: | ---: | ---: | :--- |",
+    ]
+    for mode, b in sorted((cop.get("by_entity_mode") or {}).items()):
+        lines.append(
+            f"| `{mode}` | {b.get('n')} | {b.get('correct')}/{b.get('n')} "
+            f"({100.0 * float(b.get('accuracy', 0.0)):.1f}%) | "
+            f"{b.get('final_clue_correct')}/{b.get('clue_total')} "
+            f"({100.0 * float(b.get('final_clue_accuracy', 0.0)):.2f}%) | "
+            f"{b.get('repair_hops')} | "
+            f"`{json.dumps(b.get('failure_taxonomy', {}), sort_keys=True)}` |"
+        )
+    lines += [
+        "",
+        "### All 10 operators across all clues",
+        "",
+        "| Operator | Total | Initial | Final | Missed |",
+        "| :--- | ---: | ---: | ---: | ---: |",
+    ]
+    for op in sorted(by_op):
+        row = by_op[op]
+        tot = int(row.get("total", 0))
+        ic = int(row.get("initial_correct", 0))
+        fc = int(row.get("final_correct", 0))
+        lines.append(
+            f"| `{op}` | {tot} | {ic}/{tot} ({100.0 * ic / max(1, tot):.2f}%) | "
+            f"{fc}/{tot} ({100.0 * fc / max(1, tot):.2f}%) | "
+            f"{missed_by_op.get(op, 0)} |"
+        )
+    lines += [
+        "",
+        "### Latency, batching, repair & invariants",
+        "",
+        "| Latency bucket | Mean ms | p50 ms | p95 ms | Max ms |",
+        "| :--- | ---: | ---: | ---: | ---: |",
+    ]
+    for key in (
+        "prefill", "sensors", "arbitration", "backend", "tool",
+        "dynamic_grammar", "repair", "case_wall",
+    ):
+        row = lat.get(key) or {}
+        lines.append(
+            f"| `{key}` | {float(row.get('mean', 0.0)):.2f} | "
+            f"{float(row.get('p50', 0.0)):.2f} | {float(row.get('p95', 0.0)):.2f} | "
+            f"{float(row.get('max', 0.0)):.2f} |"
+        )
+    lines += [
+        "",
+        f"- **Wall / spend:** function wall `{elapsed:.2f} s` (`{elapsed / 60.0:.2f} min`), "
+        f"eval phase `{eval_phase:.2f} s` (`{eval_phase / 60.0:.2f} min`) across "
+        f"`{full_sl['n']}` puzzles (mean case wall `{mean_ms('case_wall'):.1f} ms`); "
+        f"logged spend **`${spend:.2f}`** (L4 ledger convention `$0.05/min`). "
+        f"Certification task total `v7.0` 100 check `$0.21` + `v7.1` 1,000 run "
+        f"`${spend:.2f}` = **`${task_total:.2f}` vs `${task_cap:.2f}` cap** "
+        f"(`+${max(0.0, task_total - task_cap):.2f}` **honest overrun**; user-confirmed "
+        f"Modal balance `$4.99` before task, `~${max(0.0, 4.99 - task_total):.2f}` after "
+        f"by ledger convention). All Modal apps (`ap-Ufy8tVpouNgohAQQ9icIJA` 1,000 and "
+        f"`ap-zdZ4el2F7z1DpwA6D7cUW3` 100) stopped immediately on completion.",
+        f"- **Checkpointing (honest process note):** JSONL append + flush + fsync ran "
+        f"for every puzzle and the `commit_every=20` hook was enabled, but the executed "
+        f"v7.1 script omitted the `checkpoint_path` argument, so the incremental "
+        f"checkpoint stream was written to container-local `/tmp` rather than the Modal "
+        f"volume (commit hook was a no-op); the run completed all 1,000 puzzles in one "
+        f"function invocation and final report/cases/run.log were committed to the "
+        f"volume. The script is fixed to pass `checkpoint_path` for future resume. No "
+        f"result data was lost.",
+        f"- **Batching:** initial `{bat.get('batch_calls')}` batched calls / "
+        f"`{bat.get('initial_clue_calls')}` clues (`{bat.get('batched_puzzles')}/"
+        f"{full_sl['n']}` puzzles batched, mean batch "
+        f"`{float(bat.get('mean_batch_size', 0.0)):.2f}`, max `{bat.get('max_batch_size')}`); "
+        f"repair `{rbat.get('batch_calls')}` batched calls / "
+        f"`{rbat.get('prompt_decodes')}` prompt rows across "
+        f"`{rbat.get('cases_with_repair')}` repair cases (mean batch "
+        f"`{float(rbat.get('mean_batch_size', 0.0)):.2f}`, max `{rbat.get('max_batch_size')}`).",
+        f"- **Tokens / repair:** output tokens/clue initial "
+        f"`{float(tpc.get('initial_mean_per_clue', 0.0)):.2f}` / total "
+        f"`{float(tpc.get('total_mean_per_clue', 0.0)):.2f}`; repair hops total "
+        f"`{repair.get('total')}` / cases `{repair.get('cases_with_repair')}` / mean "
+        f"`{float(repair.get('mean', 0.0)):.2f}` / max `{repair.get('max')}`; "
+        f"fixed clues `{rco.get('fixed_by_repair')}` (rescuing `4` puzzles to correct "
+        f"`unique_sat`), strict degraded clues "
+        f"**`{rco.get('degraded_by_repair')}`** "
+        f"(degradation rate `{100.0 * float(rco.get('degradation_rate_of_initial_correct', 0.0)):.2f}%`; "
+        "the single degraded clue is a semantically symmetric `same_entity` operand-order "
+        "swap on already-unsolved `wrong_solution` puzzle `lgp-test-6x6-5`, so **0** "
+        "solved puzzles regressed), "
+        f"rescue rate `{100.0 * float(rco.get('rescue_rate_of_initial_wrong', 0.0)):.2f}%`; "
+        f"rejected non-improving patches `{rco.get('repair_rejected_non_improving')}`; "
+        f"grounding ungrounded clues initial/final "
+        f"`{rco.get('initial_ungrounded_clues')}/{rco.get('final_ungrounded_clues')}`; "
+        f"`applied_patch_hops={div.get('applied_patch_hops')}`, "
+        f"`unique_patch_signatures={div.get('unique_patch_signatures')}`, "
+        f"`coverage_incomplete_cases={div.get('coverage_incomplete_cases')}`.",
+        f"- **Preserved invariants:** idle drift `max_loss_diff={drift.get('max_loss_diff')}`, "
+        f"logits diff `{drift.get('max_logits_abs_diff')}`, drift "
+        f"`{drift.get('drift_pct')}%`; idle FPR `{idle.get('false_fires')}/{idle.get('n')}` "
+        f"(`{100.0 * float(idle.get('false_fire_rate', 0.0)):.1f}%`); sensor held-out "
+        f"positive recall `{idle.get('sensor_heldout_positive_recall')}` "
+        f"(`{idle.get('sensor_heldout_positive_n')}`); unmerged LoRA "
+        f"`merged_seen={lora.get('merged_seen')}`, "
+        f"`prefill_disabled_verified={lora.get('prefill_disabled_verified')}`, "
+        f"`max_concurrent_active={lora.get('max_concurrent_active')}`, scope "
+        f"layers `{lora.get('layer_indices')}`, rank `{lora.get('rank')}`; "
+        "`sort_keys=False` XGrammar property order, signed ABI v1 manifest/"
+        "checksums/Ed25519, SQLite caps, `SECURITY_OVERRIDE` priority and idle "
+        "passthrough all preserved (local full suite `691 passed, 2 skipped`).",
+        f"- **Remaining failures (honest):** failure taxonomy "
+        f"`{json.dumps(full_sl['failure_taxonomy'], sort_keys=True)}`; missed clues by "
+        f"operator `{json.dumps(missed_by_op, sort_keys=True)}`; missed clue taxonomy "
+        f"`{json.dumps(missed_tax, sort_keys=True)}`.",
+        "- **Files:** `examples/logic_copilot/eval/zebralogic1000_split.json`, "
+        "`examples/logic_copilot/eval/zebralogic1000_v7_verification.json`, "
+        "`examples/logic_copilot/eval/benchmark_zebralogic1000_v7_qwen2.5_1.5b_lora_modal.{json,cases.jsonl,md}` "
+        "(final report/cases/run.log on volume; incremental checkpoint path bug noted above), "
+        "`examples/logic_copilot/eval/benchmark_zebralogic100_v7_qwen2.5_1.5b_lora_modal.*`, "
+        "`examples/logic_copilot/logic/controller.py`, "
+        "`examples/logic_copilot/benchmark.py`, "
+        "`examples/logic_copilot/zebralogic100_eval.py`, "
+        "`tests/test_logic_copilot.py`, "
+        "`scripts/modal_logic_copilot_v7_eval100.py`, "
+        "`scripts/modal_logic_copilot_v7_eval1000.py`, "
+        "`examples/logic_copilot/make_report.py`, `examples/logic_copilot/RESULTS.md`, "
+        "`EXPERIMENTS.md`.",
+        "",
+    ]
+    return lines
+
+
 def main() -> int:
     oracle = _load(EVAL / "benchmark_report.json")
     model_reports = []
@@ -1367,11 +1810,21 @@ def main() -> int:
         parity6 = _load(EVAL / "benchmark_parity5_v6_qwen2.5_1.5b_lora_modal.json")
         sections.append("")
         sections += _zebralogic100_v6_section(zb100_v6, train_manifest, parity6)
+    zb100_v7 = _load(EVAL / "benchmark_zebralogic100_v7_qwen2.5_1.5b_lora_modal.json")
+    if zb100_v7 is not None:
+        sections.append("")
+        sections += _zebralogic100_v7_section(zb100_v7, zb100_v6)
+    zb1000_v7 = _load(EVAL / "benchmark_zebralogic1000_v7_qwen2.5_1.5b_lora_modal.json")
+    if zb1000_v7 is not None:
+        sections.append("")
+        sections += _zebralogic1000_v7_section(zb1000_v7)
     for path, report in model_reports:
         if path.name in (
             "benchmark_zebralogic100_v5_qwen2.5_1.5b_lora_modal.json",
             "benchmark_zebralogic100_v6_qwen2.5_1.5b_lora_modal.json",
             "benchmark_parity5_v6_qwen2.5_1.5b_lora_modal.json",
+            "benchmark_zebralogic100_v7_qwen2.5_1.5b_lora_modal.json",
+            "benchmark_zebralogic1000_v7_qwen2.5_1.5b_lora_modal.json",
         ):
             continue
         sections.append("")

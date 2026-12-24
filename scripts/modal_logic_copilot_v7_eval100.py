@@ -198,6 +198,7 @@ def run_eval_v7_100() -> dict:
     )
     report = run_eval(
         split_path="/root/open-neural-bus/examples/logic_copilot/eval/zebralogic100_split.json",
+        checkpoint_path=checkpoint_path,
         model_name=MODEL,
         device="cuda",
         dtype="bfloat16",

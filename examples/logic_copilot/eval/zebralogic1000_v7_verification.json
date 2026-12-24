@@ -1,0 +1,428 @@
+{
+  "schema": "onb.logic_copilot_v7_certification_verification.v1",
+  "source_commit": "126c24552ff91cbdded47e085a6751e9cbe8d517",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "translator": "qwen_constrained_json_xgrammar_per_clue_unmerged_lora_scatter_batch",
+  "cases": 1000,
+  "unique_puzzles": 1000,
+  "by_size_counts": {
+    "2x2": 40,
+    "2x3": 40,
+    "2x4": 40,
+    "2x5": 40,
+    "2x6": 40,
+    "3x2": 40,
+    "3x3": 40,
+    "3x4": 40,
+    "3x5": 40,
+    "3x6": 40,
+    "4x2": 40,
+    "4x3": 40,
+    "4x4": 40,
+    "4x5": 40,
+    "4x6": 40,
+    "5x2": 40,
+    "5x3": 40,
+    "5x4": 40,
+    "5x5": 40,
+    "5x6": 40,
+    "6x2": 40,
+    "6x3": 40,
+    "6x4": 40,
+    "6x5": 40,
+    "6x6": 40
+  },
+  "slices": {
+    "full_1000": {
+      "n": 1000,
+      "correct": 886,
+      "accuracy": 0.886,
+      "clue_initial": 10206,
+      "clue_final": 10209,
+      "clue_total": 10388,
+      "failure_taxonomy": {
+        "correct": 886,
+        "under_constrained": 54,
+        "unsat": 50,
+        "wrong_solution": 10
+      }
+    },
+    "frozen_100_subset": {
+      "n": 100,
+      "correct": 92,
+      "accuracy": 0.92,
+      "clue_initial": 1022,
+      "clue_final": 1022,
+      "clue_total": 1037,
+      "failure_taxonomy": {
+        "correct": 92,
+        "under_constrained": 4,
+        "unsat": 3,
+        "wrong_solution": 1
+      }
+    },
+    "remaining_900": {
+      "n": 900,
+      "correct": 794,
+      "accuracy": 0.8822222222222222,
+      "clue_initial": 9184,
+      "clue_final": 9187,
+      "clue_total": 9351,
+      "failure_taxonomy": {
+        "correct": 794,
+        "under_constrained": 50,
+        "unsat": 47,
+        "wrong_solution": 9
+      }
+    }
+  },
+  "zero_leakage": {
+    "ok": true,
+    "synthetic_examples": 10800,
+    "clue_string_overlap_count": 0,
+    "entity_set_overlap_count": 0,
+    "prompt_overlap_count": 0,
+    "value_overlap_count": 4,
+    "value_overlap_examples": [
+      "feb",
+      "jan",
+      "mar",
+      "may"
+    ],
+    "dev_puzzle_ids_excluded": [
+      "zebra_3x3_00",
+      "zebra_4x4_00",
+      "zebra_5x5_00",
+      "zebra_5x6_00",
+      "zebra_6x6_00"
+    ],
+    "dev_clue_overlap_count": 0,
+    "dev_entity_set_overlap_count": 0,
+    "dev_prompt_overlap_count": 0,
+    "note": "5 dev puzzles are internal synthetic zebra_dataset puzzles, not grid_mode rows; zero overlap with all 1000 grid_mode rows; all 1000 are strictly unseen w.r.t. dev 5 and synthetic training (frozen 100 is a subset previously used in pilots)"
+  },
+  "invariants": {
+    "idle_drift": {
+      "evaluated": true,
+      "n_prompts": 3,
+      "max_logits_abs_diff": 0.0,
+      "max_loss_diff": 0.0,
+      "drift_pct": 0.0,
+      "filter_logits_identity": true,
+      "backend_inactive": true,
+      "lora_wrappers_disabled": true
+    },
+    "idle_fpr": {
+      "n": 500,
+      "false_fires": 0,
+      "false_fire_rate": 0.0,
+      "states": {
+        "IDLE": 494,
+        "UNCERTAIN": 6,
+        "FIRE": 0
+      },
+      "sensor_heldout_positive_recall": 1.0,
+      "sensor_heldout_positive_n": 60,
+      "eval_ms": 219.00339900003019
+    },
+    "unmerged_lora": {
+      "merged_seen": false,
+      "prefill_disabled_verified": true,
+      "max_concurrent_active": 1,
+      "merged": false,
+      "rank": 16,
+      "layer_indices": [
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27
+      ],
+      "upper_layer_start": 17,
+      "freeze_through": 16
+    },
+    "coverage_incomplete_cases": 0,
+    "security_override_cases": 0,
+    "unexpected_failure_types": []
+  },
+  "repair": {
+    "hops": {
+      "total": 148,
+      "mean": 0.148,
+      "max": 2,
+      "cases_with_repair": 95
+    },
+    "diversity": {
+      "applied_patch_hops": 5,
+      "unique_patch_signatures": 5,
+      "repeated_patch_rejections": 205,
+      "consecutive_identical_applied_patches": 0,
+      "temperature_fallbacks": 2,
+      "coverage_incomplete_cases": 0
+    },
+    "clue_outcomes": {
+      "fixed_by_repair": 4,
+      "degraded_by_repair": 1,
+      "degradation_rate_of_initial_correct": 9.798157946306095e-05,
+      "rescue_rate_of_initial_wrong": 0.02197802197802198,
+      "repair_rejected_non_improving": 66,
+      "initial_ungrounded_clues": 7,
+      "final_ungrounded_clues": 3
+    },
+    "cases_with_repair": 95,
+    "rescued_correct_puzzles": 4,
+    "degraded_clue_note": "The single strict per-clue exact degraded_by_repair is a same_entity operand-order swap (semantically symmetric) on already-unsolved wrong_solution puzzle lgp-test-6x6-5; 0 puzzles regressed from correct to incorrect, 4 puzzles (4 clues) were rescued to correct unique_sat.",
+    "batching": {
+      "enabled": true,
+      "batched_puzzles": 95,
+      "cases_with_repair": 95,
+      "prompt_decodes": 537,
+      "batch_calls": 261,
+      "mean_batch_size": 2.057471264367816,
+      "max_batch_size": 11
+    }
+  },
+  "batching": {
+    "enabled": true,
+    "batched_puzzles": 1000,
+    "batch_calls": 1000,
+    "initial_clue_calls": 10388,
+    "mean_batch_size": 10.388,
+    "max_batch_size": 29
+  },
+  "operator_table": {
+    "adjacent": {
+      "initial_correct": 499,
+      "final_correct": 499,
+      "total": 499
+    },
+    "anywhere_left_of": {
+      "initial_correct": 807,
+      "final_correct": 807,
+      "total": 810
+    },
+    "anywhere_right_of": {
+      "initial_correct": 763,
+      "final_correct": 763,
+      "total": 765
+    },
+    "at_house_1_based": {
+      "initial_correct": 1216,
+      "final_correct": 1217,
+      "total": 1217
+    },
+    "distance_eq": {
+      "initial_correct": 513,
+      "final_correct": 513,
+      "total": 521
+    },
+    "immediately_left_of": {
+      "initial_correct": 1033,
+      "final_correct": 1033,
+      "total": 1043
+    },
+    "immediately_right_of": {
+      "initial_correct": 0,
+      "final_correct": 0,
+      "total": 0
+    },
+    "not_at_house_1_based": {
+      "initial_correct": 1272,
+      "final_correct": 1272,
+      "total": 1284
+    },
+    "not_same_entity": {
+      "initial_correct": 0,
+      "final_correct": 0,
+      "total": 0
+    },
+    "same_entity": {
+      "initial_correct": 4103,
+      "final_correct": 4105,
+      "total": 4249
+    }
+  },
+  "complexity_buckets": {
+    "Small": {
+      "n": 320,
+      "copilot_correct": 311,
+      "initial_clue_correct": 1265,
+      "final_clue_correct": 1265,
+      "clue_total": 1282,
+      "repair_hops": 8,
+      "failure_taxonomy": {
+        "correct": 311,
+        "under_constrained": 2,
+        "unsat": 3,
+        "wrong_solution": 4
+      },
+      "copilot_accuracy": 0.971875,
+      "initial_clue_accuracy": 0.9867394695787831,
+      "final_clue_accuracy": 0.9867394695787831,
+      "mean_wall_ms": 1202.6049107656268
+    },
+    "Medium": {
+      "n": 280,
+      "copilot_correct": 265,
+      "initial_clue_correct": 2421,
+      "final_clue_correct": 2424,
+      "clue_total": 2443,
+      "repair_hops": 20,
+      "failure_taxonomy": {
+        "correct": 265,
+        "under_constrained": 7,
+        "unsat": 5,
+        "wrong_solution": 3
+      },
+      "copilot_accuracy": 0.9464285714285714,
+      "initial_clue_accuracy": 0.9909946786737618,
+      "final_clue_accuracy": 0.9922226770364306,
+      "mean_wall_ms": 1630.518915353571
+    },
+    "Large": {
+      "n": 200,
+      "copilot_correct": 172,
+      "initial_clue_correct": 2578,
+      "final_clue_correct": 2578,
+      "clue_total": 2619,
+      "repair_hops": 39,
+      "failure_taxonomy": {
+        "correct": 172,
+        "under_constrained": 13,
+        "unsat": 15
+      },
+      "copilot_accuracy": 0.86,
+      "initial_clue_accuracy": 0.9843451699121802,
+      "final_clue_accuracy": 0.9843451699121802,
+      "mean_wall_ms": 2274.2308518300015
+    },
+    "X-Large": {
+      "n": 200,
+      "copilot_correct": 138,
+      "initial_clue_correct": 3942,
+      "final_clue_correct": 3942,
+      "clue_total": 4044,
+      "repair_hops": 81,
+      "failure_taxonomy": {
+        "correct": 138,
+        "under_constrained": 32,
+        "unsat": 27,
+        "wrong_solution": 3
+      },
+      "copilot_accuracy": 0.69,
+      "initial_clue_accuracy": 0.9747774480712166,
+      "final_clue_accuracy": 0.9747774480712166,
+      "mean_wall_ms": 3362.704319885006
+    }
+  },
+  "latency_ms": {
+    "prefill": {
+      "n": 1000,
+      "mean": 143.63201615800156,
+      "p50": 101.43065799999818,
+      "p95": 359.10147225001765,
+      "max": 1901.1736540001039
+    },
+    "sensors": {
+      "n": 1000,
+      "mean": 11.470883941998945,
+      "p50": 11.186592499967674,
+      "p95": 14.894267899899203,
+      "max": 23.216000999997988
+    },
+    "arbitration": {
+      "n": 1000,
+      "mean": 1966.9819622839998,
+      "p50": 1563.2965504998992,
+      "p95": 4580.10985619997,
+      "max": 10466.977434
+    },
+    "backend": {
+      "n": 1000,
+      "mean": 1837.6016897929992,
+      "p50": 1478.2732435000128,
+      "p95": 4230.551797549994,
+      "max": 9994.785013000183
+    },
+    "tool": {
+      "n": 1000,
+      "mean": 17.1090486140005,
+      "p50": 12.871076000010362,
+      "p95": 39.86499254989435,
+      "max": 154.8834819999989
+    },
+    "decode": {
+      "n": 1000,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "dynamic_grammar": {
+      "n": 1000,
+      "mean": 18.873557516001025,
+      "p50": 15.447056499979794,
+      "p95": 41.01734914991083,
+      "max": 122.04303000009986
+    },
+    "repair": {
+      "n": 1000,
+      "mean": 251.45996298500012,
+      "p50": 0.0,
+      "p95": 2298.47168130003,
+      "max": 8363.200319000043
+    },
+    "case_wall": {
+      "n": 1000,
+      "mean": 1968.765902087002,
+      "p50": 1565.0682394999933,
+      "p95": 4581.966085450016,
+      "max": 10469.308976000093
+    }
+  },
+  "spend": {
+    "v7_100_check_usd": 0.21,
+    "v7_1000_run_usd": 1.69,
+    "task_total_usd": 1.9,
+    "task_cap_usd": 1.85,
+    "task_overrun_usd": 0.05,
+    "elapsed_sec": 2022.69,
+    "eval_phase_sec": 2006.42,
+    "gpu": "Modal L4, conservative ledger $0.05/min",
+    "modal_app": "onb-logic-copilot-v7-eval1000",
+    "modal_app_id": "ap-Ufy8tVpouNgohAQQ9icIJA",
+    "modal_app_stopped": true,
+    "modal_balance_available_before_usd": 4.99,
+    "modal_balance_after_ledger_usd": 3.09,
+    "checkpoint_incremental_note": "JSONL append+flush+fsync ran per puzzle and the every-20 commit hook ran, but the executed v7.1 script omitted the checkpoint_path argument, so the incremental checkpoint stream was written to container-local /tmp instead of the Modal volume; final report/cases/run.log were committed to the volume and the script is fixed for future resume.",
+    "checkpoint_volume_persisted": false
+  },
+  "pinned_sources": {
+    "all_current_files_match": true,
+    "files": {
+      "onb/backends/constrained_json.py": true,
+      "onb/backends/composition.py": true,
+      "examples/logic_copilot/benchmark.py": true,
+      "examples/logic_copilot/logic/translation.py": true,
+      "examples/logic_copilot/logic/controller.py": true,
+      "examples/logic_copilot/zebralogic100_eval.py": true,
+      "examples/logic_copilot/cartridge.yaml": true,
+      "examples/logic_copilot/eval/zebralogic100_split.json": true,
+      "examples/logic_copilot/eval/zebralogic1000_split.json": true,
+      "examples/logic_copilot/logic/zebralogic_bench.py": true,
+      "examples/logic_copilot/adapters/logic_lora/adapter_config.json": true,
+      "examples/logic_copilot/adapters/logic_lora/adapter_model.safetensors": true
+    }
+  },
+  "local_tests": {
+    "passed": 691,
+    "skipped": 2,
+    "note": "pytest -q before Modal launch"
+  }
+}

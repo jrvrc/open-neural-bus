@@ -5078,3 +5078,104 @@ Fix: allocate xgrammar bitmask at grammar vocab width, use `xgrammar.apply_token
 - **Repair:** 7 cases / 14 hops / max 2; non-destructive gate rejected 12 patches; 0 clues fixed, **0 degraded**; initial/final ungrounded clues 0/0; 342 total repair calls (multi_sat target-all loops) dominated wall time.
 - **Speed target missed:** eval phase 484.26s = 8.07min (function total 525.97s = 8.77min) vs target 3–6min, though **2.47x overall wall speedup** vs v5 21.62min and **2.85x case-wall speedup**; 93 no-repair puzzles finished in 150.10s total (mean 1.61s), while 7 repair cases consumed 270.13s sequential. Next speed win: batch repair prompts (`Scatter [M]` repair) and/or tighter multi_sat targeting.
 - **Stop gate respected:** no 1,000-puzzle run and no push/merge launched; stop for review. Next step if approved: address residual `same_entity -> at_house_1_based` and `not_at_house -> not_same_entity` confusions, batch repair for 3–6min target, then scale to 1,000 puzzles while staying under budget.
+
+
+## 2026-12-24 — onb-logic-copilot v7: Scatter [M] batched repair + suspect-targeted multi_sat + full 1,000-puzzle ZebraLogicBench (`grid_mode`) certification
+
+**Branch:** `exp/logic-copilot` (not pushed/merged). **Commits:** v7.0 batched repair + `multi_sat` cap + 1,000 split + 100 script `795624d`; v7.1 suspect-signal repair targeting + batched temperature fallback + full-run script `126c245`. **Hypothesis:** routing per-clue repair through the same Scatter [M] batched decoder as initial translation, capping/suspect-targeting `multi_sat` repair, and keeping the exact v6 unmerged Layer-L LoRA (no retraining) preserves accuracy/invariants while cutting repair wall time enough to certify the full public ZebraLogicBench `grid_mode` 1,000-puzzle benchmark within budget.
+
+### Local implementation & tests ($0 GPU)
+- `examples/logic_copilot/logic/controller.py`: per-clue repair now builds all targeted repair prompts/schemas and calls the repair translator `.batch(prompts, schema, temperature=...)` grouped by identical schema; deterministic fallback to single-call translators preserved. `multi_sat` repair is capped to one hop and targets only `_suspect_repair_cids` (deterministic operator/cue contradictions: `at_house`/`not_at_house` on clue with no position phrase; `same_entity`/`not_same_entity` on clue with explicit position phrase); if no suspect signals, blind all-clue re-translation is skipped. Huge/non-minimal `unsat` cores (>8 cids) are narrowed to suspect signals, otherwise blind huge-core repair is capped to one hop. Non-destructive rollback (`patch_resolves` requires `unique_sat` + complete coverage; otherwise original constraints preserved) unchanged.
+- `examples/logic_copilot/benchmark.py`: `_decode_constrained_ast_batch` now also batches sampled `temperature>0` repair fallbacks using per-row seeded generators (greedy temp=0 parity path unchanged).
+- `examples/logic_copilot/zebralogic100_eval.py`: repair translator now exposes `.batch` when `batch_per_clue=True`; added `repair_batching` stats (prompt rows, actual batched calls, mean/max batch), `by_complexity_bucket`, `commit_every` parameter (20), and fixed `per_size` reporting.
+- `examples/logic_copilot/eval/zebralogic1000_split.json`: built via `zebralogic_bench.build_split(per_size=40)` (25 sizes × 40 = 1,000; frozen 100 subset exact; sha256 `9080d92f52cfc838d7bcab1cbeba90c03c1d7a142c80c556b1016299fccadb93`); zero-leakage vs all 1,000: clue `0`, entity-set `0`, prompt `0`, dev clue/entity/prompt `0/0/0` (honest 4 shared month tokens `feb`, `jan`, `mar`, `may` only).
+- Tests added/updated: batched repair prompt-grouping parity vs sequential + rollback tests, suspect-cue unit test, non-suspect `multi_sat` skip test, batched sampled fallback test. Local full suite **`691 passed, 2 skipped`** before Modal launch; `py_compile` clean.
+
+### Step 2 — 100-puzzle speed/parity check (Modal L4, app `onb-logic-copilot-v7-eval100`, `ap-zdZ4el2F7z1DpwA6D7cUW3`, stopped)
+- **Accuracy/parity:** Copilot **92/100 (92.0%)**, per-clue exact `1022/1037 (98.55%)`; all **100/100** puzzles had identical final `status`, `correct`, `failure_type`, and `final_compact_constraints` vs v6; **0** degraded clues.
+- **Repair batching:** repair prompts `342` sequential batch=1 decodes in v6 -> **`21` batched calls / `174` prompt rows** (mean `8.29`, max `29`); initial batching 100 calls / 1,037 clues (mean 10.37, max 29).
+- **Timing/spend:** eval phase `233.63 s` = `3.89 min`; function wall `248.24 s` = `4.14 min` vs v6 8.07/8.77 min (**2.07x eval speedup**); logged spend **`$0.21`**. Target 3–6 min met; stricter 2.8–3.5 min lower target narrowly missed (`3.89 min` eval) due residual huge 6x6 unsat-core repair; v7.1 suspect targeting + batched temp fallback removed that bottleneck for the full run.
+- **Invariants:** idle drift `0.0` / logits `0.0` / `0.0%`; idle FPR `0/500`; sensor recall `1.000`; `merged_seen=false`, `prefill_disabled_verified=true`, `max_concurrent_active=1`.
+
+### Step 3 — Full 1,000-puzzle `ZebraLogicBench grid_mode` run (Modal L4, app `onb-logic-copilot-v7-eval1000`, `ap-Ufy8tVpouNgohAQQ9icIJA`, stopped)
+- **Overall:** **886/1000 = 88.6%** solved; failure taxonomy `{"correct": 886, "under_constrained": 54, "unsat": 50, "wrong_solution": 10}`; initial statuses `{"multi_sat": 56, "unique_sat": 891, "unsat": 53}`; **0** timeouts / sensor misses / schema-or-symbol / security overrides / incomplete-coverage cases (`security_override_cases=0`, `coverage_incomplete_cases=0`).
+- **Slices:** frozen-100 subset (identical split used in v4–v7 pilots, never trained on) **92/100 (92.0%)**, clues `1022/1037`; remaining-900 `grid_mode` **794/900 (88.2%)**, clues `9187/9351`. The 5 dev puzzles are internal `zebra_dataset` puzzles not in `grid_mode`; zero clue/entity-set/prompt overlap with all 1,000, so full **1,000** are strictly unseen w.r.t. dev 5/synthetic training (not a 995+5 split).
+- **Per-clue exact (all 10388 clues):** initial `10206/10388 (98.25%)` -> final `10209/10388 (98.28%)`; clue outcomes `{"correct": 10205, "degraded_by_repair": 1, "entity_or_k_mismatch": 49, "fixed_by_repair": 4, "operator_mismatch": 129}`; missed taxonomy `{"degraded_by_repair": 1, "entity_or_k_mismatch": 49, "operator_mismatch": 129}`.
+
+| Metric | Full 1,000 grid_mode | Frozen-100 subset | Remaining-900 |
+| :--- | ---: | ---: | ---: |
+| Copilot solved | 886 | 92 | 794 |
+| Accuracy | 88.6% | 92.0% | 88.2% |
+| Clue exact initial | 10206 | 1022 | 9184 |
+| Clue exact final | 10209 | 1022 | 9187 |
+| Clue total | 10388 | 1037 | 9351 |
+| Failure taxonomy | `{"correct": 886, "under_constrained": 54, "unsat": 50, "wrong_solution": 10}` | `{"correct": 92, "under_constrained": 4, "unsat": 3, "wrong_solution": 1}` | `{"correct": 794, "under_constrained": 50, "unsat": 47, "wrong_solution": 9}` |
+
+**Complexity buckets (official `(N!)^M` search-space buckets):**
+
+| Bucket | Sizes | N | Copilot | Clue exact | Repair hops | Mean wall ms | Failure taxonomy |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| Small | 2x2, 2x3, 2x4, 2x5, 2x6, 3x2, 3x3, 4x2 | 320 | 311/320 (97.2%) | 1265/1282 (98.67%) | 8 | 1202.6 | `{"correct": 311, "under_constrained": 2, "unsat": 3, "wrong_solution": 4}` |
+| Medium | 3x4, 3x5, 3x6, 4x3, 4x4, 5x2, 6x2 | 280 | 265/280 (94.6%) | 2424/2443 (99.22%) | 20 | 1630.5 | `{"correct": 265, "under_constrained": 7, "unsat": 5, "wrong_solution": 3}` |
+| Large | 4x5, 5x3, 4x6, 5x4, 6x3 | 200 | 172/200 (86.0%) | 2578/2619 (98.43%) | 39 | 2274.2 | `{"correct": 172, "under_constrained": 13, "unsat": 15}` |
+| X-Large | 5x5, 6x4, 5x6, 6x5, 6x6 | 200 | 138/200 (69.0%) | 3942/4044 (97.48%) | 81 | 3362.7 | `{"correct": 138, "under_constrained": 32, "unsat": 27, "wrong_solution": 3}` |
+
+**All 25 grid sizes (`2x2..6x6`, 40 each):**
+
+| Size | Solved | Accuracy | Clue exact | Hops | Mean wall ms |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| 2x2 | 40/40 | 100.0% | 74/74 (100.00%) | 0 | 1081 |
+| 2x3 | 38/40 | 95.0% | 104/106 (98.11%) | 0 | 1090 |
+| 2x4 | 39/40 | 97.5% | 132/135 (97.78%) | 0 | 1102 |
+| 2x5 | 39/40 | 97.5% | 173/174 (99.43%) | 0 | 1160 |
+| 2x6 | 39/40 | 97.5% | 213/215 (99.07%) | 1 | 1244 |
+| 3x2 | 40/40 | 100.0% | 150/152 (98.68%) | 0 | 1123 |
+| 3x3 | 37/40 | 92.5% | 200/205 (97.56%) | 5 | 1507 |
+| 3x4 | 39/40 | 97.5% | 264/266 (99.25%) | 4 | 1491 |
+| 3x5 | 37/40 | 92.5% | 338/341 (99.12%) | 5 | 1671 |
+| 3x6 | 37/40 | 92.5% | 393/398 (98.74%) | 4 | 1775 |
+| 4x2 | 39/40 | 97.5% | 219/221 (99.10%) | 2 | 1314 |
+| 4x3 | 39/40 | 97.5% | 312/314 (99.36%) | 0 | 1394 |
+| 4x4 | 38/40 | 95.0% | 407/409 (99.51%) | 2 | 1682 |
+| 4x5 | 35/40 | 87.5% | 490/498 (98.39%) | 8 | 2281 |
+| 4x6 | 33/40 | 82.5% | 572/582 (98.28%) | 8 | 2445 |
+| 5x2 | 39/40 | 97.5% | 306/307 (99.67%) | 0 | 1401 |
+| 5x3 | 35/40 | 87.5% | 431/436 (98.85%) | 8 | 1931 |
+| 5x4 | 36/40 | 90.0% | 543/552 (98.37%) | 6 | 2234 |
+| 5x5 | 30/40 | 75.0% | 663/680 (97.50%) | 15 | 2924 |
+| 5x6 | 29/40 | 72.5% | 779/796 (97.86%) | 10 | 2941 |
+| 6x2 | 36/40 | 90.0% | 404/408 (99.02%) | 5 | 2000 |
+| 6x3 | 33/40 | 82.5% | 542/551 (98.37%) | 9 | 2479 |
+| 6x4 | 29/40 | 72.5% | 675/690 (97.83%) | 15 | 2898 |
+| 6x5 | 27/40 | 67.5% | 833/857 (97.20%) | 19 | 3677 |
+| 6x6 | 23/40 | 57.5% | 992/1021 (97.16%) | 22 | 4374 |
+
+**Entity mode:** pair `30/41` (73.2%), clues `671/690` (97.25%); value `856/959` (89.3%), clues `9538/9698` (98.35%).
+
+**Operators (all 10,388 clues):**
+
+| Operator | Total | Initial | Final | Missed |
+| :--- | ---: | ---: | ---: | ---: |
+| `adjacent` | 499 | 499/499 (100.00%) | 499/499 (100.00%) | 0 |
+| `anywhere_left_of` | 810 | 807/810 (99.63%) | 807/810 (99.63%) | 3 |
+| `anywhere_right_of` | 765 | 763/765 (99.74%) | 763/765 (99.74%) | 2 |
+| `at_house_1_based` | 1217 | 1216/1217 (99.92%) | 1217/1217 (100.00%) | 0 |
+| `distance_eq` | 521 | 513/521 (98.46%) | 513/521 (98.46%) | 8 |
+| `immediately_left_of` | 1043 | 1033/1043 (99.04%) | 1033/1043 (99.04%) | 10 |
+| `immediately_right_of` | 0 | 0/0 (0.00%) | 0/0 (0.00%) | 0 |
+| `not_at_house_1_based` | 1284 | 1272/1284 (99.07%) | 1272/1284 (99.07%) | 12 |
+| `not_same_entity` | 0 | 0/0 (0.00%) | 0/0 (0.00%) | 0 |
+| `same_entity` | 4249 | 4103/4249 (96.56%) | 4105/4249 (96.61%) | 144 |
+
+**Measured vs published baselines (context):** measured 1.5B Direct `0/100` (0%) and CoT `0/25` (0%, stratified) on the identical frozen split from v4/v5 (not re-spent on 1,000 due budget). Published ZebraLogic paper Table 1 (one-shot CoT, different tooling): o1-full 81.0, DeepSeek-R1 78.7, o1-preview 71.4, o1-mini 59.7, Claude Sonnet 3.5 36.2, Llama-3.1-405B 32.6, GPT-4o 31.7, Gemini-1.5-Pro 30.5, Mistral-Large-2 29.0, Qwen2.5-72B 26.6, Gemini-1.5-Flash 25.0, Llama-3.1-70B 24.9, DeepSeek-v2.5 22.1, GPT-4o-mini 20.1, Gemma-2-27B 16.3, Llama-3.1-8B 12.8, Phi-3.5-4B 6.4; ONB Logic Copilot (Qwen2.5-1.5B + Layer-L LoRA + XGrammar + Z3) **88.6 overall / 97.2 Small / 94.6 Medium / 86.0 Large / 69.0 X-Large** (caution: not apples-to-apples due tool-based translation + Z3).
+
+**Latency / batching / repair:**
+- Latency ms: prefill `143.6`, sensors `11.5`, arbitration/case-wall `1968.8` (p95 `4582.0`, max `10469.3`), backend `1837.6`, tool `17.1`, dynamic grammar `18.9`, repair `251.5` (p95 `2298.5`, max `8363.2`).
+- Batching: initial `1000` calls / `10388` clues (mean `10.39`, max `29`); repair `261` calls / `537` prompt rows across `95` cases (mean `2.06`, max `11`).
+- Repair: hops `148` / cases `95` / mean `0.15` / max `2`; **4 clues/puzzles rescued to correct `unique_sat`**; strict per-clue degraded `1` (a semantically symmetric `same_entity` operand-order swap on already-unsolved `wrong_solution` puzzle `lgp-test-6x6-5`; **0** solved-puzzle regressions); rejected non-improving patches `66`; ungrounded clues initial/final `7/3`; `applied_patch_hops=5`, `unique_patch_signatures=5`, coverage incomplete `0`.
+- **Invariants:** idle drift `max_loss_diff=0.0`, logits diff `0.0`, drift `0.0%`; idle FPR `0/500`; sensor held-out positive recall `1.000` (`60`); LoRA `merged_seen=false`, `prefill_disabled_verified=true`, `max_concurrent_active=1` (layers 17..27, rank 16); signed ABI v1 manifest/checksums/Ed25519, `sort_keys=False` XGrammar, SQLite caps, `SECURITY_OVERRIDE` priority and idle passthrough preserved. Local full suite `691 passed, 2 skipped`.
+- **Timing / spend (honest overrun):** eval phase `2006.42 s` = `33.44 min`; function wall `2022.69 s` = `33.71 min`; `logged_spend_usd=1.69`; `v7.0` 100 check `$0.21` -> **task total `$1.90` vs `$1.85` cap (+`$0.05` honest overrun)**; user-confirmed Modal balance `$4.99` before task, ~`$3.09` after by ledger convention; ledger `used_usd=37.29`, `logic_copilot_used_usd=7.47`. All v7 Modal apps stopped (`ap-Ufy8tVpouNgohAQQ9icIJA`, `ap-zdZ4el2F7z1DpwA6D7cUW3`); no further GPU work launched.
+- **Honest process note (checkpoint path):** JSONL append+flush+fsync ran per puzzle and the `commit_every=20` hook ran, but the executed v7.0/v7.1 scripts omitted the `checkpoint_path` argument, so the incremental checkpoint stream lived in container-local `/tmp`, not the Modal volume (resume path not exercised; run completed all 1,000 in one function invocation; final report/cases/run.log committed to volume). Scripts fixed to pass `checkpoint_path` for future runs. No result data lost.
+- **Remaining failures (honest):** 54 under-constrained (`multi_sat`), 50 `unsat`, 10 valid-but-wrong `unique_sat`; missed clues 144 `same_entity`, 12 `not_at_house_1_based`, 10 `immediately_left_of`, 8 `distance_eq`, 3 `anywhere_left_of`, 2 `anywhere_right_of`, 0 `adjacent`/`at_house_1_based`; dominant residual is `same_entity` operand/identity wording plus entity/category pair ambiguity (49 entity/k mismatches) and operator misreads (129 operator mismatches + 1 symmetric-order degraded).
+- **Files:** `examples/logic_copilot/eval/zebralogic1000_split.json`, `examples/logic_copilot/eval/zebralogic1000_v7_verification.json`, `examples/logic_copilot/eval/benchmark_zebralogic1000_v7_qwen2.5_1.5b_lora_modal.{json,cases.jsonl,md}`, `examples/logic_copilot/eval/benchmark_zebralogic100_v7_qwen2.5_1.5b_lora_modal.{json,cases.jsonl,md}`, `examples/logic_copilot/logic/controller.py`, `examples/logic_copilot/benchmark.py`, `examples/logic_copilot/zebralogic100_eval.py`, `tests/test_logic_copilot.py`, `scripts/modal_logic_copilot_v7_eval100.py`, `scripts/modal_logic_copilot_v7_eval1000.py`, `examples/logic_copilot/make_report.py`, `examples/logic_copilot/RESULTS.md`, `EXPERIMENTS.md`, `.modal_budget.json`.
+- **Stop gate:** no further GPU work, no push/merge; certification results ready for review.
