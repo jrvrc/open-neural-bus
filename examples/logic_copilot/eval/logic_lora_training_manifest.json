@@ -1,5 +1,5 @@
 {
-  "adapter_dir": "/tmp/logic_lora",
+  "adapter_dir": "/tmp/logic_lora_cont",
   "adapter_files": [
     "README.md",
     "adapter_config.json",
@@ -7,10 +7,19 @@
   ],
   "adapter_name": "logic_lora",
   "base_layers_0_16_unchanged": true,
-  "elapsed_sec": 395.18,
+  "elapsed_sec": 217.09,
+  "encode_stats_train": {
+    "max_raw_seq_len": 867,
+    "truncated": 0
+  },
+  "encode_stats_val": {
+    "max_raw_seq_len": 721,
+    "truncated": 0
+  },
   "epochs_completed": 1,
-  "epochs_planned": 2,
+  "epochs_planned": 1,
   "freeze_through": 16,
+  "init_adapter_dir": "/out/logic_copilot_v6_cont/logic_lora",
   "kv_cache_policy": "upper_layers_only",
   "layers_to_transform": [
     17,
@@ -26,93 +35,96 @@
     27
   ],
   "lora_alpha": 32.0,
+  "max_seq_len": 1024,
   "merged": false,
   "model": "Qwen/Qwen2.5-1.5B-Instruct",
   "peft_format": true,
   "rank": 16,
   "schema": "onb.logic_copilot_lora_train.v1",
   "scope_parity_ok": true,
-  "steps_done": 175,
+  "steps_done": 39,
   "stop_reason": "val_threshold_met",
   "synthetic_dataset": {
-    "descriptive_attribute_to_attribute_clues": 5209,
-    "descriptive_attribute_to_attribute_ratio": 0.6750907205806117,
+    "descriptive_attribute_to_attribute_clues": 4518,
+    "descriptive_attribute_to_attribute_ratio": 0.5230377402176429,
     "entity_mode_counts": {
-      "pair": 1406,
-      "value": 8394
+      "pair": 2165,
+      "value": 8635
     },
     "generator": "examples/logic_copilot/logic/synth_dataset.py",
-    "imperfect_match_examples": 446,
+    "imperfect_match_examples": 288,
     "op_counts": {
-      "adjacent": 1170,
-      "anywhere_left_of": 699,
-      "anywhere_right_of": 699,
-      "at_house_1_based": 699,
-      "distance_eq": 1638,
-      "immediately_left_of": 932,
-      "immediately_right_of": 932,
-      "not_at_house_1_based": 699,
-      "not_same_entity": 932,
-      "same_entity": 1400
+      "adjacent": 984,
+      "anywhere_left_of": 980,
+      "anywhere_right_of": 980,
+      "at_house_1_based": 735,
+      "distance_eq": 1722,
+      "immediately_left_of": 980,
+      "immediately_right_of": 980,
+      "not_at_house_1_based": 735,
+      "not_same_entity": 982,
+      "same_entity": 1722
     },
+    "overlapping_pair_examples": 2002,
     "pair_mode_op_counts": {
-      "adjacent": 170,
-      "anywhere_left_of": 86,
-      "anywhere_right_of": 119,
-      "at_house_1_based": 93,
-      "distance_eq": 235,
-      "immediately_left_of": 114,
-      "immediately_right_of": 147,
-      "not_at_house_1_based": 86,
-      "not_same_entity": 141,
-      "same_entity": 215
+      "adjacent": 190,
+      "anywhere_left_of": 198,
+      "anywhere_right_of": 200,
+      "at_house_1_based": 137,
+      "distance_eq": 345,
+      "immediately_left_of": 191,
+      "immediately_right_of": 198,
+      "not_at_house_1_based": 159,
+      "not_same_entity": 196,
+      "same_entity": 351
     },
-    "relational_clues": 7716,
+    "relational_clues": 8638,
     "repair": 800,
     "repair_mode_counts": {
-      "entity_fix": 400,
-      "op_fix": 400
+      "entity_fix": 402,
+      "op_fix": 398
     },
     "repair_total": 800,
     "seed": 20261227,
-    "single_clue": 9000,
+    "single_clue": 10000,
     "size_counts": {
-      "2x2": 78,
-      "2x3": 129,
-      "2x4": 203,
-      "2x5": 215,
-      "2x6": 132,
-      "3x2": 161,
-      "3x3": 350,
-      "3x4": 531,
-      "3x5": 502,
-      "3x6": 335,
-      "4x2": 231,
-      "4x3": 486,
-      "4x4": 760,
-      "4x5": 725,
-      "4x6": 462,
-      "5x2": 221,
-      "5x3": 468,
-      "5x4": 714,
-      "5x5": 782,
-      "5x6": 462,
-      "6x2": 168,
-      "6x3": 323,
-      "6x4": 477,
-      "6x5": 525,
-      "6x6": 360
+      "2x2": 76,
+      "2x3": 153,
+      "2x4": 246,
+      "2x5": 200,
+      "2x6": 151,
+      "3x2": 200,
+      "3x3": 364,
+      "3x4": 597,
+      "3x5": 573,
+      "3x6": 334,
+      "4x2": 254,
+      "4x3": 531,
+      "4x4": 862,
+      "4x5": 807,
+      "4x6": 492,
+      "5x2": 245,
+      "5x3": 524,
+      "5x4": 837,
+      "5x5": 811,
+      "5x6": 520,
+      "6x2": 172,
+      "6x3": 350,
+      "6x4": 600,
+      "6x5": 527,
+      "6x6": 374
     },
     "style_counts": {
-      "alias": 446,
-      "descriptive": 6174,
-      "legacy": 3180
+      "alias": 288,
+      "descriptive": 7190,
+      "legacy": 3322
     },
-    "total": 9800,
-    "train": 8750,
-    "train_single": 8000,
+    "total": 10800,
+    "train": 9750,
+    "train_single": 9000,
     "val": 1050,
     "val_single": 1000,
+    "word_number_distance_examples": 894,
     "zero_leakage": {
       "clue_overlap_count": 0,
       "entity_set_overlap_count": 0,
@@ -131,9 +143,9 @@
       "split_entity_set_overlap_count": 0,
       "split_prompt_overlap_count": 0,
       "split_reference_puzzles": 100,
-      "synthetic_clue_hashes": 9800,
-      "synthetic_examples": 9800,
-      "synthetic_values": 98,
+      "synthetic_clue_hashes": 10800,
+      "synthetic_examples": 10800,
+      "synthetic_values": 152,
       "value_overlap_count": 0
     }
   },
@@ -141,109 +153,64 @@
     "q_proj",
     "v_proj"
   ],
-  "train_examples": 8750,
-  "train_loss_last": 0.023285996168851852,
-  "train_loss_mean": 0.05831395496364816,
+  "train_examples": 9750,
+  "train_loss_last": 0.004877445288002491,
+  "train_loss_mean": 0.007377186982641713,
   "trainable_params": 856064,
-  "training_budget_max_seconds": 320.0,
-  "utc": "2026-12-24T10:29:14Z",
+  "training_budget_max_seconds": 160.0,
+  "utc": "2026-12-24T11:55:22Z",
   "val_constrained_sample": {
-    "by_operator": {
-      "adjacent": {
-        "correct": 2,
-        "total": 2
-      },
-      "anywhere_left_of": {
-        "correct": 2,
-        "total": 2
-      },
-      "anywhere_right_of": {
-        "correct": 1,
-        "total": 2
-      },
-      "at_house_1_based": {
-        "correct": 2,
-        "total": 2
-      },
-      "distance_eq": {
-        "correct": 2,
-        "total": 2
-      },
-      "immediately_left_of": {
-        "correct": 2,
-        "total": 2
-      },
-      "immediately_right_of": {
-        "correct": 2,
-        "total": 2
-      },
-      "not_at_house_1_based": {
-        "correct": 2,
-        "total": 2
-      },
-      "not_same_entity": {
-        "correct": 2,
-        "total": 2
-      },
-      "same_entity": {
-        "correct": 2,
-        "total": 2
-      }
-    },
-    "exact_accuracy": 0.95,
-    "exact_correct": 19,
-    "max_new_tokens": 96,
-    "n": 20
+    "skipped": true
   },
   "val_examples_single": 1000,
   "val_teacher_forced": {
     "by_operator": {
       "adjacent": {
-        "correct": 119,
-        "total": 120
+        "correct": 91,
+        "total": 92
       },
       "anywhere_left_of": {
-        "correct": 68,
-        "total": 72
+        "correct": 89,
+        "total": 92
       },
       "anywhere_right_of": {
-        "correct": 68,
-        "total": 72
+        "correct": 91,
+        "total": 92
       },
       "at_house_1_based": {
-        "correct": 68,
-        "total": 72
+        "correct": 67,
+        "total": 69
       },
       "distance_eq": {
         "correct": 159,
-        "total": 168
+        "total": 161
       },
       "immediately_left_of": {
-        "correct": 92,
-        "total": 96
+        "correct": 89,
+        "total": 90
       },
       "immediately_right_of": {
-        "correct": 93,
-        "total": 96
+        "correct": 92,
+        "total": 92
       },
       "not_at_house_1_based": {
-        "correct": 71,
-        "total": 72
+        "correct": 68,
+        "total": 69
       },
       "not_same_entity": {
         "correct": 88,
-        "total": 94
+        "total": 88
       },
       "same_entity": {
-        "correct": 134,
-        "total": 138
+        "correct": 148,
+        "total": 155
       }
     },
-    "exact_accuracy": 0.96,
-    "exact_correct": 960,
+    "exact_accuracy": 0.982,
+    "exact_correct": 982,
     "n": 1000,
-    "token_top1_accuracy": 0.9981559536354057
+    "token_top1_accuracy": 0.9990345796033
   },
-  "val_threshold": 0.95,
+  "val_threshold": 0.96,
   "val_threshold_met": true
 }

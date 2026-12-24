@@ -30,7 +30,7 @@
       "enabled_on_fire": true,
       "files": {
         "adapter_config.json": "b1ab026a39ea5e3db83e322eb97c12e614c554a9c6082673c612660d209aa605",
-        "adapter_model.safetensors": "75edce19354b4c9581da662f1269f80bd0721056032e62d5bbc46bb07f3b10ef"
+        "adapter_model.safetensors": "d009c0ae309ff0bc2431846ebccd9f9d025ad06911c090b5341383968c7bce7d"
       },
       "freeze_through": 16,
       "kv_cache_policy": "upper_layers_only",

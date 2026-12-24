@@ -41,7 +41,7 @@ writers:
     id: org.onb.logic.constrained_json
     path: writers/logic_backend
     files:
-      manifest.json: 8f8a3c4e4ea7e35fb3c9415f6094518f80b3e322f326f10eb8ceb93f3e9abc24
+      manifest.json: 0bf29ff5a3131e8c88f4c75c752b285a1b8f376257b68234ebae39ff320bbe59
 storage:
   kind: sqlite_policy
   db: policy/policy.db
@@ -81,19 +81,19 @@ required_files:
 - adapters/logic_lora/adapter_model.safetensors
 checksums:
   host_profile.pt: b7d453abea5cfb316c35e2bfc78dfa68abd2090862cbb1de6ec6f151717b90c1
-  bundle_manifest.json: 1a934d9b9fcd75de7fcb5c0690735180e541df2b2e2502b9b6ad127077b26e73
+  bundle_manifest.json: 5e92d8157a704db31ed775c749c7c5df0b8cf01a5bfd112b3ec31836257ef8bd
   sensors/logic_intent.pt: 0f94f6fbd8814a9104376bc4547d43f3df2f82b05758519f481991c99c194351
   sensors/logic_intent.artifact.json: 9d5b507ecfd580c0604ae61a58ac4f5cdfc4a415faf190efbb615cab86b4f5ad
   json_schema.json: 7eac839b46ede19dc535f02cd1503deee853c4cf0fa3b883010c9ec1e3026fa9
-  writers/logic_backend/manifest.json: 8f8a3c4e4ea7e35fb3c9415f6094518f80b3e322f326f10eb8ceb93f3e9abc24
-  policy/policy.db: a204e2c54a1dc24b3d02fb00a823008b6c381a2a1b680a581626a18e7923f068
+  writers/logic_backend/manifest.json: 0bf29ff5a3131e8c88f4c75c752b285a1b8f376257b68234ebae39ff320bbe59
+  policy/policy.db: 485e7f9a38e706bef1d8225169f89a3c417ff32d320f7b46a72358b233a6a144
   policy/schema.sql: d066c55d7d2597863ed83638c799f7497d116421392668d7530dd86da62067db
-  policy/policy_manifest.json: 539b24e669208b444d9e4bc32b328d88841a41baa045f5d09704869540c627d9
+  policy/policy_manifest.json: 43c67d6126a92031573a82d102b7e4378ee8bd2a647285ab3f79df23eccf4bef
   forge_spec.yaml: 1b0dcefccd512ff047720de9a9de54e33011665a5bdcf2493d1f661b76a96443
   THIRD_PARTY_NOTICES.md: 5ff907189f2f1e2f33537a1e34d4196c07d6fccaf7e36c74b35cdb40ab91a3b1
   eval/sensor_report.json: 41eea74a9f5249b0699a554c6eabb436d4ec03dadff5f3a3c793de71bf164df1
   adapters/logic_lora/adapter_config.json: b1ab026a39ea5e3db83e322eb97c12e614c554a9c6082673c612660d209aa605
-  adapters/logic_lora/adapter_model.safetensors: 75edce19354b4c9581da662f1269f80bd0721056032e62d5bbc46bb07f3b10ef
+  adapters/logic_lora/adapter_model.safetensors: d009c0ae309ff0bc2431846ebccd9f9d025ad06911c090b5341383968c7bce7d
 permissions:
   sqlite_read: true
   sqlite_write: false
@@ -105,6 +105,6 @@ permissions:
 signature:
   algorithm: ed25519
   public_key: 8ce81a1f7a611e83e974ee133345768df9dab0488929bd98ddee5fd2085753d6
-  signature: 1a136b9235f1b98f278092679fcd98031bf925d41b503d250995d3132028d9113e564e91d23f2e922334a901653ae8dbc002d3df0e6255b263abc91192a8a70f
-  payload_sha256: 13abb51d8316862cecbc2a93b4e0696aa662a914c63ca48c276b9c6d6e7ec938
+  signature: 4e91282ceecd2aa21da3a2bd2c159fe64ebb37463cb968a23ffaf783c9d1791577f96f58c17a96fd421f68fd3d8676cbdd450282158772e835781350d2e8ac05
+  payload_sha256: 978ac92338f6b12adbff85ef6ca892138dacb05c1768b12eac897db1b07f55d5
   key_id: onb-logic-copilot-dev

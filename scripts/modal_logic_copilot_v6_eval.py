@@ -41,26 +41,25 @@ REPORT_MD = EVAL / "benchmark_zebralogic100_v6_qwen2.5_1.5b_lora_modal.md"
 PARITY_JSON = EVAL / "benchmark_parity5_v6_qwen2.5_1.5b_lora_modal.json"
 CHECKPOINT_LOCAL = EVAL / "benchmark_zebralogic100_v6_qwen2.5_1.5b_lora_modal.checkpoint.jsonl"
 MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
-TASK_RUN_CAP_USD = 0.70
-ESTIMATED_GPU_USD = 0.55
+TASK_RUN_CAP_USD = 0.36
+ESTIMATED_GPU_USD = 0.33
 GPU_RATE_PER_MIN = 0.05  # conservative L4 ledger convention
 MAX_LOOP_SECONDS = 780.0
 PARITY_PUZZLES = 5
 OUT_NAME = "logic_copilot_zebralogic100_v6"
 OUT_DIR = Path("/out") / OUT_NAME
 EXPECTED_FILE_HASHES = {
-    # Filled with v6 post-train signed cartridge/adapter hashes before launch.
     "onb/backends/constrained_json.py": "8e80ce3d6e8a05c346a52f5ac6904b3d2c7071a92183b05dc9c678253e99d5db",
     "onb/backends/composition.py": "e5ae5ad9a24c1b26661907df3e616171203a92f31295d40d2609cd673e62388c",
     "examples/logic_copilot/benchmark.py": "dc3b658d7794dc7f83d51b4706b4f8afbade8a09746ca29a304b6828c8b5f4ea",
-    "examples/logic_copilot/logic/translation.py": "d95dbded293eaa7e8669f7d092c2e7497240eac18225d241ebc27c2fdf417fbd",
+    "examples/logic_copilot/logic/translation.py": "974b4877c799f23b7f0897633e485b39b280824161813e3e7b2457ae734a8611",
     "examples/logic_copilot/logic/controller.py": "7f18a12254757300414166cbcf7e38b66c513fd5c8315ca0c547b73f6fd90722",
-    "examples/logic_copilot/zebralogic100_eval.py": "a91ab59236ce4a532015f01a55d28efbb361d68ecb7a86113ae29ec857df54ca",
-    "examples/logic_copilot/cartridge.yaml": "PENDING_POST_TRAIN",
+    "examples/logic_copilot/zebralogic100_eval.py": "68445134d9968314ecefa5ee826c684e0b20122bbc53940d1d210be71c3f28c3",
+    "examples/logic_copilot/cartridge.yaml": "fc394d5c41cba4d5a2a9c1bf5b11a7515dd127e81adfc02ac40004353d81fe09",
     "examples/logic_copilot/eval/zebralogic100_split.json": "6f52eedf7bde5c5bebac8501d5c5b7301fffc878622468fd741f1c9b1bc35c03",
     "examples/logic_copilot/logic/zebralogic_bench.py": "7e0052a42704d15bf141551e904022fb10fb9ab23b3ea496c68cf542bbfdb85a",
-    "examples/logic_copilot/adapters/logic_lora/adapter_config.json": "PENDING_POST_TRAIN",
-    "examples/logic_copilot/adapters/logic_lora/adapter_model.safetensors": "PENDING_POST_TRAIN",
+    "examples/logic_copilot/adapters/logic_lora/adapter_config.json": "b1ab026a39ea5e3db83e322eb97c12e614c554a9c6082673c612660d209aa605",
+    "examples/logic_copilot/adapters/logic_lora/adapter_model.safetensors": "d009c0ae309ff0bc2431846ebccd9f9d025ad06911c090b5341383968c7bce7d",
 }
 
 _HF_VOLUME = modal.Volume.from_name("onb-hf-cache", create_if_missing=True)
@@ -231,7 +230,7 @@ def _parity_summary(single_report: dict, batch_report: dict) -> dict:
     gpu="L4",
     cpu=4,
     memory=24576,
-    timeout=840,
+    timeout=600,
     volumes={
         "/root/.cache/huggingface": _HF_VOLUME,
         "/out": _OUT_VOLUME,
@@ -258,6 +257,19 @@ def run_eval_v6() -> dict:
     from examples.logic_copilot import benchmark as bm
     from examples.logic_copilot.zebralogic100_eval import run_eval
 
+    t_load0 = time.time()
+    log(f"loading frozen host + unmerged LoRA/XGrammar backend once: model={MODEL}")
+    tokenizer, model = bm.load_model(MODEL, "cuda", dtype="bfloat16")
+    model_load_ms = (time.time() - t_load0) * 1000.0
+    backend, lora_info = bm._build_logic_backend(
+        model,
+        tokenizer,
+        lora_adapter="cartridge",
+        adapter_name="logic_lora",
+        freeze_through=16,
+    )
+    log(f"model/backend loaded in {model_load_ms / 1000.0:.1f}s")
+
     common = dict(
         split_path="/root/open-neural-bus/examples/logic_copilot/eval/zebralogic100_split.json",
         model_name=MODEL,
@@ -274,6 +286,11 @@ def run_eval_v6() -> dict:
         no_think=False,
         max_loop_seconds=MAX_LOOP_SECONDS,
         log_fn=log,
+        preloaded_model=model,
+        preloaded_tokenizer=tokenizer,
+        preloaded_backend=backend,
+        preloaded_lora_info=lora_info,
+        preloaded_model_load_ms=model_load_ms,
     )
 
     parity_started = time.time()
