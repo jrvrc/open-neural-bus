@@ -2268,3 +2268,29 @@ def test_cartridge_wires_unmerged_lora_adapter_checksums_and_scope():
     bundle_manifest = json.loads((BUNDLE / "bundle_manifest.json").read_text(encoding="utf-8"))
     assert bundle_manifest["execution_backend"]["unmerged_lora"]["enabled_on_fire"] is True
     assert verify_manifest_signature(spec)["valid"] is True
+
+
+def test_zebralogic100_split_is_stratified_unseen_and_zero_leakage():
+    from examples.logic_copilot.logic import translation, zebralogic_bench
+
+    split_path = BUNDLE / "eval" / "zebralogic100_split.json"
+    split, puzzles = zebralogic_bench.load_split_puzzles(split_path)
+    assert split["schema"] == "onb.zebralogic100_split.v1"
+    assert len(puzzles) == 100
+    expected_sizes = {f"{a}x{b}": 4 for a in range(2, 7) for b in range(2, 7)}
+    counts = {}
+    for p in puzzles:
+        counts[p.size_label] = counts.get(p.size_label, 0) + 1
+    assert counts == expected_sizes
+    leakage = split["leakage"]
+    assert leakage["ok"] is True
+    assert leakage["clue_string_overlap_count"] == 0
+    assert leakage["entity_set_overlap_count"] == 0
+    assert leakage["prompt_overlap_count"] == 0
+    assert leakage["dev_clue_overlap_count"] == 0
+    assert leakage["dev_entity_set_overlap_count"] == 0
+    assert leakage["dev_prompt_overlap_count"] == 0
+    for p in puzzles:
+        header = translation.parse_puzzle_header(p.prompt)
+        assert len(header.clues) == len(p.constraints)
+        assert len(p.solution_table) == p.num_positions
