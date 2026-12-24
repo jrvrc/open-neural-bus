@@ -45,14 +45,15 @@ OUT_DIR = Path("/out") / OUT_NAME
 EXPECTED_FILE_HASHES = {
     "onb/backends/constrained_json.py": "6ebd0786d9189e26859ae129b5f5df528b2924f88706f227fad2a8c73ca7a915",
     "examples/logic_copilot/benchmark.py": "b5b9ed0c4776bac6c99888c052c832f12f4edba9ae5a8c4a15fa2c2c2b01b4f2",
-    "examples/logic_copilot/logic/translation.py": "0b2af5c1d29b5951aa2a1540f6e56887f382ed8aa20cc1340e3bf3ed603b4c14",
-    "examples/logic_copilot/logic/controller.py": "121ea262e5e272a7acf83d00ba2f06e2f326516cda5c50c3b082851bda31d910",
-    "examples/logic_copilot/cartridge.yaml": "d179327adc5879273f2f791cad2cdb289a5d9a6898fdfbf338467c444b333bd0",
+    "examples/logic_copilot/logic/translation.py": "225487d7fc06982a2e042c72a7fa1591a3557fda2b92b4102a95bc8857b4dea7",
+    "examples/logic_copilot/logic/controller.py": "4e25b5a928f7e47102bd5e953431bd4095d677d285aaf954f4f03ee9449b94e2",
+    "examples/logic_copilot/cartridge.yaml": "bb8b6be627a3ea0f7cd725279975317c8cb60eba1050f2e59c7c2a4ae711f064",
     "examples/logic_copilot/eval/zebralogic100_split.json": "6f52eedf7bde5c5bebac8501d5c5b7301fffc878622468fd741f1c9b1bc35c03",
     "examples/logic_copilot/logic/zebralogic_bench.py": "7e0052a42704d15bf141551e904022fb10fb9ab23b3ea496c68cf542bbfdb85a",
-    "examples/logic_copilot/zebralogic100_eval.py": "0000000000000000000000000000000000000000000000000000000000000000",
-    "examples/logic_copilot/adapters/logic_lora/adapter_config.json": "0000000000000000000000000000000000000000000000000000000000000000",
-    "examples/logic_copilot/adapters/logic_lora/adapter_model.safetensors": "0000000000000000000000000000000000000000000000000000000000000000",
+    "examples/logic_copilot/logic/synth_dataset.py": "f735315d7da46b1a64be253f5e5441d469b853fc62a5af93293d7cdbc96b0195",
+    "examples/logic_copilot/zebralogic100_eval.py": "62e3e34e1d2ea3276c6ca164c7912d22910f22803500b253d562911305885bed",
+    "examples/logic_copilot/adapters/logic_lora/adapter_config.json": "b1ab026a39ea5e3db83e322eb97c12e614c554a9c6082673c612660d209aa605",
+    "examples/logic_copilot/adapters/logic_lora/adapter_model.safetensors": "75edce19354b4c9581da662f1269f80bd0721056032e62d5bbc46bb07f3b10ef",
 }
 
 _HF_VOLUME = modal.Volume.from_name("onb-hf-cache", create_if_missing=True)

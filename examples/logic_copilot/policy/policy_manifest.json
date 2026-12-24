@@ -16,7 +16,7 @@
   ],
   "bundle_id": "logic_copilot",
   "db": "policy/policy.db",
-  "db_sha256": "1d93f5ed54bb260d6db4efeec69ea327387f6e27e9464a77ea1dffa78a067343",
+  "db_sha256": "a204e2c54a1dc24b3d02fb00a823008b6c381a2a1b680a581626a18e7923f068",
   "forbidden_ops": [
     "forall",
     "exists",
