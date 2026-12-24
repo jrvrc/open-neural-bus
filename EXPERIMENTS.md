@@ -4825,3 +4825,93 @@ Fix: allocate xgrammar bitmask at grammar vocab width, use `xgrammar.apply_token
 - **Files:** `scripts/modal_logic_copilot_v4_rerun.py`, `examples/logic_copilot/eval/{benchmark_v4_qwen2.5_1.5b_lora_modal_rerun.json,benchmark_v4_qwen2.5_1.5b_lora_modal_rerun.md}`, `examples/logic_copilot/{make_report.py,RESULTS.md}`, `.modal_budget.json` (ignored ledger).
 - **Decision:** stop here per task; do not launch the 100-puzzle pilot, LoRA merge, or push/merge without review.
 
+
+## 2026-12-24 — onb-logic-copilot ZebraLogicBench-100 unseen stratified pilot (null/low-transfer result, honest)
+
+**Branch:** `exp/logic-copilot` (source inference path `e520029`; split/runner commits `efd752f` + `fb60feb`; results/docs committed after; not merged/pushed). **Hypothesis:** the `5/5` `e520029` result on the 5 procedural dev puzzles would transfer to unseen `allenai/ZebraLogicBench` (`grid_mode`) puzzles across all 25 grid sizes. **Outcome:** **`15/100` (15.0%)** vs Direct `0/100` and CoT `0/25` stratified subset — a substantial domain-shift drop driven by ZebraLogicBench descriptive entity phrasings outside the synthetic single-clue template distribution. No retraining or inference changes were made.
+
+### Strict unseen split + zero-leakage check ($0.00 local, before GPU)
+- Built deterministic split (`examples/logic_copilot/eval/zebralogic100_split.json`, 1.4 MB) from the public `allenai/ZebraLogicBench` `grid_mode/test-00000-of-00001.parquet` (1,000 rows): sorted puzzle ids per size, `random.Random(20261224 + size_index).shuffle`, first 4 per each of the 25 grid sizes `2x2..6x6` = **100 puzzles**, all Z3-parsed and verified `unique_sat` locally (1,037 gold clues total). Deterministic clue parser handles all 10,388 public clues (`immediately_left_of`, `anywhere_left/right_of`, `adjacent`, `distance_eq`, `at_house_1_based`, `not_at_house_1_based`, `same_entity`; no `not_same_entity`/`immediately_right_of` appear in the real corpus).
+- Programmatic dev exclusion: fingerprints of all 5 v1-v4 procedural dev puzzles (`zebra_3x3_00, zebra_4x4_00, zebra_5x5_00, zebra_5x6_00, zebra_6x6_00`) checked against all 100: **0 clue, 0 entity-set, 0 prompt overlap**.
+- Synthetic 5,000-example (4,000 single + 500 val + 450/50 repair) leakage check against all 100: **clue-string overlap 0, full entity-set overlap 0, prompt overlap 0**. Honest note: 4 generic single values (`alice`, `hamster`, `knitting`, `rabbit`) are shared vocabulary across the corpus, but no clue, puzzle prompt, or full entity set overlaps; `leakage.ok=true`. Entity modes in the 100: 96 `value`, 4 `pair` (Category:value enums, OOD vs synthetic all-value training).
+
+### Runner safety and checkpointing
+- New `examples/logic_copilot/logic/zebralogic_bench.py` (loader/split/leakage, deterministic real-clue → canonical AST parser using existing Z3 compiler) + `examples/logic_copilot/zebralogic100_eval.py` (reuses `benchmark.py` helpers and exact `controller.run` per-clue path; no inference changes) + `scripts/modal_logic_copilot_zebralogic100.py` (Modal L4 `timeout=3600 s`, task cap `$2.35`, in-container SHA-256 verification of all pinned inference/adapter/split files, per-puzzle JSONL event checkpoint on `onb-moe-out` volume committed every 5 events, resumable). Local unit test added: stratified counts, dev overlap 0, clue/entity/prompt leakage 0, 100 gold clue/solution invariants.
+
+### Budgeted Modal L4 run (app `onb-logic-copilot-zebralogic100`, `ap-XMIVICUYTvCQih4w5fB7fi`, completed/stopped)
+- L4 function wall **2,096.92 s (34.95 min)** = 100 Copilot + 100 Direct + 25 stratified CoT + idle checks, no prefetch/training; conservative `$0.05/min` L4 ledger convention = **`$1.75`** (`$0.60` under the `$2.35` task cap). Ledger after run: `used_usd=32.66`, `logic_copilot_used_usd=2.84`, effective remaining **`$4.34`**. CoT expansion was projected at `2,864 s > 2,700 s` wall guard, so CoT ran the deterministic 1-per-size=25 stratified subset (allowed fallback), while Direct ran all 100. All Modal apps stopped; no 1,000-puzzle run launched.
+
+| Metric | Value |
+| :--- | ---: |
+| ONB Logic Copilot | **15/100 (15.0%)** |
+| Direct / CoT baselines | 0/100 / 0/25 (CoT 1-per-size subset) |
+| Failure taxonomy | `{"correct": 15, "under_constrained": 21, "unsat": 61, "wrong_solution": 3}` |
+| First-attempt statuses | `{"multi_sat": 11, "unique_sat": 17, "unsat": 72}` |
+| Per-clue exact match initial | 420/1037 (40.5%) |
+| Per-clue exact match final | 367/1037 (35.4%) |
+| Clue outcome taxonomy | `{"correct": 359, "degraded_by_repair": 61, "entity_or_k_mismatch": 505, "fixed_by_repair": 8, "operator_mismatch": 104}` |
+| Missed-clue final taxonomy | `{"degraded_by_repair": 61, "entity_or_k_mismatch": 505, "operator_mismatch": 104}` |
+| Repair hops total / mean / max / cases | 165 / 1.65 / 2 / 83 |
+| Applied patch hops / unique signatures / repeated rejections | 129 / 129 / 168 |
+| Consecutive identical applied / coverage incomplete / temp fallbacks | 0 / 0 / 34 |
+| Rescued to unique_sat / solved correct after repair | 1 / 1 |
+| Status transitions (initial→final) | `{"multi_sat->multi_sat": 6, "multi_sat->unique_sat": 1, "multi_sat->unsat": 4, "unique_sat->unique_sat": 17, "unsat->multi_sat": 15, "unsat->unsat": 57}` |
+| Output tokens/clue initial / total | 19.91 / 31.73 |
+| Output tokens/puzzle mean / max | 329.1 / 817 |
+| Prefill / backend / repair / grammar ms mean | 588.63 / 12410.92 / 4672.01 / 38.67 |
+| Case wall ms mean / Z3 solve / tool ms | 12550.16 / 12.70 / 28.61 |
+| Idle drift max_loss_diff / logits / drift % | **0.0 / 0.0 / 0.0** |
+| Idle FPR / sensor recall | **0/500 / 1.000** |
+| LoRA merged_seen / prefill_disabled / max active | False / True / 1 |
+
+### Full grid-size breakdown
+
+| Size | N | Copilot | Direct | CoT | Clue init | Clue final | Hops | Failure taxonomy | Mean wall ms |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: |
+| 2x2 | 4 | 4/4 (100.0%) | 0.0% | 0.0% | 100.0% | 100.0% | 0 | `{"correct": 4}` | 2544.7 |
+| 2x3 | 4 | 1/4 (25.0%) | 0.0% | 0.0% | 50.0% | 30.0% | 6 | `{"correct": 1, "unsat": 3}` | 5653.1 |
+| 2x4 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 57.1% | 42.9% | 4 | `{"correct": 2, "under_constrained": 1, "unsat": 1}` | 5036.9 |
+| 2x5 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 50.0% | 38.9% | 4 | `{"correct": 2, "unsat": 2}` | 5306.1 |
+| 2x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 30.4% | 34.8% | 4 | `{"under_constrained": 1, "unsat": 1, "wrong_solution": 2}` | 8655.6 |
+| 3x2 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 60.0% | 53.3% | 2 | `{"correct": 2, "unsat": 1, "wrong_solution": 1}` | 3943.6 |
+| 3x3 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 38.1% | 14.3% | 8 | `{"under_constrained": 1, "unsat": 3}` | 9898.0 |
+| 3x4 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 46.2% | 26.9% | 8 | `{"under_constrained": 1, "unsat": 3}` | 11582.8 |
+| 3x5 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 20.6% | 17.6% | 8 | `{"unsat": 4}` | 10676.4 |
+| 3x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 28.9% | 26.3% | 8 | `{"under_constrained": 1, "unsat": 3}` | 11131.9 |
+| 4x2 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 70.8% | 37.5% | 4 | `{"correct": 2, "under_constrained": 1, "unsat": 1}` | 10364.8 |
+| 4x3 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 31.2% | 28.1% | 8 | `{"under_constrained": 2, "unsat": 2}` | 12873.8 |
+| 4x4 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 50.0% | 34.2% | 8 | `{"under_constrained": 2, "unsat": 2}` | 17052.0 |
+| 4x5 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 40.8% | 40.8% | 8 | `{"under_constrained": 1, "unsat": 3}` | 12163.0 |
+| 4x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 19.6% | 19.6% | 8 | `{"unsat": 4}` | 15091.0 |
+| 5x2 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 72.4% | 65.5% | 5 | `{"correct": 2, "under_constrained": 1, "unsat": 1}` | 12302.7 |
+| 5x3 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 52.2% | 41.3% | 8 | `{"under_constrained": 2, "unsat": 2}` | 15561.8 |
+| 5x4 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 43.9% | 43.9% | 8 | `{"under_constrained": 2, "unsat": 2}` | 14830.4 |
+| 5x5 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 41.3% | 41.3% | 8 | `{"under_constrained": 2, "unsat": 2}` | 17807.6 |
+| 5x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 38.7% | 38.7% | 8 | `{"unsat": 4}` | 17468.4 |
+| 6x2 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 61.5% | 41.0% | 8 | `{"under_constrained": 1, "unsat": 3}` | 14913.7 |
+| 6x3 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 44.0% | 42.0% | 8 | `{"under_constrained": 1, "unsat": 3}` | 15401.3 |
+| 6x4 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 39.7% | 38.2% | 8 | `{"unsat": 4}` | 16223.5 |
+| 6x5 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 34.1% | 31.8% | 8 | `{"under_constrained": 1, "unsat": 3}` | 20663.3 |
+| 6x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 25.2% | 24.3% | 8 | `{"unsat": 4}` | 26607.5 |
+
+### Per-clue operator breakdown (all 10 ops)
+
+| Operator | Total | Initial | Final | Final missed |
+| :--- | ---: | ---: | ---: | ---: |
+| `adjacent` | 45 | 22/45 (48.9%) | 20/45 (44.4%) | 25 |
+| `anywhere_left_of` | 72 | 29/72 (40.3%) | 26/72 (36.1%) | 46 |
+| `anywhere_right_of` | 82 | 31/82 (37.8%) | 29/82 (35.4%) | 53 |
+| `at_house_1_based` | 118 | 68/118 (57.6%) | 57/118 (48.3%) | 61 |
+| `distance_eq` | 49 | 14/49 (28.6%) | 14/49 (28.6%) | 35 |
+| `immediately_left_of` | 111 | 49/111 (44.1%) | 36/111 (32.4%) | 75 |
+| `immediately_right_of` | 0 | 0/0 (0.0%) | 0/0 (0.0%) | 0 |
+| `not_at_house_1_based` | 117 | 71/117 (60.7%) | 63/117 (53.8%) | 54 |
+| `not_same_entity` | 0 | 0/0 (0.0%) | 0/0 (0.0%) | 0 |
+| `same_entity` | 443 | 136/443 (30.7%) | 122/443 (27.5%) | 321 |
+
+### Failure categorization / root causes
+- **Non-solved puzzles (85/100):** `unsat` 61, `under_constrained` 21, `wrong_solution` 3; no timeout/sensor_miss/schema/security/incomplete-coverage. All 83 non-`unique_sat` initial cases ran repair (82×2 hops, 1×1 hop); only 1/83 rescued to unique_sat (solved correctly). 3 wrong unique_sat cases (`lgp-test-2x6-23`, `2x6-25`, `3x2-22`, 0 hops). Entity-mode OOD: 4 pair-mode puzzles 0/4 solved, 10/77 (13.0%) final clues vs 96 value-mode 15/96 solved, 357/960 (37.2%) clues.
+- **Missed clues (670/1037 final):** entity-or-k mismatch 505, operator mismatch 104, degraded by repair 61; 8 clues fixed by repair; 359 final correct. Top confusions: same_entity→not_same_entity 45, not_at_house_1_based→not_same_entity 20, same_entity→at_house_1_based 14, immediately_left_of→immediately_right_of 7, at_house_1_based→same_entity 6, at_house_1_based→not_at_house_1_based 4. Dominant cause: rare ZebraLogicBench descriptive entity phrasings not in synthetic templates (model often picks a Name value such as Arnold/Eric instead of the attribute value, e.g. 'The person who uses an iPhone 13 is the person who has a cat' → a=Arnold,b=cat instead of iPhone 13,cat; 'The person who owns a Tesla Model 3 is directly left of ...' → a=Eric instead of tesla model 3). Distance 'one/two houses between' occasionally off-by-one k=1 or degraded to anywhere_left_of; repair anti-amnesia held (0 loops, 0 coverage incomplete) but could not recover systematic entity errors and degraded 61 clues (40.5%→35.4%).
+- **Preserved invariants:** idle bypass `max_loss_diff=0.0`, logits diff 0.0, drift 0.0%, 0/500 idle FPR, sensor recall 1.000, unmerged LoRA `merged_seen=false`, `prefill_disabled_verified=true`, `max_concurrent_active=1`, no repair-hop/coverage-policy violations, existing ABI v1/cartridges/trace untouched.
+- **Files:** `examples/logic_copilot/logic/zebralogic_bench.py`, `examples/logic_copilot/zebralogic100_eval.py`, `scripts/modal_logic_copilot_zebralogic100.py`, `examples/logic_copilot/eval/{zebralogic100_split.json,benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.json,benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.cases.jsonl,benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.checkpoint.jsonl,benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.md}`, `examples/logic_copilot/{make_report.py,RESULTS.md}`, `tests/test_logic_copilot.py`, `.modal_budget.json` (ignored ledger).
+- **Decision:** stop here per task for review before scaling to all 1,000 puzzles. Do not launch a 1,000-puzzle run or alter training/inference without approval; next honest step if approved is to expand synthetic/real-paraphrase coverage for descriptive entity phrases (e.g. "person who ..."/possessive attribute descriptions, real category boards, pair-mode enums) and improve repair targeting/anti-degradation, then re-run this frozen 100-puzzle split as a control.

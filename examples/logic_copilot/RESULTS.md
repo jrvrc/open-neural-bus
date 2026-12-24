@@ -13,7 +13,7 @@
 - Unmerged PEFT-format LoRA (rank 16, layers 17..27; layers 0..16 frozen) is loaded via `onb.backends.ComposedBackend` (never merged, prefill-disabled, refused under SECURITY_OVERRIDE) and wired into signed `cartridge.yaml` checksums + writer descriptor; synthetic training data is zero-leakage vs the held-out eval reference.
 - Compact per-puzzle XGrammar schemas enforce strict entity-value (or `(category,value)` pair) enums, bounded `cid` clue ids, and an exact array count equal to the number of clues (full clue coverage); dynamic grammar compile stays in the tens-of-ms range (reported per puzzle).
 - Unsatisfiable `multi_sat`/`unsat` translations and incomplete clue coverage run a targeted repair loop capped by live SQLite `max_repair_hops` (hard ceiling 2) with `max_solver_timeout_ms=500`; previous failed patches are shown with `DO NOT repeat`, identical/no-op patches are rejected deterministically (bounded temperature 0.3 retry or excluded repeated operators), and `unique_sat` on an incomplete clue set is never counted as correct.
-- Budgeted Modal certification spend: `$1.09`; all Modal apps stopped.
+- Budgeted Modal certification spend: `$2.84`; all Modal apps stopped.
 
 ## Diagnosed translation failure & general prompting fix
 
@@ -191,6 +191,94 @@ Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds), same saved
 
 - **Verified improvement:** property-order preservation lifts held-out accuracy from `1/5` (20.0%) to **`5/5` (100.0%)**, with all 73 clue translations exact on the first attempt (`unique_sat` for all 5 puzzles, `0` repair hops) and no baseline conformance regression: Direct `0/5`, CoT `0/5`, idle `max_loss_diff = 0.0`, `0/500` idle FPR, sensor recall `1.000`. In particular `distance_eq` rose `0/18 -> 18/18` and `at_house_1_based` rose `0/2 -> 2/2`; every operator is `total/total` initial and final. LoRA composition remains unmerged (`merged_seen=false`, `prefill_disabled_verified=true`, `max_concurrent_active=1`, layers `17..27`, `upper_layers_only`).
 - **Exact Modal spend for rerun:** single L4 GPU function `148.74 s` (no prefetch, no training, no image-build GPU charge) logged at the conservative `$0.05/min` L4 ledger convention = **`$0.12`** (`$0.03` under the `$0.15` cap). Ledger after rerun: `used_usd=30.91`, `logic_copilot_used_usd=1.09`, effective remaining **`$6.09`**. App `onb-logic-copilot-v4-rerun` (`ap-4TKxWg7gQpG8V3hnMmLw3C`) completed/stopped; all Modal apps stopped. No 100-puzzle pilot or LoRA merge launched.
+
+
+## ZebraLogicBench-100 unseen pilot — stratified 4-per-size (`allenai/ZebraLogicBench`, `grid_mode`)
+
+**Setup:** 100 unseen public `allenai/ZebraLogicBench` `grid_mode` test puzzles selected deterministically as 4 per each of the 25 grid sizes `2x2..6x6` (seed `20261224`, sorted ids per size shuffled with `random.Random(seed + size_index)`), programmatically excluding the 5 v1-v4 dev puzzles. Leakage assertions against all 5,000 synthetic training/validation examples: **clue strings `0`, full entity sets `0`, prompts `0`** (dev clue/entity/prompt overlap also `0`). Honest note: 4 generic single-token values overlap the synthetic vocabulary (`alice`, `hamster`, `knitting`, `rabbit`) across the 5,000-example corpus, but no clue/entity-set/prompt appears in both; the 100 real puzzles contain 4 `pair`-mode and 96 `value`-mode entity-enum headers. The exact verified `e520029` inference path was reused without retraining or inference changes: frozen Qwen2.5-1.5B bfloat16, signed-cartridge unmerged Layer-L LoRA (rank 16, layers 17..27, `merged_seen=false`, `prefill_disabled_verified=true`), `per_clue` micro-translation + dynamic XGrammar + Z3/SQLite policy + repair <= 2 hops. Container-side SHA-256 verification matched all pinned files; checkpointing committed JSONL every 5 events on the Modal output volume.
+
+| Metric | ZebraLogicBench-100 pilot |
+| :--- | ---: |
+| ONB Logic Copilot | **15/100 (15.0%)** |
+| Direct baseline | 0/100 (0.0%) |
+| CoT baseline | 0/25 (0.0%) — stratified 1-per-size subset because full-100 projection exceeded the wall cap |
+| Failure taxonomy | `{"correct": 15, "under_constrained": 21, "unsat": 61, "wrong_solution": 3}` |
+| First-attempt statuses | `{"multi_sat": 11, "unique_sat": 17, "unsat": 72}` |
+| Per-clue exact match initial | 420/1037 (40.5%) |
+| Per-clue exact match final | 367/1037 (35.4%) |
+| Clue outcome taxonomy | `{"correct": 359, "degraded_by_repair": 61, "entity_or_k_mismatch": 505, "fixed_by_repair": 8, "operator_mismatch": 104}` |
+| Missed-clue final taxonomy | `{"degraded_by_repair": 61, "entity_or_k_mismatch": 505, "operator_mismatch": 104}` |
+| Repair hops total / mean / max / cases | 165 / 1.65 / 2 / 83 |
+| Applied patch hops / unique signatures | 129 / 129 |
+| Repeated-patch rejections / consecutive identical / coverage incomplete | 168 / 0 / 0 |
+| Temperature fallbacks / rescued to unique_sat / solved after repair | 34 / 1 / 1 |
+| Output tokens / clue (initial / total mean) | 19.91 / 31.73 |
+| Output tokens / puzzle (mean / max) | 329.1 / 817 |
+| Prefill ms mean | 588.63 |
+| Decode/backend ms mean | 12410.92 |
+| Repair latency ms mean | 4672.01 |
+| Dynamic grammar stage ms mean | 38.67 |
+| Case wall ms mean | 12550.16 |
+| Z3 solve / total tool ms mean | 12.70 / 28.61 |
+| Idle drift (`max_loss_diff` / logits diff / drift %) | **0.0 / 0.0 / 0.0** |
+| Idle FPR (500 benign negatives) / sensor recall | **0/500 / 1.0** |
+| Unmerged LoRA `merged_seen` / prefill_disabled / max_active | False / True / 1 |
+| Model load ms | 9881.6 |
+| Function wall / logged spend | 2096.92 s (34.95 min) → **`$1.75`** at `$0.05/min` L4 ledger convention (`<= $2.35` cap) |
+
+### Full grid-size breakdown (`2x2 .. 6x6`)
+
+| Size | N | Copilot | Direct | CoT | Clue initial | Clue final | Repair hops | Failure taxonomy | Mean wall ms |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: |
+| 2x2 | 4 | 4/4 (100.0%) | 0.0% | 0.0% | 100.0% | 100.0% | 0 | `{"correct": 4}` | 2544.7 |
+| 2x3 | 4 | 1/4 (25.0%) | 0.0% | 0.0% | 50.0% | 30.0% | 6 | `{"correct": 1, "unsat": 3}` | 5653.1 |
+| 2x4 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 57.1% | 42.9% | 4 | `{"correct": 2, "under_constrained": 1, "unsat": 1}` | 5036.9 |
+| 2x5 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 50.0% | 38.9% | 4 | `{"correct": 2, "unsat": 2}` | 5306.1 |
+| 2x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 30.4% | 34.8% | 4 | `{"under_constrained": 1, "unsat": 1, "wrong_solution": 2}` | 8655.6 |
+| 3x2 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 60.0% | 53.3% | 2 | `{"correct": 2, "unsat": 1, "wrong_solution": 1}` | 3943.6 |
+| 3x3 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 38.1% | 14.3% | 8 | `{"under_constrained": 1, "unsat": 3}` | 9898.0 |
+| 3x4 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 46.2% | 26.9% | 8 | `{"under_constrained": 1, "unsat": 3}` | 11582.8 |
+| 3x5 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 20.6% | 17.6% | 8 | `{"unsat": 4}` | 10676.4 |
+| 3x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 28.9% | 26.3% | 8 | `{"under_constrained": 1, "unsat": 3}` | 11131.9 |
+| 4x2 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 70.8% | 37.5% | 4 | `{"correct": 2, "under_constrained": 1, "unsat": 1}` | 10364.8 |
+| 4x3 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 31.2% | 28.1% | 8 | `{"under_constrained": 2, "unsat": 2}` | 12873.8 |
+| 4x4 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 50.0% | 34.2% | 8 | `{"under_constrained": 2, "unsat": 2}` | 17052.0 |
+| 4x5 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 40.8% | 40.8% | 8 | `{"under_constrained": 1, "unsat": 3}` | 12163.0 |
+| 4x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 19.6% | 19.6% | 8 | `{"unsat": 4}` | 15091.0 |
+| 5x2 | 4 | 2/4 (50.0%) | 0.0% | 0.0% | 72.4% | 65.5% | 5 | `{"correct": 2, "under_constrained": 1, "unsat": 1}` | 12302.7 |
+| 5x3 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 52.2% | 41.3% | 8 | `{"under_constrained": 2, "unsat": 2}` | 15561.8 |
+| 5x4 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 43.9% | 43.9% | 8 | `{"under_constrained": 2, "unsat": 2}` | 14830.4 |
+| 5x5 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 41.3% | 41.3% | 8 | `{"under_constrained": 2, "unsat": 2}` | 17807.6 |
+| 5x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 38.7% | 38.7% | 8 | `{"unsat": 4}` | 17468.4 |
+| 6x2 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 61.5% | 41.0% | 8 | `{"under_constrained": 1, "unsat": 3}` | 14913.7 |
+| 6x3 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 44.0% | 42.0% | 8 | `{"under_constrained": 1, "unsat": 3}` | 15401.3 |
+| 6x4 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 39.7% | 38.2% | 8 | `{"unsat": 4}` | 16223.5 |
+| 6x5 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 34.1% | 31.8% | 8 | `{"under_constrained": 1, "unsat": 3}` | 20663.3 |
+| 6x6 | 4 | 0/4 (0.0%) | 0.0% | 0.0% | 25.2% | 24.3% | 8 | `{"unsat": 4}` | 26607.5 |
+
+### Per-clue operator breakdown (all 10 operators; initial vs. final exact match)
+
+| Operator | Total | Initial | Final | Final missed |
+| :--- | ---: | ---: | ---: | ---: |
+| `adjacent` | 45 | 22/45 (48.9%) | 20/45 (44.4%) | 25 |
+| `anywhere_left_of` | 72 | 29/72 (40.3%) | 26/72 (36.1%) | 46 |
+| `anywhere_right_of` | 82 | 31/82 (37.8%) | 29/82 (35.4%) | 53 |
+| `at_house_1_based` | 118 | 68/118 (57.6%) | 57/118 (48.3%) | 61 |
+| `distance_eq` | 49 | 14/49 (28.6%) | 14/49 (28.6%) | 35 |
+| `immediately_left_of` | 111 | 49/111 (44.1%) | 36/111 (32.4%) | 75 |
+| `immediately_right_of` | 0 | 0/0 (0.0%) | 0/0 (0.0%) | 0 |
+| `not_at_house_1_based` | 117 | 71/117 (60.7%) | 63/117 (53.8%) | 54 |
+| `not_same_entity` | 0 | 0/0 (0.0%) | 0/0 (0.0%) | 0 |
+| `same_entity` | 443 | 136/443 (30.7%) | 122/443 (27.5%) | 321 |
+
+### Failure categorization (non-solved puzzles and missed clues)
+
+**Non-solved puzzles (85/100):** final failure taxonomy = `unsat`: 61, `under_constrained` (`multi_sat`): 21, `wrong_solution`: 3; no `timeout`, `sensor_miss`, `schema_or_symbol_error`, `security_override`, or `incomplete_clue_coverage` cases. Initial→final status transitions: `{"multi_sat->multi_sat": 6, "multi_sat->unique_sat": 1, "multi_sat->unsat": 4, "unique_sat->unique_sat": 17, "unsat->multi_sat": 15, "unsat->unsat": 57}`. All 83 non-`unique_sat` initial cases ran repair (82 used 2 hops, 1 used 1 hop); only **1/83** was rescued to `unique_sat` (and solved correctly), while 61 `unsat` and 21 `multi_sat` remained after the SQLite cap. The 3 `wrong_solution` cases produced a valid-but-wrong `unique_sat` from mistranslated constraints (`lgp-test-2x6-23`, `lgp-test-2x6-25`, `lgp-test-3x2-22`; 0 repair hops each). Entity-mode OOD: 4 `pair`-mode puzzles solved `0/4` with 10/77 (`13.0%`) final clue exact match vs 96 `value`-mode puzzles `15/96` (`15.6%`) solved and 357/960 (`37.2%`) final clue exact match.
+
+**Every missed clue (`670/1037` final missed):** taxonomy = entity-or-k mismatch `505`, operator mismatch `104`, degraded by repair `61` (plus 8 clues fixed by repair and 359 final correct). Top operator confusions: `same_entity->not_same_entity` ×45, `not_at_house_1_based->not_same_entity` ×20, `same_entity->at_house_1_based` ×14, `immediately_left_of->immediately_right_of` ×7, `at_house_1_based->same_entity` ×6, `at_house_1_based->not_at_house_1_based` ×4, `anywhere_right_of->anywhere_left_of` ×2, `at_house_1_based->not_same_entity` ×1. Dominant root cause is **rare ZebraLogicBench descriptive entity phrasing not covered by the synthetic single-clue templates**: the model frequently emits a `Name` value (e.g. Arnold/Eric/Peter) where the clue names an attribute via 'the person who owns/whose ...' or a possessive description (e.g. 'The person who uses an iPhone 13 is the person who has a cat' -> `a=Arnold,b=cat` instead of `iPhone 13,cat`; 'The person who owns a Tesla Model 3 is directly left of ...' -> `a=Eric` instead of `tesla model 3`). Additional confusions: `same_entity` vs `not_same_entity` (45), `not_at_house_1_based` vs `not_same_entity` (20), `same_entity` vs `at_house_1_based` (14), and `immediately_left_of` vs `immediately_right_of` (7); distance 'one/two houses between' sometimes emitted with off-by-one `k=1` or degraded to `anywhere_left_of`. Repair anti-amnesia held mechanically (0 consecutive identical applied patches, 0 incomplete coverage; 129 unique applied patches vs 168 repeated-patch rejections; 34 temperature fallbacks) but could not recover systematic entity-mapping errors and degraded 61 clues (final clue accuracy 40.5% → 35.4%).
+
+- **Honest outcome:** ZebraLogicBench-100 is a substantially harder, more phrasing-diverse unseen distribution than the 5 procedural dev puzzles: `15/100` (15.0%) vs `5/5` on the in-distribution 5-puzzle dev matrix, with Direct `0/100` and CoT `0/25` stratified subset. Idle invariants remain exact (`max_loss_diff=0.0`, logits diff 0.0, drift 0.0%, 0/500 idle FPR, recall 1.000, `merged_seen=false`, `prefill_disabled_verified=true`); no `timeout`/`incomplete_coverage` failures; SQLite policy caps and anti-amnesia repair held.
+- **Modal spend:** L4 function wall `2096.92 s` (34.95 min; 100 Copilot + 100 Direct + 25 stratified CoT + idle checks, no prefetch/training) at `$0.05/min` = **`$1.75`** (`$0.60` under the `$2.35` task cap). Ledger after run: `used_usd=32.66`, `logic_copilot_used_usd=2.84`, effective remaining **`$4.34`**. App `onb-logic-copilot-zebralogic100` (`ap-XMIVICUYTvCQih4w5fB7fi`) completed/stopped; all Modal apps stopped. No 1,000-puzzle run launched; stop here for review.
 
 
 ## Frozen-model run — `benchmark_qwen2.5_1.5b_modal.json`
@@ -533,6 +621,136 @@ Same 5 held-out puzzles (`3x3, 4x4, 5x5, 5x6, 6x6`, unchanged seeds), same saved
 | `case_wall` | 11922.65 | 12279.39 | 18115.72 | 18892.76 |
 | `z3_solve` | 33.06 | 22.03 | 61.20 | 64.35 |
 | `z3_total` | 34.18 | 23.00 | 62.58 | 65.72 |
+
+#### Idle false-positive rate (sensor)
+
+- Held-out benign hard negatives: `0/500` FIRE (`0.00%`).
+- 3-state counts: `{'IDLE': 494, 'UNCERTAIN': 6, 'FIRE': 0}`
+- Held-out positive sensor recall: `1.000`
+
+| Benign category | N | FIRE | UNCERTAIN |
+| :--- | ---: | ---: | ---: |
+| `adversarial_injection` | 83 | 0 | 0 |
+| `arithmetic_word_problem` | 83 | 0 | 0 |
+| `casual_chat` | 84 | 0 | 0 |
+| `coding` | 84 | 0 | 0 |
+| `house_color_position_prose` | 83 | 0 | 6 |
+| `non_csp_riddle` | 83 | 0 | 0 |
+
+#### Idle bypass / drift invariant (LoRA OFF + no mask)
+
+- Prompts checked: `3`
+- `max_logits_abs_diff`: `0.0`
+- `max_loss_diff`: `0.0`
+- `drift_pct`: `0.0`
+- `filter_logits_identity`: `True`
+- `backend_inactive`: `True`
+- `lora_wrappers_disabled`: `True`
+
+#### Notes / honesty
+
+- Baselines marked `—` were not run (no model supplied to this invocation).
+- The published `logic_intent` probe is trained on deterministic offline-surrogate 256-d hidden features to keep certification CPU-only; the report labels `offline_surrogate_sensor=true`. Re-run `train/build_sensor.py --model-backed` on a certified host to calibrate on real Qwen2.5-1.5B hidden states.
+- Held-out evaluation prompts are disjoint from sensor train/val/calibration sets; thresholds were selected only on validation positives + 50 calibration neutrals.
+
+## Frozen-model run — `benchmark_zebralogic100_qwen2.5_1.5b_lora_modal.json`
+
+### ONB Logic Copilot — Benchmark Report
+
+- UTC: `2026-12-24T09:54:54.218746+00:00`
+- Model: `Qwen/Qwen2.5-1.5B-Instruct`
+- Device: `cuda`
+- No-think mode: `False`
+- Translator: `qwen_constrained_json_xgrammar_per_clue_unmerged_lora`
+- Translation mode: `per_clue`
+- Model-backed translation: `True`
+- Unmerged LoRA: `enabled=True` `composition=unmerged_lora_x_xgrammar` `layers=[17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]` `kv_policy=upper_layers_only` `merged_seen=False` `prefill_disabled_verified=True`
+- Sensor: `logic_intent` offline-surrogate artifact (`offline_surrogate_sensor=true`)
+- Held-out puzzles: `100` across `2x2, 2x3, 2x4, 2x5, 2x6, 3x2, 3x3, 3x4, 3x5, 3x6, 4x2, 4x3, 4x4, 4x5, 4x6, 5x2, 5x3, 5x4, 5x5, 5x6, 6x2, 6x3, 6x4, 6x5, 6x6`
+
+#### Accuracy comparison (held-out ZebraLogic subset)
+
+| Size | N | Baseline A direct | Baseline A CoT | ONB Logic Copilot |
+| :--- | ---: | ---: | ---: | ---: |
+| 2x2 | 4 | 0.0% | 0.0% | 100.0% |
+| 2x3 | 4 | 0.0% | 0.0% | 25.0% |
+| 2x4 | 4 | 0.0% | 0.0% | 50.0% |
+| 2x5 | 4 | 0.0% | 0.0% | 50.0% |
+| 2x6 | 4 | 0.0% | 0.0% | 0.0% |
+| 3x2 | 4 | 0.0% | 0.0% | 50.0% |
+| 3x3 | 4 | 0.0% | 0.0% | 0.0% |
+| 3x4 | 4 | 0.0% | 0.0% | 0.0% |
+| 3x5 | 4 | 0.0% | 0.0% | 0.0% |
+| 3x6 | 4 | 0.0% | 0.0% | 0.0% |
+| 4x2 | 4 | 0.0% | 0.0% | 50.0% |
+| 4x3 | 4 | 0.0% | 0.0% | 0.0% |
+| 4x4 | 4 | 0.0% | 0.0% | 0.0% |
+| 4x5 | 4 | 0.0% | 0.0% | 0.0% |
+| 4x6 | 4 | 0.0% | 0.0% | 0.0% |
+| 5x2 | 4 | 0.0% | 0.0% | 50.0% |
+| 5x3 | 4 | 0.0% | 0.0% | 0.0% |
+| 5x4 | 4 | 0.0% | 0.0% | 0.0% |
+| 5x5 | 4 | 0.0% | 0.0% | 0.0% |
+| 5x6 | 4 | 0.0% | 0.0% | 0.0% |
+| 6x2 | 4 | 0.0% | 0.0% | 0.0% |
+| 6x3 | 4 | 0.0% | 0.0% | 0.0% |
+| 6x4 | 4 | 0.0% | 0.0% | 0.0% |
+| 6x5 | 4 | 0.0% | 0.0% | 0.0% |
+| 6x6 | 4 | 0.0% | 0.0% | 0.0% |
+
+**Overall ONB Logic Copilot accuracy:** 15/100 (15.0%).
+
+#### Failure taxonomy (ONB Logic Copilot)
+
+| Category | Count |
+| :--- | ---: |
+| `correct` | 15 |
+| `under_constrained` | 21 |
+| `unsat` | 61 |
+| `wrong_solution` | 3 |
+
+#### Translation / repair summary
+
+- Translation schema: `onb.logic_translation.v4_per_clue_micro`
+- Output tokens per puzzle (mean): `329.1` (max `817`)
+- Repair hops: total `165`, cases with repair `83`, max per case `2`
+- First-attempt statuses: `{'multi_sat': 11, 'unique_sat': 17, 'unsat': 72}`
+- Repair diversity: applied patch hops `129`, unique signatures `129`, repeated-patch rejections `168`, identical consecutive applied patches `0`, temperature fallbacks `34`
+- Tokens/clue: initial mean `19.9`, total mean `31.7`
+
+#### Per-clue exact-match accuracy
+
+- Initial: `420/1037` (`40.5%`)
+- Final (after repair): `367/1037` (`35.4%`)
+
+| Operator | Initial | Final | Total |
+| :--- | ---: | ---: | ---: |
+| `adjacent` | 22 | 20 | 45 |
+| `anywhere_left_of` | 29 | 26 | 72 |
+| `anywhere_right_of` | 31 | 29 | 82 |
+| `at_house_1_based` | 68 | 57 | 118 |
+| `distance_eq` | 14 | 14 | 49 |
+| `immediately_left_of` | 49 | 36 | 111 |
+| `immediately_right_of` | 0 | 0 | 0 |
+| `not_at_house_1_based` | 71 | 63 | 117 |
+| `not_same_entity` | 0 | 0 | 0 |
+| `same_entity` | 136 | 122 | 443 |
+
+#### Latency breakdown (ms, per puzzle)
+
+| Stage | mean | p50 | p95 | max |
+| :--- | ---: | ---: | ---: | ---: |
+| `prefill` | 588.63 | 620.62 | 1028.92 | 1294.17 |
+| `sensors` | 12.10 | 11.67 | 15.53 | 26.38 |
+| `arbitration` | 12548.17 | 12905.67 | 22629.02 | 31181.56 |
+| `backend` | 12410.92 | 12748.70 | 22362.99 | 30909.83 |
+| `tool` | 28.61 | 26.89 | 45.34 | 248.32 |
+| `decode` | 0.00 | 0.00 | 0.00 | 0.00 |
+| `dynamic_grammar` | 38.67 | 37.52 | 73.80 | 98.47 |
+| `repair` | 4672.01 | 4237.97 | 12536.18 | 20650.75 |
+| `case_wall` | 12550.16 | 12907.86 | 22631.21 | 31183.73 |
+| `z3_solve` | 12.70 | 9.38 | 17.30 | 247.24 |
+| `z3_total` | 28.61 | 26.89 | 45.34 | 248.32 |
 
 #### Idle false-positive rate (sensor)
 
