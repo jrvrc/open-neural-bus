@@ -267,9 +267,9 @@ Full report: [`docs/vllm_l4_smoke_report.json`](vllm_l4_smoke_report.json).
   parser), so it was fixed to mutate `summary` and reconfirmed with a
   supplemental CPU-only live-image Modal check (`$0.00` GPU spend); the report
   retains both fields transparently.
-- **Small ZebraLogic throughput check (3 small split clues, 24 tokens):**
-  vanilla `144.02 tok/s` vs constrained+LoRA+XGrammar `116.57 tok/s` (~19.1%
-  overhead, no retraining).
+- **Small ZebraLogic throughput check (3 small split clues, max 24 tokens
+  each, 61 generated tokens total):** vanilla `144.02 tok/s` vs
+  constrained+LoRA+XGrammar `116.57 tok/s` (~19.1% overhead, no retraining).
 - **Contract suite inside image:** `7 passed, 2 skipped` (live tests deselected);
   full local suite: `711 passed, 4 skipped`.
 - **Modal spend:** **`$0.19` GPU total** (`$0.02` first contract-only run that

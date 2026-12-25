@@ -1045,7 +1045,7 @@ def test_pyproject_entry_points_and_optional_vllm_dependency():
     # Core onb import + plugin modules work with vllm absent.
     import onb
 
-    assert onb.__version__ == "1.1.0"
+    assert onb.__version__ == "1.2.0"
     if "vllm" not in sys.modules:
         # lazy plugin import must not force optional vllm import
         assert "onb.vllm_plugin" in sys.modules

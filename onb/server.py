@@ -746,7 +746,7 @@ def create_app(engine: CadServeEngine, *, api_key: Optional[str] = None) -> Fast
     Opt-in bearer auth via ``api_key`` / ``ONB_SERVE_API_KEY`` fails closed
     (401) on all routes except ``/health``; loopback is the default bind.
     """
-    app = FastAPI(title="Open Neural Bus", version="1.1.0")
+    app = FastAPI(title="Open Neural Bus", version="1.2.0")
     app.state.engine = engine
     effective_key = api_key if api_key is not None else os.environ.get("ONB_SERVE_API_KEY")
     app.state.auth_required = bool(effective_key)
