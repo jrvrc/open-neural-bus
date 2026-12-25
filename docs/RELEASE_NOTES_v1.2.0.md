@@ -1,6 +1,8 @@
-# ONB v1.2.0 Release Notes (Prepared 2026-12-25)
+# ONB v1.2.0 Release Notes (Published 2026-12-25)
 
-**Prepared:** `feat/vllm-plugin` (feature commits `eb5dd7c` and `c5810f7` plus release-prep/version-bump commit). **Not yet merged to `main`, tagged, or pushed.** Package/runtime metadata synced to `1.2.0` (`pyproject.toml`, `onb/__init__.py`, `onb/vllm_plugin/__init__.py`, `onb/serve_runtime.py` health/FastAPI metadata, `onb/server.py` FastAPI metadata). PyPI `open-neural-bus==1.2.0`, HF bundle tags, and Space runtime redeployments were **not** performed (PyPI/Space runtime mirrors remain on `1.0.1` until separately approved). No GPU/Modal spend occurred for release prep (`$0.00`).
+**Released:** merged to `main` (`feat/vllm-plugin` feature commits `eb5dd7c`, `c5810f7`, release-prep/version-bump commit `d8bf56e`), annotated tag `v1.2.0` updated to `d8bf56e`, GitHub release **`v1.2.0`** published 2026-12-25. Package/runtime metadata synced to `1.2.0` (`pyproject.toml`, `onb/__init__.py`, `onb/vllm_plugin/__init__.py`, `onb/serve_runtime.py` health/FastAPI metadata, `onb/server.py` FastAPI metadata). PyPI `open-neural-bus==1.2.0`, HF bundle tags, and Space runtime redeployments were **not** performed (PyPI/Space runtime mirrors remain on `1.0.1` until separately approved). No GPU/Modal spend occurred for release prep (`$0.00`).
+
+**Date prepared / released:** 2026-12-25
 
 ## 1. Out-of-tree vLLM V1 plugin (`open-neural-bus[vllm]`)
 
@@ -47,8 +49,8 @@
 - [x] Package/runtime metadata bumped to `1.2.0` (`pyproject.toml`, `onb/__init__.py`, `onb/vllm_plugin/__init__.py`, `onb/serve_runtime.py`, `onb/server.py`, version test)
 - [x] README highlight added linking [`docs/VLLM_PLUGIN.md`](VLLM_PLUGIN.md) and [`docs/vllm_l4_smoke_report.json`](vllm_l4_smoke_report.json); companion swarm/loop benchmark lab linked
 - [x] Full local CPU suite `711 passed, 4 skipped`; relative README/docs link audit clean; `git merge-tree --write-tree main HEAD` exits `0`
-- [ ] **User approval to fast-forward `main` to `feat/vllm-plugin`, tag `v1.2.0`, and push** — pending
-- [ ] GitHub release `v1.2.0` (not performed; requires user approval)
+- [x] **User approval to fast-forward `main` to `feat/vllm-plugin`, tag `v1.2.0`, and push** — performed 2026-12-25 (`main` fast-forward `e8d73e5..d8bf56e`; tag `v1.2.0` pushed)
+- [x] GitHub release `v1.2.0` published 2026-12-25; release notes marked released
 - [ ] PyPI `v1.2.0` publish / HF bundle tags / Space runtime redeploy (not performed; PyPI and Space runtime mirrors remain on `1.0.1` until separately approved)
 
-**Verdict:** **Prepared, awaiting sign-off** — committed cleanly on `feat/vllm-plugin`; ready to fast-forward into `main`, tag `v1.2.0`, and push. No push/merge has occurred.
+**Verdict:** **Released** — merged to `main`, annotated tag `v1.2.0`, GitHub release published 2026-12-25; package/runtime metadata `1.2.0` synced. PyPI/HF/Space publication remains separate and was not performed.
