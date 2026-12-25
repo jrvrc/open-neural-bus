@@ -34,7 +34,11 @@ vlm = [
 lora = ["peft>=0.10.0"]
 mlx = ["mlx>=0.18.0"]
 torchao = ["torchao>=0.5.0"]
-vllm = ["vllm>=0.6.0"]
+vllm = [
+    "vllm>=0.6.0",
+    "xgrammar>=0.1.10",
+    "cryptography>=42.0",
+]
 sglang = ["sglang>=0.4.0"]
 backends = [
     "xgrammar>=0.1.10",
@@ -54,6 +58,15 @@ robotics = [
 
 [project.scripts]
 onb = "onb.cli:main"
+
+[project.entry-points."vllm.general_plugins"]
+onb = "onb.vllm_plugin.model_plugin:register_onb_models"
+
+[project.entry-points."vllm.logits_processors"]
+onb = "onb.vllm_plugin.logits_processor:ONBLogitsProcessor"
+
+[project.entry-points."vllm.lora.resolver"]
+onb = "onb.vllm_plugin.lora_resolver:ONBLoRAResolver"
 
 [tool.setuptools.packages.find]
 include = ["onb*"]
