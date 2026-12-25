@@ -65,9 +65,6 @@ onb = "onb.vllm_plugin.model_plugin:register_onb_models"
 [project.entry-points."vllm.logits_processors"]
 onb = "onb.vllm_plugin.logits_processor:ONBLogitsProcessor"
 
-[project.entry-points."vllm.lora.resolver"]
-onb = "onb.vllm_plugin.lora_resolver:ONBLoRAResolver"
-
 [tool.setuptools.packages.find]
 include = ["onb*"]
 

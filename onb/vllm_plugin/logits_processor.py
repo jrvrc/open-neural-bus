@@ -286,9 +286,9 @@ def _load_vllm_logits_processor_base() -> type:
     if importlib.util.find_spec("vllm") is None:
         return object
     for module_name in (
-        "vllm.v1.worker.gpu.sample.logits_processor",
         "vllm.v1.sample.logits_processor",
         "vllm.v1.sample.logits_processor.interface",
+        "vllm.v1.worker.gpu.sample.logits_processor",
     ):
         try:
             module = __import__(module_name, fromlist=["LogitsProcessor"])
@@ -512,12 +512,15 @@ class _RowConstraint:
         cached = self._compile_cache.get(key)
         if isinstance(cached, dict) and "tokenizer_info" in cached:
             return cached
-        info = xgr.TokenizerInfo(
-            vocab_list,
-            xgr.VocabType.RAW,
-            stop_token_ids=list(self.eos_ids) or None,
-            vocab_size=len(vocab_list),
-        )
+        try:
+            info = xgr.TokenizerInfo(
+                vocab_list,
+                xgr.VocabType.RAW,
+                stop_token_ids=list(self.eos_ids) or None,
+                vocab_size=len(vocab_list),
+            )
+        except TypeError:  # pragma: no cover - older xgrammar
+            info = xgr.TokenizerInfo(vocab_list, xgr.VocabType.RAW)
         entry = {"tokenizer_info": info, "tok_key": key}
         self._compile_cache[key] = entry
         return entry
@@ -536,10 +539,13 @@ class _RowConstraint:
             try:
                 import xgrammar as xgr  # type: ignore
 
-                info = xgr.TokenizerInfo.from_huggingface(
-                    self.tokenizer,
-                    stop_token_ids=list(self.eos_ids) or None,
-                )
+                try:
+                    info = xgr.TokenizerInfo.from_huggingface(
+                        self.tokenizer,
+                        stop_token_ids=list(self.eos_ids) or None,
+                    )
+                except TypeError:  # pragma: no cover - older xgrammar
+                    info = xgr.TokenizerInfo.from_huggingface(self.tokenizer)
                 entry = {"tokenizer_info": info, "tok_key": key}
                 self._compile_cache[key] = entry
                 return entry
@@ -826,6 +832,21 @@ class ONBLogitsProcessor(_VLLM_LogitsProcessorBase):
             "compile_cache_hits": 0,
             "matcher_builds": 0,
         }
+        # Optional diagnostics used only by the budgeted live GPU smoke script
+        # (disabled by default; no tensor syncs in normal serving).
+        self._smoke_probe_path = os.environ.get("ONB_VLLM_SMOKE_PROBE")
+        self._probe_step = 0
+
+    def _probe(self, record: Mapping[str, Any]) -> None:
+        if not self._smoke_probe_path:
+            return
+        try:
+            self._probe_step += 1
+            payload = {"call": self._probe_step, **dict(record)}
+            with open(self._smoke_probe_path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(payload, sort_keys=True) + "\n")
+        except Exception:
+            pass
 
     # -- config/resource discovery -----------------------------------------
     def _resolve_resources(self) -> None:
@@ -1109,11 +1130,21 @@ class ONBLogitsProcessor(_VLLM_LogitsProcessorBase):
                 any_work = True
         if not any_work:
             # Strict idle bypass: preserve the exact tensor object/value.
+            self._probe({
+                "num_rows": num_rows,
+                "num_idle": num_rows,
+                "num_active": 0,
+                "num_override": 0,
+                "idle_max_abs_diff": 0.0,
+                "all_idle_exact_object": True,
+            })
             return logits
         out = logits_2d.clone()
+        idle_rows: list[int] = []
         for row_idx, slot in enumerate(row_slots):
             state = self._rows[slot] if 0 <= slot < len(self._rows) else None
             if state is None or state.mode == MODE_IDLE:
+                idle_rows.append(row_idx)
                 continue
             state.steps_seen += 1
             if state.mode == MODE_OVERRIDE:
@@ -1133,6 +1164,25 @@ class ONBLogitsProcessor(_VLLM_LogitsProcessorBase):
                     prefix_ids=outs,
                 )
                 state.masked_steps += 1
+        if self._smoke_probe_path:
+            idle_diff = 0.0
+            if idle_rows:
+                diff_tensor = (out[idle_rows] - logits_2d[idle_rows]).abs()
+                idle_diff = float(diff_tensor.max().item())
+            modes = [
+                (self._rows[slot].mode if 0 <= slot < len(self._rows) and self._rows[slot] is not None else MODE_IDLE)
+                for slot in row_slots
+            ]
+            self._probe({
+                "num_rows": num_rows,
+                "num_idle": modes.count(MODE_IDLE),
+                "num_active": modes.count(MODE_ACTIVE),
+                "num_override": modes.count(MODE_OVERRIDE),
+                "idle_rows": idle_rows,
+                "idle_max_abs_diff": idle_diff,
+                "mixed_batch": len(set(modes)) > 1,
+                "all_idle_exact_object": False,
+            })
         return out.squeeze(0) if squeeze else out
 
     __call__ = apply

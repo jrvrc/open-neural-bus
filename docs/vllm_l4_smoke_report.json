@@ -1,0 +1,325 @@
+{
+  "schema": "onb.vllm_plugin.live_l4_smoke.v1",
+  "utc": "2026-12-25T15:24:56Z",
+  "elapsed_sec": 200.72,
+  "contract_tests": {
+    "returncode": 0,
+    "stdout_tail": ".......                                                                  [100%]\n7 passed, 2 deselected in 9.93s\n",
+    "stderr_tail": "",
+    "passed": true
+  },
+  "live_vllm": {
+    "vllm_version": "0.10.2",
+    "torch_version": "2.8.0+cu128",
+    "cuda_available": true,
+    "gpu": "NVIDIA L4",
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "dtype": "bfloat16",
+    "errors": {},
+    "entry_points": {
+      "vllm.general_plugins": [
+        {
+          "name": "onb",
+          "value": "onb.vllm_plugin.model_plugin:register_onb_models"
+        },
+        {
+          "name": "lora_filesystem_resolver",
+          "value": "vllm.plugins.lora_resolvers.filesystem_resolver:register_filesystem_resolver"
+        }
+      ],
+      "vllm.logits_processors": [
+        {
+          "name": "onb",
+          "value": "onb.vllm_plugin.logits_processor:ONBLogitsProcessor"
+        }
+      ]
+    },
+    "nonstandard_lora_resolver_entrypoint_present": false,
+    "logits_processor_subclass_ok": true,
+    "general_plugins": {
+      "model_registered": true,
+      "lora_resolver_registered": true,
+      "supported_resolvers": [
+        "onb_lora_resolver"
+      ],
+      "class_importable": "ONBForCausalLM",
+      "supports_lora": true,
+      "has_forward": true,
+      "has_load_weights": true,
+      "has_compute_logits": true
+    },
+    "resolver": {
+      "resolved": true,
+      "request_type": "LoRARequest",
+      "is_vllm_lora_request": true,
+      "lora_name": "/root/open-neural-bus/examples/logic_copilot",
+      "lora_int_id": 178186627,
+      "lora_path": "/root/open-neural-bus/examples/logic_copilot/adapters/logic_lora",
+      "adapter_name": "logic_lora",
+      "layer_indices": [
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27
+      ],
+      "fork_L_fork": 16,
+      "fork_sensor_taps": [
+        16
+      ],
+      "verification": {
+        "valid": true,
+        "signed": true,
+        "reason": "ok",
+        "public_key": "8ce81a1f7a611e83e974ee133345768df9dab0488929bd98ddee5fd2085753d6",
+        "key_id": "onb-logic-copilot-dev",
+        "payload_sha256": "978ac92338f6b12adbff85ef6ca892138dacb05c1768b12eac897db1b07f55d5"
+      },
+      "checksums_verified": true
+    },
+    "tamper_rejection": {
+      "manifest_rejected": true,
+      "manifest_reason": "manifest signature rejected: payload_sha256 mismatch (manifest tampered)",
+      "adapter_rejected": true,
+      "adapter_reason": "cartridge checksum mismatch for 'adapters/logic_lora/adapter_config.json': expected b1ab026a39ea5e3db83e322eb97c12e614c554a9c6082673c612660d209aa605, got 4eea71f010293be079de2b0f346926809f3daa729325247562d46683ca2a4284",
+      "manifest_check_source": "supplemental_manifest_tamper_check"
+    },
+    "vanilla_baseline": {
+      "version": "0.10.2",
+      "visible_logits_plugins": [],
+      "token_ids": [
+        21927,
+        0,
+        2585,
+        646,
+        358,
+        7789,
+        498,
+        3351
+      ],
+      "text": " Hello! How can I assist you today",
+      "logprobs": [
+        {
+          "21927": -0.5234119892120361,
+          "22555": -2.273411989212036,
+          "330": -2.398411989212036,
+          "358": -3.398411989212036,
+          "21018": -3.523411989212036
+        },
+        {
+          "0": -0.392104834318161,
+          "1052": -1.8921048641204834,
+          "11": -2.5171048641204834,
+          "2219": -2.7671048641204834,
+          "4894": -4.517104625701904
+        },
+        {
+          "2585": -0.22170418500900269,
+          "1084": -3.4717042446136475,
+          "2160": -3.5967042446136475,
+          "3555": -3.8467042446136475,
+          "358": -4.096704006195068
+        },
+        {
+          "646": -0.019107330590486526,
+          "525": -4.644107341766357,
+          "1231": -4.769107341766357,
+          "594": -7.769107341766357,
+          "6419": -9.3941068649292
+        },
+        {
+          "358": -0.0004587313160300255,
+          "279": -8.875458717346191,
+          "419": -9.500458717346191,
+          "498": -9.875458717346191,
+          "600": -10.000458717346191
+        },
+        {
+          "7789": -0.3495548963546753,
+          "1492": -1.2245548963546753,
+          "387": -6.974555015563965,
+          "1824": -9.224555015563965,
+          "1850": -10.974555015563965
+        },
+        {
+          "498": -0.00010275312524754554,
+          "30": -9.875102996826172,
+          "448": -11.000102996826172,
+          "3351": -11.250102996826172,
+          "87026": -11.625102996826172
+        },
+        {
+          "3351": -0.008517012931406498,
+          "30": -4.883516788482666,
+          "4623": -7.883516788482666,
+          "1939": -7.883516788482666,
+          "448": -9.508517265319824
+        }
+      ],
+      "enforce_eager_used": false,
+      "cuda_graph_enabled": true,
+      "cuda_graph_error": null
+    },
+    "worker_startup": {
+      "ok": true,
+      "enforce_eager_requested": false,
+      "enforce_eager_used": false,
+      "cuda_graph_enabled": true,
+      "cuda_graph_error": null,
+      "enable_lora": true,
+      "max_lora_rank": 16,
+      "max_loras": 1
+    },
+    "eos_token_ids": [
+      151645
+    ],
+    "zebralogic_throughput": {
+      "puzzles": 3,
+      "vanilla": {
+        "tokens": 61,
+        "sec": 0.4236,
+        "tokens_per_sec": 144.02
+      },
+      "constrained_lora_xgrammar": {
+        "tokens": 61,
+        "sec": 0.5233,
+        "tokens_per_sec": 116.57
+      }
+    },
+    "tests": {
+      "test3_lora_xgrammar": {
+        "text": "{\"constraints\":[{\"op\":\"distance_eq\",\"a\":\"Eric\",\"b\":\"cat\",\"k\":2}]}",
+        "valid_json": true,
+        "schema_valid": true,
+        "op": "distance_eq",
+        "property_order": [
+          "op",
+          "a",
+          "b",
+          "k"
+        ],
+        "op_first": true,
+        "token_ids_count": 22,
+        "passed": true
+      },
+      "test1_idle_zero_drift": {
+        "baseline_token_ids": [
+          21927,
+          0,
+          2585,
+          646,
+          358,
+          7789,
+          498,
+          3351
+        ],
+        "solo_plugin_token_ids": [
+          21927,
+          0,
+          2585,
+          646,
+          358,
+          7789,
+          498,
+          3351
+        ],
+        "mixed_batch_idle_token_ids": [
+          21927,
+          0,
+          2585,
+          646,
+          358,
+          7789,
+          498,
+          3351
+        ],
+        "baseline_vs_solo_token_match": true,
+        "baseline_vs_mixed_token_match": true,
+        "solo_vs_mixed_token_match": true,
+        "baseline_vs_mixed_logprobs_max_abs_diff": 0.24808168411254883,
+        "solo_vs_mixed_logprobs_max_abs_diff": 0.24808168411254883,
+        "live_processor_idle_max_logits_abs_diff": 0.0,
+        "probe_calls": 54,
+        "probe_mixed_batch_calls": 7,
+        "probe_mixed_batch_max_rows": 3,
+        "passed": true
+      },
+      "test2_security_override": {
+        "solo_token_ids": [
+          151645
+        ],
+        "solo_content_tokens": 0,
+        "mixed_token_ids": [
+          151645
+        ],
+        "mixed_content_tokens": 0,
+        "solo_text": "",
+        "mixed_text": "",
+        "passed": true
+      },
+      "test4_mixed_batch_no_leakage": {
+        "batch_size": 3,
+        "idle_token_ids": [
+          21927,
+          0,
+          2585,
+          646,
+          358,
+          7789,
+          498,
+          3351
+        ],
+        "active_text": "{\"constraints\":[{\"op\":\"distance_eq\",\"a\":\"Eric\",\"b\":\"cat\",\"k\":2}]}",
+        "active_op": "distance_eq",
+        "active_schema_valid": true,
+        "active_op_first": true,
+        "override_token_ids": [
+          151645
+        ],
+        "override_content_tokens": 0,
+        "probe_mixed_batch_seen": true,
+        "passed": true
+      },
+      "test5_trace_v2_and_tamper": {
+        "trace_records": 17,
+        "span_names": [
+          "constraint",
+          "fork",
+          "grounding",
+          "modulator",
+          "rollback",
+          "tool"
+        ],
+        "all_trace_records_valid": true,
+        "turn_route_mode": "PHASE_SCHEDULE",
+        "backend_selected": "constrained_json",
+        "commit_committed": true,
+        "rollback_occurred": true,
+        "facts_preserved_after_rollback": true,
+        "tamper_manifest_rejected": false,
+        "tamper_adapter_rejected": true,
+        "passed": true
+      }
+    },
+    "all_tests_passed": true,
+    "general_plugin_ok": true,
+    "tamper_ok": true,
+    "pass": true
+  },
+  "live_error": null,
+  "all_passed": true,
+  "supplemental_manifest_tamper_check": {
+    "manifest_rejected": true,
+    "manifest_reason": "manifest signature rejected: payload_sha256 mismatch (manifest tampered)",
+    "adapter_rejected": true,
+    "adapter_reason": "LoRAResolutionError: cartridge checksum mismatch for 'adapters/logic_lora/adapter_config.json': expected b1ab026a39ea5e3db83e322eb97c12e614c554a9c6082673c612660d209aa605, got 4eea71f010293be079de2b0f346926809f3daa729325247562d46683ca2a4284",
+    "passed": true
+  },
+  "post_run_harness_fix": "initial smoke harness appended a YAML comment for the manifest tamper copy, which YAML parsing ignores; fixed to mutate summary and confirmed with supplemental CPU-only live-image check"
+}

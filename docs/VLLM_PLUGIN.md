@@ -16,13 +16,24 @@ working without any of them.
 
 ## Entry points
 
-`pyproject.toml` registers three vLLM plugin entry points:
+`pyproject.toml` registers two official vLLM V1 plugin entry points:
 
 | Entry point group | Target | Purpose |
 | :--- | :--- | :--- |
-| `vllm.general_plugins` | `onb.vllm_plugin.model_plugin:register_onb_models` | Registers out-of-tree `ONBForCausalLM` model wrapper and (when available) the signed LoRA resolver. |
+| `vllm.general_plugins` | `onb.vllm_plugin.model_plugin:register_onb_models` | Registers out-of-tree `ONBForCausalLM` model wrapper via `ModelRegistry.register_model` and registers `ONBLoRAResolver` via `LoRAResolverRegistry.register_resolver("onb_lora_resolver", ...)` when vLLM is present. |
 | `vllm.logits_processors` | `onb.vllm_plugin.logits_processor:ONBLogitsProcessor` | Stateful persistent-batch logits processor: IDLE bypass, `SECURITY_OVERRIDE` immediate EOS, dynamic XGrammar. |
-| `vllm.lora.resolver` | `onb.vllm_plugin.lora_resolver:ONBLoRAResolver` | Fail-closed Ed25519 verification and `LoRA[> L_fork]` scope validation for ONB cartridges. |
+
+Official vLLM has no `vllm.lora.resolver` entry-point group; LoRA resolvers are
+registered by a `vllm.general_plugins` callable. Set
+`VLLM_ALLOW_RUNTIME_LORA_UPDATING=True` (or `1`) when using dynamic ONB
+cartridge resolution by adapter name, as required by vLLM itself:
+
+```bash
+export VLLM_ALLOW_RUNTIME_LORA_UPDATING=True
+```
+
+The plugin registration function is guarded by `try/except ImportError` and
+remains importable/safe when `vllm` is not installed.
 
 ## Architecture: GPU worker hooks vs. host gateway
 
@@ -161,6 +172,16 @@ from host/bundle sensor metadata, and validates every adapter layer against
 development `allow_unsigned=True` is passed for unsigned manifests); layer
 overlaps `<= L_fork` require explicit legacy prefill-safe registration.
 
+**Registration (official vLLM V1 convention):** `register_onb_models` from
+`vllm.general_plugins` calls
+`vllm.lora.resolver.LoRAResolverRegistry.register_resolver("onb_lora_resolver", ONBLoRAResolver())`
+in addition to registering the model wrapper. Run vLLM with
+`VLLM_ALLOW_RUNTIME_LORA_UPDATING=True` so its serving layer actually invokes
+registered resolvers for unknown LoRA model names. The resolver name and
+runtime-flag status are returned in the registration summary
+(`lora_resolver_registered`, `lora_resolver_name`,
+`runtime_lora_updating_enabled`).
+
 ## Async gateway (Planes 2, 4, 5)
 
 `ONBGateway` wraps a sync vLLM `LLM`, an async `AsyncLLM`, or a test double:
@@ -202,5 +223,56 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
 
 Live vLLM GPU tests in `tests/test_vllm_plugin.py` auto-skip when the optional
 `vllm` package or CUDA is absent. `scripts/modal_vllm_plugin_smoke.py` is the
-prepared, **not-yet-launched**, budgeted single-L4 smoke (do not run without
-approval; keep the `$30` Modal cap / remaining balance check).
+budgeted single-L4 smoke (launch only with approval; keep the `$30` Modal cap /
+remaining balance check).
+
+## Live L4 vLLM V1 certification (2026-12-25)
+
+Full report: [`docs/vllm_l4_smoke_report.json`](vllm_l4_smoke_report.json).
+
+- **Runtime:** `vllm==0.10.2` (V1 `EngineCore`, `torch 2.8.0`, CUDA), single
+  Modal L4, `Qwen/Qwen2.5-1.5B-Instruct` `bfloat16`, signed
+  `onb-logic-copilot` v6 unmerged `LoRA[17..27]` (`L_fork=16`, Ed25519
+  verification valid, checksums verified).
+- **Discovery & worker startup:** `vllm.general_plugins` registered
+  `ONBForCausalLM` in `ModelRegistry` and `onb_lora_resolver` in
+  `LoRAResolverRegistry`; `vllm.logits_processors` auto-loaded
+  `ONBLogitsProcessor` (verified subclass of vLLM V1 `LogitsProcessor`).
+  Model wrapper exposes `supports_lora=True`, `forward`, `load_weights`,
+  `compute_logits`, `sample`, `get_input_embeddings`. Default CUDA-graph mode
+  (`enforce_eager=False`) started cleanly for both vanilla baseline and plugin
+  runs without falling back to eager.
+- **Test 1 — IDLE zero drift:** vanilla vLLM (plugin entry points hidden)
+  greedy token ids matched solo-plugin and mixed-batch IDLE token ids exactly.
+  Live worker probe across 54 logits-processor calls (7 mixed-batch steps, up
+  to 3 rows) measured processor IDLE **`max_logits_abs_diff == 0.0`**. (Batched
+  bf16 mixed scheduling shifted top-5 logprobs vs the solo baseline by up to
+  `0.248`; the IDLE row tensor itself was untouched at `0.0`.)
+- **Test 2 — `SECURITY_OVERRIDE` early exit:** solo and mixed-batch rows
+  emitted `[151645]` (EOS) with **`0` content tokens** and empty text.
+- **Test 3 — signed `LoRA[>L_fork]` + `sort_keys=False` XGrammar:** live vLLM
+  emitted the exact 22-token schema-valid JSON
+  `{"constraints":[{"op":"distance_eq","a":"Eric","b":"cat","k":2}]}` with
+  property order `["op","a","b","k"]` (`op` first).
+- **Test 4 — concurrent mixed batch `[IDLE, ACTIVE+LoRA+XGrammar, OVERRIDE]`:**
+  all three rows ran together; IDLE ids remained identical to baseline, ACTIVE
+  still produced the `distance_eq` op-first JSON, OVERRIDE emitted `0` content
+  tokens, and the live probe observed 3-row mixed-batch steps.
+- **Test 5 — `onb.trace.v2` & fail-closed tamper rejection:** gateway emitted
+  17 schema-valid v2 records with spans `constraint`, `fork`, `grounding`,
+  `modulator`, `rollback`, `tool`; rollback preserved committed facts.
+  Tampered manifest rejected (`payload_sha256 mismatch (manifest tampered)`)
+  and tampered adapter rejected (`cartridge checksum mismatch`). The initial
+  live run's extra manifest-copy helper appended a YAML comment (ignored by the
+  parser), so it was fixed to mutate `summary` and reconfirmed with a
+  supplemental CPU-only live-image Modal check (`$0.00` GPU spend); the report
+  retains both fields transparently.
+- **Small ZebraLogic throughput check (3 small split clues, 24 tokens):**
+  vanilla `144.02 tok/s` vs constrained+LoRA+XGrammar `116.57 tok/s` (~19.1%
+  overhead, no retraining).
+- **Contract suite inside image:** `7 passed, 2 skipped` (live tests deselected);
+  full local suite: `711 passed, 4 skipped`.
+- **Modal spend:** **`$0.19` GPU total** (`$0.02` first contract-only run that
+  caught a vLLM-installed test metadata assumption + `$0.17` full live run;
+  supplemental CPU-only check `$0.00`), within the `$0.25` task cap. All Modal
+  apps stopped.

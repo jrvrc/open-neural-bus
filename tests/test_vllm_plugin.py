@@ -566,10 +566,15 @@ def test_lora_above_l_fork_xgrammar_property_order_and_entity_enums(tmp_path):
     # Resolver: signed LoRA[> L_fork] cartridge resolves and validates scope.
     root, _, _, adapter_dir = _build_signed_lora_bundle(tmp_path / "bundle_ok")
     resolver = ONBLoRAResolver()
-    resolved = resolver.resolve_lora_sync("Qwen/Qwen2.5-1.5B-Instruct", str(root))
+    request = resolver.resolve_lora_sync("Qwen/Qwen2.5-1.5B-Instruct", str(root))
+    assert request is not None
+    resolved = resolver.last_resolved
     assert resolved is not None
     assert resolved.adapter_name == "plugin_lora"
     assert resolved.lora_path == str(adapter_dir.resolve())
+    assert getattr(request, "lora_path", resolved.lora_path) == str(
+        adapter_dir.resolve()
+    )
     assert resolved.layer_indices == (3, 4, 5, 6, 7)
     assert resolved.fork is not None and resolved.fork.L_fork == 2
     assert resolved.fork.sensor_taps == (1, 2)
@@ -613,9 +618,12 @@ def test_lora_above_l_fork_xgrammar_property_order_and_entity_enums(tmp_path):
         sensor_feature="hidden_L1_L2_avg",
         legacy_v1_prefill_safe=True,
     )
-    legacy_resolved = ONBLoRAResolver().resolve_lora_sync(
+    legacy_resolver = ONBLoRAResolver()
+    legacy_resolver.resolve_lora_sync(
         "Qwen/Qwen2.5-1.5B-Instruct", str(legacy_root)
     )
+    legacy_resolved = legacy_resolver.last_resolved
+    assert legacy_resolved is not None
     assert legacy_resolved.legacy_v1_overlap is True
     assert legacy_resolved.fork.legacy_v1_overlap is True
     assert legacy_resolved.fork.overlap_layers == (2,)
@@ -931,7 +939,9 @@ def test_trace_v2_gateway_rollback_and_ed25519_tamper_rejection(tmp_path):
     root, _, pub, _ = _build_signed_lora_bundle(tmp_path / "signed_bundle")
     resolver = ONBLoRAResolver(trusted_public_keys=[pub])
     ok = resolver.resolve_lora_sync("Qwen/Qwen2.5-1.5B-Instruct", str(root))
-    assert ok is not None and ok.verification["valid"] is True
+    assert ok is not None
+    assert resolver.last_resolved is not None
+    assert resolver.last_resolved.verification["valid"] is True
     async_result = asyncio.run(
         resolver.resolve_lora("Qwen/Qwen2.5-1.5B-Instruct", f"onb:{root}")
     )
@@ -1011,9 +1021,9 @@ def test_pyproject_entry_points_and_optional_vllm_dependency():
     assert eps["vllm.logits_processors"]["onb"].endswith(
         "onb.vllm_plugin.logits_processor:ONBLogitsProcessor"
     )
-    assert eps["vllm.lora.resolver"]["onb"].endswith(
-        "onb.vllm_plugin.lora_resolver:ONBLoRAResolver"
-    )
+    # Official vLLM registers LoRA resolvers via general_plugins, not a
+    # non-standard vllm.lora.resolver entry-point group.
+    assert "vllm.lora.resolver" not in eps
     # Plugin registration is re-entrant/idempotent with a fake registry.
     calls: list[tuple[str, str]] = []
 
@@ -1039,6 +1049,70 @@ def test_pyproject_entry_points_and_optional_vllm_dependency():
     if "vllm" not in sys.modules:
         # lazy plugin import must not force optional vllm import
         assert "onb.vllm_plugin" in sys.modules
+
+
+def test_general_plugin_registers_model_and_lora_resolver(monkeypatch):
+    """vllm.general_plugins registers both model and LoRAResolverRegistry."""
+    import types
+
+    model_calls: list[tuple[str, str]] = []
+
+    class _FakeModelRegistry:
+        def get_supported_archs(self):
+            return [arch for arch, _ in model_calls]
+
+        def register_model(self, arch, class_path):
+            model_calls.append((arch, class_path))
+
+    class _FakeLoraRegistry:
+        def __init__(self) -> None:
+            self.resolvers: dict[str, Any] = {}
+
+        def register_resolver(self, name: str, resolver: Any) -> None:
+            self.resolvers[name] = resolver
+
+    fake_lora_registry = _FakeLoraRegistry()
+    fake_vllm = types.ModuleType("vllm")
+    fake_vllm.__path__ = []
+    fake_lora = types.ModuleType("vllm.lora")
+    fake_lora.__path__ = []
+    fake_resolver_mod = types.ModuleType("vllm.lora.resolver")
+    fake_resolver_mod.LoRAResolverRegistry = fake_lora_registry
+    fake_vllm.lora = fake_lora
+    fake_lora.resolver = fake_resolver_mod
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+    monkeypatch.setitem(sys.modules, "vllm.lora", fake_lora)
+    monkeypatch.setitem(sys.modules, "vllm.lora.resolver", fake_resolver_mod)
+    monkeypatch.setenv("VLLM_ALLOW_RUNTIME_LORA_UPDATING", "True")
+
+    plugin = ONBModelPlugin(registry=_FakeModelRegistry())
+    info = plugin.register()
+    assert info["model_arch"] == "ONBForCausalLM"
+    assert info["lora_resolver_registered"] is True
+    assert info["lora_resolver_name"] == "onb_lora_resolver"
+    assert info["runtime_lora_updating_enabled"] is True
+    assert model_calls == [("ONBForCausalLM", "onb.vllm_plugin.model_plugin:ONBForCausalLM")]
+    resolver = fake_lora_registry.resolvers["onb_lora_resolver"]
+    assert isinstance(resolver, ONBLoRAResolver)
+    # Re-entrant call stays clean and keeps the resolver registered.
+    info_again = register_onb_models(registry=_FakeModelRegistry())
+    assert info_again["lora_resolver_registered"] is True
+    assert isinstance(
+        fake_lora_registry.resolvers["onb_lora_resolver"], ONBLoRAResolver
+    )
+    # Explicit injection works without importing vllm at all.
+    injected = _FakeLoraRegistry()
+    monkeypatch.setenv("VLLM_ALLOW_RUNTIME_LORA_UPDATING", "0")
+    disabled = ONBModelPlugin(
+        registry=_FakeModelRegistry(),
+        lora_resolver_registry=injected,
+    ).register()
+    assert disabled["runtime_lora_updating_enabled"] is False
+    assert disabled["lora_resolver_registered"] is True
+    assert isinstance(injected.resolvers["onb_lora_resolver"], ONBLoRAResolver)
+    # With the env explicitly disabled and no injected registry, skip cleanly.
+    disabled_skip = ONBModelPlugin(registry=_FakeModelRegistry()).register()
+    assert disabled_skip["lora_resolver_registered"] is False
 
 
 def _require_live_vllm():

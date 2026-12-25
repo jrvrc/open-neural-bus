@@ -23,6 +23,7 @@ are importable and usable on a CPU-only install without ``vllm``.
 from __future__ import annotations
 
 import inspect
+import os
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -887,6 +888,9 @@ class ONBForCausalLM(nn.Module):
     for local verification.
     """
 
+    supports_lora = True
+    packed_modules_mapping = {}
+
     def __init__(
         self,
         vllm_config: Any = None,
@@ -931,10 +935,19 @@ class ONBForCausalLM(nn.Module):
                 break
         if base_arch is None:
             base_arch = "Qwen2ForCausalLM"
-        model_cls = ModelRegistry.resolve_model_cls(base_arch)
-        if isinstance(model_cls, tuple):
-            model_cls = model_cls[0]
-        return model_cls(vllm_config=vllm_config, prefix=prefix)
+        model_config = getattr(vllm_config, "model_config", None)
+        try:
+            resolved = ModelRegistry.resolve_model_cls([base_arch], model_config)
+        except TypeError:  # pragma: no cover - older vllm signature
+            resolved = ModelRegistry.resolve_model_cls(base_arch)
+        if isinstance(resolved, tuple):
+            model_cls = resolved[0]
+        else:
+            model_cls = resolved
+        try:
+            return model_cls(vllm_config=vllm_config, prefix=prefix)
+        except TypeError:  # pragma: no cover - custom signature
+            return model_cls(vllm_config, prefix)
 
     @property
     def base_model(self) -> Any:
@@ -944,6 +957,33 @@ class ONBForCausalLM(nn.Module):
         if self.wrapper is not None:
             return self.wrapper.base_model(*args, **kwargs)
         raise RuntimeError("ONBForCausalLM has no base model loaded")
+
+    def compute_logits(self, hidden_states: Any, sampling_metadata: Any = None) -> Any:
+        if self.wrapper is None:
+            raise RuntimeError("ONBForCausalLM has no base model loaded")
+        fn = getattr(self.wrapper.base_model, "compute_logits", None)
+        if not callable(fn):
+            raise RuntimeError("wrapped base model does not implement compute_logits")
+        try:
+            return fn(hidden_states, sampling_metadata)
+        except TypeError:
+            return fn(hidden_states)
+
+    def sample(self, logits: Any, sampling_metadata: Any) -> Any:
+        if self.wrapper is None:
+            raise RuntimeError("ONBForCausalLM has no base model loaded")
+        fn = getattr(self.wrapper.base_model, "sample", None)
+        if callable(fn):
+            return fn(logits, sampling_metadata)
+        return logits
+
+    def get_input_embeddings(self, input_ids: torch.Tensor) -> torch.Tensor:
+        if self.wrapper is None:
+            raise RuntimeError("ONBForCausalLM has no base model loaded")
+        fn = getattr(self.wrapper.base_model, "get_input_embeddings", None)
+        if callable(fn):
+            return fn(input_ids)
+        raise RuntimeError("wrapped base model does not implement get_input_embeddings")
 
     def onb_wrapper(self) -> Optional[ONBModelWrapper]:
         return self.wrapper
@@ -978,19 +1018,63 @@ def _register_with_registry(registry: Any, arch: str, class_path: str) -> bool:
     return True
 
 
-def _register_lora_resolver_plugin() -> bool:
-    """Best-effort registration with vLLM's LoRAResolverRegistry."""
-    try:
-        from vllm.lora.resolver import LoRAResolverRegistry  # type: ignore
-    except Exception:
+def runtime_lora_updating_enabled() -> bool:
+    """Return whether vLLM runtime LoRA resolver use is enabled."""
+    raw = os.environ.get("VLLM_ALLOW_RUNTIME_LORA_UPDATING")
+    if raw is None:
+        # vLLM defaults this flag to False; registering the resolver is
+        # harmless because vLLM only invokes resolvers when the flag is True.
         return False
-    try:
-        from .lora_resolver import ONBLoRAResolver
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
 
-        resolver = ONBLoRAResolver()
-        register = getattr(LoRAResolverRegistry, "register_resolver", None)
+
+def _runtime_lora_explicitly_disabled() -> bool:
+    raw = os.environ.get("VLLM_ALLOW_RUNTIME_LORA_UPDATING")
+    if raw is None:
+        return False
+    return str(raw).strip().lower() in ("0", "false", "no", "off")
+
+
+def _register_lora_resolver_plugin(
+    registry: Any = None,
+    resolver: Any = None,
+    *,
+    force: bool = False,
+) -> bool:
+    """Register :class:`ONBLoRAResolver` with ``LoRAResolverRegistry``.
+
+    Official vLLM loads LoRA resolvers through the ``vllm.general_plugins``
+    entry point (there is no standard ``vllm.lora.resolver`` entry-point
+    group) and only uses them when ``VLLM_ALLOW_RUNTIME_LORA_UPDATING`` is
+    truthy.  The import is guarded so the plugin remains importable without
+    vLLM, and an explicit registry/resolver can be injected for CPU tests.
+    """
+    injected = registry is not None
+    if _runtime_lora_explicitly_disabled() and not injected and not force:
+        return False
+    target = registry
+    if target is None:
+        try:
+            from vllm.lora.resolver import LoRAResolverRegistry  # type: ignore
+
+            target = LoRAResolverRegistry
+        except ImportError:
+            return False
+        except Exception:
+            return False
+    try:
+        if resolver is None:
+            from .lora_resolver import ONBLoRAResolver
+
+            resolver = ONBLoRAResolver()
+        register = getattr(target, "register_resolver", None)
         if callable(register):
             register(LORA_RESOLVER_NAME, resolver)
+            return True
+        # Be tolerant of minimal mock registries that expose only the dict.
+        resolvers = getattr(target, "resolvers", None)
+        if isinstance(resolvers, dict):
+            resolvers[LORA_RESOLVER_NAME] = resolver
             return True
     except Exception:
         return False
@@ -1006,9 +1090,16 @@ class ONBModelPlugin:
     model_class_path: str = MODEL_CLASS_PATH
     registry: Any = None
     register_lora_resolver: bool = True
+    lora_resolver_registry: Any = None
+    lora_resolver: Any = None
     registered: list[str] = field(default_factory=list)
 
-    def register(self, registry: Any = None) -> dict[str, Any]:
+    def register(
+        self,
+        registry: Any = None,
+        *,
+        lora_resolver_registry: Any = None,
+    ) -> dict[str, Any]:
         target = self.registry if registry is None else registry
         if target is None:
             try:
@@ -1020,8 +1111,18 @@ class ONBModelPlugin:
         newly = _register_with_registry(target, self.model_arch, self.model_class_path)
         if newly and self.model_arch not in self.registered:
             self.registered.append(self.model_arch)
+        lora_registry = (
+            self.lora_resolver_registry
+            if lora_resolver_registry is None
+            else lora_resolver_registry
+        )
         lora_registered = (
-            _register_lora_resolver_plugin() if self.register_lora_resolver else False
+            _register_lora_resolver_plugin(
+                registry=lora_registry,
+                resolver=self.lora_resolver,
+            )
+            if self.register_lora_resolver
+            else False
         )
         return {
             "plugin": self.name,
@@ -1032,6 +1133,8 @@ class ONBModelPlugin:
             "newly_registered": bool(newly),
             "registry": "vllm" if target is not None and target is not _LOCAL_MODEL_REGISTRY else "local",
             "lora_resolver_registered": bool(lora_registered),
+            "lora_resolver_name": LORA_RESOLVER_NAME,
+            "runtime_lora_updating_enabled": runtime_lora_updating_enabled(),
             "fork_schema": FORK_SCHEMA,
         }
 
@@ -1045,9 +1148,21 @@ class ONBModelPlugin:
 _DEFAULT_PLUGIN = ONBModelPlugin()
 
 
-def register_onb_models(registry: Any = None) -> dict[str, Any]:
-    """Entry point for vLLM ``vllm.general_plugins`` (re-entrant)."""
-    return _DEFAULT_PLUGIN.register(registry=registry)
+def register_onb_models(
+    registry: Any = None,
+    *,
+    lora_resolver_registry: Any = None,
+) -> dict[str, Any]:
+    """Entry point for vLLM ``vllm.general_plugins`` (re-entrant).
+
+    Registers both the ``ONBForCausalLM`` model wrapper and
+    ``ONBLoRAResolver`` with ``LoRAResolverRegistry`` (when vLLM is installed
+    or a registry is injected).
+    """
+    return _DEFAULT_PLUGIN.register(
+        registry=registry,
+        lora_resolver_registry=lora_resolver_registry,
+    )
 
 
 def onb_model_plugin() -> ONBModelPlugin:
