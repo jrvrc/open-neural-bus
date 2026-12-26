@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Any
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 _EXPORTS = {
     "ONBModelPlugin": ("onb.vllm_plugin.model_plugin", "ONBModelPlugin"),

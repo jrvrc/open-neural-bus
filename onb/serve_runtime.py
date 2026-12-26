@@ -418,7 +418,7 @@ class ONBServeRuntime:
             "sensor_count": sum(len(b.sensors) for b in self.bundles.values()),
             "grammar_precompile": self.grammar_precompile,
             "trace_events": len(self.trace.records),
-            "version": "1.2.0",
+            "version": "1.2.1",
             "auth_required": bool(self.api_key),
             "early_exit_enabled": bool(self.early_exit_probes),
         }
@@ -1065,7 +1065,7 @@ def create_app(
         if rate_limit_per_min is not None
         else int(runtime.rate_limit_per_min)
     )
-    app = FastAPI(title="Open Neural Bus", version="1.2.0")
+    app = FastAPI(title="Open Neural Bus", version="1.2.1")
     app.state.runtime = runtime
     app.state.auth_required = bool(effective_key)
     app.add_middleware(
