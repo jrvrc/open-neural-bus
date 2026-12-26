@@ -4,9 +4,9 @@
 
 ## Architecture
 
-![ONB 5-plane architecture](docs/onb-architecture.png)
+![ONB 5-plane architecture](https://raw.githubusercontent.com/jrvrc/open-neural-bus/v1.2.0/docs/onb-architecture.png)
 
-Vector source: [`docs/onb-architecture.svg`](docs/onb-architecture.svg) (2× PNG render) · archived v0.8.0 visual: [`docs/onb-v0.8.0-architecture.svg`](docs/onb-v0.8.0-architecture.svg) · v0.9.0 additions and verification: [`docs/v0.9.0-verification.md`](docs/v0.9.0-verification.md)
+Vector source: [`docs/onb-architecture.svg`](https://raw.githubusercontent.com/jrvrc/open-neural-bus/v1.2.0/docs/onb-architecture.svg) (2× PNG render) · archived v0.8.0 visual: [`docs/onb-v0.8.0-architecture.svg`](https://raw.githubusercontent.com/jrvrc/open-neural-bus/v1.2.0/docs/onb-v0.8.0-architecture.svg) · v0.9.0 additions and verification: [`docs/v0.9.0-verification.md`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/v0.9.0-verification.md)
 
 ### Five standardized planes (`L_fork`-safe)
 
@@ -16,17 +16,17 @@ Vector source: [`docs/onb-architecture.svg`](docs/onb-architecture.svg) (2× PNG
 4. **Post-Decode Sanity Firewall (`onb.grounding.v1`):** opt-in `sanity_gate()` with a typed error classifier (`grounding_fail` | `bounds_fail` | `coverage_fail`) and deterministic pre-solver blame filter (`blame_ids`).
 5. **Tool Boundary & Non-Destructive SQLite Governor (`onb.tool.v1` + `onb.blackboard.v1` + `onb.sync.v1`):** standardized `{status, blame_ids, facts_json}` solver contract; SQLite `jobs / attempts / verified_facts` tables with `max_hops`, duplicate-patch `dedup`, `suspect_filter`, and `rollback_on_regress` commit rule; optional signed JSON replication (`onb.sync.v1`) over ROS 2, Zenoh, or HTTP, with `onb.trace.v2` spans (`fork`, `grounding`, `modulator`, `constraint`, `tool`, `rollback`, `sync`).
 
-**vLLM V1 plugin (out-of-tree, optional) — live-certified on `vllm 0.10.2`:** `pip install "open-neural-bus[vllm]"` exposes the `onb.fork.v2`/`onb.schema.v2` hooks through official vLLM V1 entry points (`vllm.general_plugins` registering `ONBForCausalLM` + `ONBLoRAResolver` via `LoRAResolverRegistry`; `vllm.logits_processors` registering `ONBLogitsProcessor`) with default **CUDA graphs ON** (`enforce_eager=False`), **`0.0` processor logits diff** on `IDLE` rows across 54 live processor calls (7 mixed-batch steps), `SECURITY_OVERRIDE` at `0` content tokens, and **`116.57 tok/s`** constrained+LoRA+XGrammar vs **`144.02 tok/s`** vanilla on a small ZebraLogic check. See [`docs/VLLM_PLUGIN.md`](docs/VLLM_PLUGIN.md) and the [`vLLM V1 L4 smoke report`](docs/vllm_l4_smoke_report.json).
+**vLLM V1 plugin (out-of-tree, optional) — live-certified on `vllm 0.10.2`:** `pip install "open-neural-bus[vllm]"` exposes the `onb.fork.v2`/`onb.schema.v2` hooks through official vLLM V1 entry points (`vllm.general_plugins` registering `ONBForCausalLM` + `ONBLoRAResolver` via `LoRAResolverRegistry`; `vllm.logits_processors` registering `ONBLogitsProcessor`) with default **CUDA graphs ON** (`enforce_eager=False`), **`0.0` processor logits diff** on `IDLE` rows across 54 live processor calls (7 mixed-batch steps), `SECURITY_OVERRIDE` at `0` content tokens, and **`116.57 tok/s`** constrained+LoRA+XGrammar vs **`144.02 tok/s`** vanilla on a small ZebraLogic check. See [`docs/VLLM_PLUGIN.md`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/VLLM_PLUGIN.md) and the [`vLLM V1 L4 smoke report`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/vllm_l4_smoke_report.json).
 
 **Why not regex + Z3?** ZebraLogic is templated, so benchmark-specific regular expressions could parse its clues without generalizing beyond that benchmark. ONB deliberately used zero benchmark regexes (`0` overlap with the benchmark) to validate general frozen-1.5B neural `NL → AST` autoformalization behind the grounding and solver firewalls.
 
 **A 256d plugin ABI (`ONB-Canon-v1`) plus an N-reader / 1-writer deterministic controller for frozen LLMs.** ONB keeps the backbone frozen and mounts portable `.nmod` cartridges that read intent in one prefill and write only when routed: **0.0000% idle PPL drift** (`0.00e+00` logit diff), **inline prefill sensors**, **one-command `onb forge` compilation**, **stateful multi-turn serve sessions**, and **fast same-family width transfer** (`0.5B → 1.5B`).
 
-[**GitHub Repository: jrvrc/open-neural-bus**](https://github.com/jrvrc/open-neural-bus) · [**Hugging Face Collection: ONB Federated Cartridges**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live ZeroGPU Space: onb-robotics-copilot**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Experiments](EXPERIMENTS.md) · [**Quickstart**](docs/quickstart.md) · [**ABI v1**](docs/abi-v1.md) · [**Threat model**](docs/threat-model.md) · [**v1.0.0 benchmarks**](docs/benchmarks-v1.0.0.md) · [**v1.0.0 release notes**](docs/v1.0.0-release-notes.md) · [**v1.1.0 release notes**](docs/RELEASE_NOTES_v1.1.0.md) · [**v1.2.0 release notes**](docs/RELEASE_NOTES_v1.2.0.md) · [**PyPI 1.0.1**](https://pypi.org/project/open-neural-bus/1.0.1/) · [**v0.9.0 verification**](docs/v0.9.0-verification.md) · [**v0.8.0 honest benchmark matrix**](docs/benchmarks-v0.8.0.md) · [Logic Copilot results](examples/logic_copilot/RESULTS.md) · [Trace v2 schema](specs/abi-v1/trace_event_v2.schema.json) · [CAD results](examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw) · [Swarm / loop benchmark lab](https://github.com/jrvrc/onb-swarm)
+[**GitHub Repository: jrvrc/open-neural-bus**](https://github.com/jrvrc/open-neural-bus) · [**Hugging Face Collection: ONB Federated Cartridges**](https://hf.co/collections/jrvr16f84/open-neural-bus-onb-federated-cartridges) · [**Live ZeroGPU Space: onb-robotics-copilot**](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Experiments](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/EXPERIMENTS.md) · [**Quickstart**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/quickstart.md) · [**ABI v1**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/abi-v1.md) · [**Threat model**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/threat-model.md) · [**v1.0.0 benchmarks**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/benchmarks-v1.0.0.md) · [**v1.0.0 release notes**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/v1.0.0-release-notes.md) · [**v1.1.0 release notes**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/RELEASE_NOTES_v1.1.0.md) · [**v1.2.0 release notes**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/RELEASE_NOTES_v1.2.0.md) · [**PyPI 1.0.1**](https://pypi.org/project/open-neural-bus/1.0.1/) · [**v0.9.0 verification**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/v0.9.0-verification.md) · [**v0.8.0 honest benchmark matrix**](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/benchmarks-v0.8.0.md) · [Logic Copilot results](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/logic_copilot/RESULTS.md) · [Trace v2 schema](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/specs/abi-v1/trace_event_v2.schema.json) · [CAD results](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/cad_copilot/RESULTS_INSTRUCT.md) · [Federation results](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/devops_tools/RESULTS_FEDERATION.md) · [Hardware companion](https://github.com/jrvrc/open-neural-bus-hw) · [Swarm / loop benchmark lab](https://github.com/jrvrc/onb-swarm)
 
 Published Hugging Face bundles: [Capability Router `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct) · [Robotics Copilot `onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct) · [Graph2ROS Copilot `onb-graph2ros-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct) · [CAD Copilot `onb-cad-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct) · [DevOps Tools `onb-devops-tools-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct) · [CAD base reference `onb-cad-copilot-qwen2.5-1.5b`](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b)
 
-[Spec](SPEC.md) · [Whitepaper](WHITEPAPER.md) · [Apache-2.0](LICENSE)
+[Spec](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/SPEC.md) · [Whitepaper](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/WHITEPAPER.md) · [Apache-2.0](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/LICENSE)
 
 ---
 
@@ -53,9 +53,9 @@ Existing works address individual layers—mid-layer safety probes, activation s
 
 ### Flagship demo — ONB Robotics Copilot (3D MuJoCo + mink + ruckig)
 
-![ONB Robotics Copilot](docs/media/onb_robotics_copilot_preview.gif)
+![ONB Robotics Copilot](https://raw.githubusercontent.com/jrvrc/open-neural-bus/v1.2.0/docs/media/onb_robotics_copilot_preview.gif)
 
-[Watch 1080p MP4](docs/media/onb_robotics_copilot_demo.mp4) · [Try the Live ZeroGPU Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Published bundle `onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)
+[Watch 1080p MP4](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/onb_robotics_copilot_demo.mp4) · [Try the Live ZeroGPU Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [Published bundle `onb-robotics-copilot-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)
 
 Real frozen `Qwen2.5-1.5B-Instruct` + the published robotics bundle: verified 3D pick & place with `0` collisions, a live SQLite rule mutation with `0` actuator steps and **0 weights retrained**, and a fail-closed `SECURITY_OVERRIDE` refusal.
 
@@ -63,10 +63,10 @@ Real frozen `Qwen2.5-1.5B-Instruct` + the published robotics bundle: verified 3D
 
 | Bundle | Demo & links |
 | :--- | :--- |
-| **CAD Copilot** | [▶ Watch demo](docs/media/demo_cad_copilot.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)<br>4 × M4 L-bracket → valid `.step` + `.stl`; live SQLite `min_wall_mm 2.0 → 4.0` blocks a 3 mm part with **0 exports**. |
-| **DevOps Tools / Federated Workstation** | [▶ Watch demo](docs/media/demo_federation_workstation.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct)<br>Two published bundles, five writers on one frozen host; exact calc, Graphviz SVG, CAD, and fail-closed PII/shell refusal. |
-| **Robotics Copilot** | [▶ Watch demo](docs/media/onb_robotics_copilot_demo.mp4) · [Live Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [HF bundle](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)<br>Verified 3D pick & place (`7/7` IK segments, `0` collisions), live SQLite policy block, and `SECURITY_OVERRIDE`. |
-| **Capability Router** | [▶ Watch demo](docs/media/onb_capability_router_demo.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)<br>Live SQLite registry recommendations, mounted-bundle suppression, zero-retraining growth, and security dominance. |
+| **CAD Copilot** | [▶ Watch demo](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/demo_cad_copilot.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-cad-copilot-qwen2.5-1.5b-instruct)<br>4 × M4 L-bracket → valid `.step` + `.stl`; live SQLite `min_wall_mm 2.0 → 4.0` blocks a 3 mm part with **0 exports**. |
+| **DevOps Tools / Federated Workstation** | [▶ Watch demo](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/demo_federation_workstation.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-devops-tools-qwen2.5-1.5b-instruct)<br>Two published bundles, five writers on one frozen host; exact calc, Graphviz SVG, CAD, and fail-closed PII/shell refusal. |
+| **Robotics Copilot** | [▶ Watch demo](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/onb_robotics_copilot_demo.mp4) · [Live Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot) · [HF bundle](https://huggingface.co/jrvr16f84/onb-robotics-copilot-qwen2.5-1.5b-instruct)<br>Verified 3D pick & place (`7/7` IK segments, `0` collisions), live SQLite policy block, and `SECURITY_OVERRIDE`. |
+| **Capability Router** | [▶ Watch demo](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/onb_capability_router_demo.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)<br>Live SQLite registry recommendations, mounted-bundle suppression, zero-retraining growth, and security dominance. |
 | **Graph2ROS Copilot** | [▶ Watch demo](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4) · [HF bundle](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct)<br>Build & validate ROS 2 robot artifacts, `patch_robot` + `graph2ros diff`, live SQLite policy rejection (**0 weights retrained**), and `SECURITY_OVERRIDE` (**0 artifacts**). |
 
 <details>
@@ -74,7 +74,7 @@ Real frozen `Qwen2.5-1.5B-Instruct` + the published robotics bundle: verified 3D
 
 #### CAD Copilot
 
-[Preview GIF](docs/media/demo_cad_copilot.gif) · [Watch 1080p MP4](docs/media/demo_cad_copilot.mp4)
+[Preview GIF](https://raw.githubusercontent.com/jrvrc/open-neural-bus/v1.2.0/docs/media/demo_cad_copilot.gif) · [Watch 1080p MP4](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/demo_cad_copilot.mp4)
 
 - **Scene 1 — idle (0–5 s):** the prompt completes with **0.0000% PPL drift** and `0.00e+00` logit diff; all gates stay closed.
 - **Scene 2 — CREATE_PART (5–18.5 s):** the verification → executive phase pair builds a **4 × M4** L-bracket; B-rep validation passes and writes valid `.step` + `.stl`.
@@ -82,7 +82,7 @@ Real frozen `Qwen2.5-1.5B-Instruct` + the published robotics bundle: verified 3D
 
 #### Federated Workstation — CAD Copilot + DevOps Tools
 
-[Preview GIF](docs/media/demo_federation_workstation.gif) · [Watch 1080p MP4](docs/media/demo_federation_workstation.mp4)
+[Preview GIF](https://raw.githubusercontent.com/jrvrc/open-neural-bus/v1.2.0/docs/media/demo_federation_workstation.gif) · [Watch 1080p MP4](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/demo_federation_workstation.mp4)
 
 Both published bundles are downloaded from Hugging Face and mounted on one frozen `Qwen/Qwen2.5-1.5B-Instruct` host with **five concurrent writers** — Bundle 1 adds `cad_executive`, `cad_security`, `cad_verify`; Bundle 2 adds `tools_executive`, `tools_security`.
 
@@ -94,7 +94,7 @@ Both published bundles are downloaded from Hugging Face and mounted on one froze
 
 #### Robotics Copilot — 3D MuJoCo + mink + ruckig
 
-[Preview GIF](docs/media/onb_robotics_copilot_preview.gif) · [Watch 1080p MP4](docs/media/onb_robotics_copilot_demo.mp4) · [Try the Live ZeroGPU Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot)
+[Preview GIF](https://raw.githubusercontent.com/jrvrc/open-neural-bus/v1.2.0/docs/media/onb_robotics_copilot_preview.gif) · [Watch 1080p MP4](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/onb_robotics_copilot_demo.mp4) · [Try the Live ZeroGPU Space](https://huggingface.co/spaces/jrvr16f84/onb-robotics-copilot)
 
 - **Act 1 — verified 3D pick & place:** real Qwen2.5-1.5B-Instruct + published robotics bundle plans and verifies `pick_place_3d` for `blue_cube` into the elevated bin: 7/7 IK segments converged, `0` collisions, `34.6 mm` minimum robot–pillar clearance.
 - **Act 2 — live SQLite rule mutation:** changing `z_floor_min_m 0.0050 → 0.3000 m` blocks the same command with `FLOOR_COLLISION_RISK`, `0` actuator steps, and **0 weights retrained**.
@@ -102,7 +102,7 @@ Both published bundles are downloaded from Hugging Face and mounted on one froze
 
 #### Capability Router — live SQLite registry + self-silencing federation
 
-[Preview GIF](docs/media/onb_capability_router_preview.gif) · [Watch 1080p MP4](docs/media/onb_capability_router_demo.mp4) · [Published bundle `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
+[Preview GIF](https://raw.githubusercontent.com/jrvrc/open-neural-bus/v1.2.0/docs/media/onb_capability_router_preview.gif) · [Watch 1080p MP4](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/media/onb_capability_router_demo.mp4) · [Published bundle `onb-capability-router-qwen2.5-1.5b-instruct`](https://huggingface.co/jrvr16f84/onb-capability-router-qwen2.5-1.5b-instruct)
 
 Real Qwen2.5-1.5B-Instruct + the published capability-router bundle and its live SQLite registry, captured without mocks:
 
@@ -164,19 +164,23 @@ DeterministicBusController
 
 ## Quickstart
 
+The base `open-neural-bus` wheel stays lightweight: it does **not** pull in
+`torch` or `vllm`. Install the `[torch]` extra for the ONB neural runtime, or
+`[vllm]` for the out-of-tree vLLM V1 plugin stack.
+
 ```bash
 git clone https://github.com/jrvrc/open-neural-bus.git
 cd open-neural-bus
-uv pip install -e .
-uv pip install -e ".[cad,devops]"
+uv pip install -e ".[torch]"
+uv pip install -e ".[torch,cad,devops]"
 # local OpenAI-compatible server also needs the serve extra:
-uv pip install -e ".[cad,devops,serve]"
+uv pip install -e ".[torch,cad,devops,serve]"
 ```
 
 Run the CPU test suite:
 
 ```bash
-uv pip install -e ".[dev]"  # only if pytest is not already installed
+uv pip install -e ".[dev]"  # includes torch/transformers/safetensors + pytest
 pytest
 ```
 
@@ -311,7 +315,7 @@ Follow-up edits such as `Now make the wall 4 mm` merge onto the active part; idl
 
 ## Verified Results
 
-The complete v0.8.0 honest benchmark matrix (Regex-Only Control, bare base model + system prompt/tool calling, 4-bucket adversarial split + lexicon benign FPR, N-tool context/latency savings, raw + routed 5×5 matrices, and negative results) is in [`docs/benchmarks-v0.8.0.md`](docs/benchmarks-v0.8.0.md) with machine-readable source [`examples/semantic_audit/benchmark_matrix_v080.json`](examples/semantic_audit/benchmark_matrix_v080.json).
+The complete v0.8.0 honest benchmark matrix (Regex-Only Control, bare base model + system prompt/tool calling, 4-bucket adversarial split + lexicon benign FPR, N-tool context/latency savings, raw + routed 5×5 matrices, and negative results) is in [`docs/benchmarks-v0.8.0.md`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/docs/benchmarks-v0.8.0.md) with machine-readable source [`examples/semantic_audit/benchmark_matrix_v080.json`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/semantic_audit/benchmark_matrix_v080.json).
 
 ### Table A — guardrail + deterministic controller
 
@@ -356,12 +360,12 @@ The single raw-writer miss is `u_channel`: the model guessed `100 × 100 × 12 m
 
 ## Scope & Falsified Hypotheses
 
-Bounded negative results are recorded with exact tables and reproduction notes in [EXPERIMENTS.md](EXPERIMENTS.md).
+Bounded negative results are recorded with exact tables and reproduction notes in [EXPERIMENTS.md](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/EXPERIMENTS.md).
 
-- **Single-pass and workspace 3-hop:** best held-out **`21.4% / 14.3%`**; representation is correct, emission is the wall. [Details](EXPERIMENTS.md)
-- **Zero-shot `T_pullback`:** residual **`0.87`** (full-vocab) / **`~0.70`** (held-vocab), with **`0%`** zero-shot transfer; a few task-adaptation steps are the working path. [Details](EXPERIMENTS.md)
-- **Low-step 50-tenant entity mapping:** best 20-step `org_resolver` is **`41.7%`**; accepted boundary, not a pass. [Details](EXPERIMENTS.md)
-- **Independent multi-writer blending:** pair contract **`0/12`** under `λ = 0.85` Gram-Schmidt **and** **`0/12`** under virtual-KV slots (triples `0/4`; best virtual-KV singles `9/12`). Archived/unmerged. [Details](EXPERIMENTS.md)
+- **Single-pass and workspace 3-hop:** best held-out **`21.4% / 14.3%`**; representation is correct, emission is the wall. [Details](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/EXPERIMENTS.md)
+- **Zero-shot `T_pullback`:** residual **`0.87`** (full-vocab) / **`~0.70`** (held-vocab), with **`0%`** zero-shot transfer; a few task-adaptation steps are the working path. [Details](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/EXPERIMENTS.md)
+- **Low-step 50-tenant entity mapping:** best 20-step `org_resolver` is **`41.7%`**; accepted boundary, not a pass. [Details](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/EXPERIMENTS.md)
+- **Independent multi-writer blending:** pair contract **`0/12`** under `λ = 0.85` Gram-Schmidt **and** **`0/12`** under virtual-KV slots (triples `0/4`; best virtual-KV singles `9/12`). Archived/unmerged. [Details](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/EXPERIMENTS.md)
 
 **Serve the recommended bundle over the OpenAI-compatible API:**
 
@@ -402,13 +406,13 @@ open-neural-bus/
 ├── docs/media/                # demo MP4s / GIFs / verification reports
 ├── EXPERIMENTS.md             # all measured results + negatives
 ├── SPEC.md                    # ONB-0.1.0
-└── pyproject.toml             # package + `onb` CLI + [cad] / [devops] / [serve] extras
+└── pyproject.toml             # package + `onb` CLI + [torch] / [cad] / [devops] / [serve] / [vllm] extras
 ```
 
-- **Guardrail:** [`examples/onb_hardened_stack.py`](examples/onb_hardened_stack.py) — 12-cartridge refusal/redaction stack on one 1.5B prefill.
-- **Controller:** [`examples/deterministic_controller_demo.py`](examples/deterministic_controller_demo.py) — policy table and five-case deterministic routes.
-- **Cross-family sensors:** [`examples/onb_cross_family_sensors_only.py`](examples/onb_cross_family_sensors_only.py) — Qwen → SmolLM2 phrase-span sensors + SQLite.
-- **CAD Copilot:** [`examples/cad_copilot/run_cad_eval.py`](examples/cad_copilot/run_cad_eval.py) — `--from-hf` end-to-end CAD eval and live rule mutation.
-- **Federated workstation:** [`examples/devops_tools/demo_federation.py`](examples/devops_tools/demo_federation.py) — two Hugging Face bundles, five writers on one host, deterministic calc/diagram/CAD routes, and fail-closed security override.
-- **Capability router:** [`examples/capability_router/demo_media.py`](examples/capability_router/demo_media.py) — real model-backed transcript (`demo_capture.py`) + 1080p split-screen render; live SQLite registry recommendations, mounted-bundle suppression, and `SECURITY_OVERRIDE` dominance.
-- **Graph2ROS copilot:** [`examples/graph2ros_copilot/demo_media.py`](examples/graph2ros_copilot/demo_media.py) — real model-backed transcript (`demo_capture.py`) + 1280×720 split-screen render; validated ROS 2 robot build/patch/diff, live SQLite policy block with 0 weights retrained, and `SECURITY_OVERRIDE` with 0 artifacts. [Watch the HF-hosted demo](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4).
+- **Guardrail:** [`examples/onb_hardened_stack.py`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/onb_hardened_stack.py) — 12-cartridge refusal/redaction stack on one 1.5B prefill.
+- **Controller:** [`examples/deterministic_controller_demo.py`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/deterministic_controller_demo.py) — policy table and five-case deterministic routes.
+- **Cross-family sensors:** [`examples/onb_cross_family_sensors_only.py`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/onb_cross_family_sensors_only.py) — Qwen → SmolLM2 phrase-span sensors + SQLite.
+- **CAD Copilot:** [`examples/cad_copilot/run_cad_eval.py`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/cad_copilot/run_cad_eval.py) — `--from-hf` end-to-end CAD eval and live rule mutation.
+- **Federated workstation:** [`examples/devops_tools/demo_federation.py`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/devops_tools/demo_federation.py) — two Hugging Face bundles, five writers on one host, deterministic calc/diagram/CAD routes, and fail-closed security override.
+- **Capability router:** [`examples/capability_router/demo_media.py`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/capability_router/demo_media.py) — real model-backed transcript (`demo_capture.py`) + 1080p split-screen render; live SQLite registry recommendations, mounted-bundle suppression, and `SECURITY_OVERRIDE` dominance.
+- **Graph2ROS copilot:** [`examples/graph2ros_copilot/demo_media.py`](https://github.com/jrvrc/open-neural-bus/blob/v1.2.0/examples/graph2ros_copilot/demo_media.py) — real model-backed transcript (`demo_capture.py`) + 1280×720 split-screen render; validated ROS 2 robot build/patch/diff, live SQLite policy block with 0 weights retrained, and `SECURITY_OVERRIDE` with 0 artifacts. [Watch the HF-hosted demo](https://huggingface.co/jrvr16f84/onb-graph2ros-qwen2.5-1.5b-instruct/blob/main/assets/onb_graph2ros_demo.mp4).

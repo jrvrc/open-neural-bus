@@ -211,6 +211,52 @@ attempts, commits verified facts with `onb.blackboard.v1` rollback-on-regress,
 and uses non-destructive SQLite rollback on failed gates/tools. It emits valid
 `onb.trace.v2` span events (and a final v2 turn record) for every stage.
 
+## Reusable multi-round loop harness (`onb.vllm_loop`)
+
+`onb/vllm_loop.py` is a benchmark-agnostic driver for mixed-role loops over
+**one resident vLLM V1 engine** (`R <= 3` rounds). Importing it never imports
+`vllm` or `torch`; CPU tests inject a mock `generate()` engine via
+`sampling_params_factory`.
+
+Plan JSON/JSONL records group by `item_id` and `round`:
+
+```jsonl
+{"item_id":"p1","round":1,"role":"IDLE","prompt":"..."}
+{"item_id":"p1","round":2,"role":"ACTIVE","prompt":"...","adapter":"lora_a","schema_template":{...}}
+{"item_id":"p1","round":3,"role":"SECURITY_OVERRIDE","prompt":"..."}
+```
+
+Or bundle an item: `{"item_id":"p1","rounds":[[...],[...],[...]]}`.
+`--limit N` slices the first `N` distinct items for fast 25-item smoke runs.
+`ACTIVE` rows receive `onb_cartridge` + order-preserving `onb_schema_template`
+with `onb_schema_sort_keys=False`; `SECURITY_OVERRIDE` rows fail closed with no
+adapter; `IDLE` rows receive no ONB extra args and no LoRA request.
+
+```python
+from onb.vllm_loop import EngineConfig, MultiRoundLoopHarness, build_vllm_engine
+
+config = EngineConfig(model="Qwen/Qwen2.5-1.5B-Instruct")  # enforce_eager=False
+engine = build_vllm_engine(config, adapters_present=True)
+run = MultiRoundLoopHarness(engine, config=config, probe_path="/tmp/probe.jsonl").run(
+    plan_records, limit=25
+)
+```
+
+Metrics are JSON/JSONL serializable and include `total_tokens`, `extra_tokens`,
+`wall_clock_s`, `tok_per_s`, `idle_drift`, `max_logits_abs_diff`,
+`security_override_tokens`, `adapter_switch_count`, and `rounds_executed`,
+with explicit scopes (`token_scope`, `full_run_denominator_n`,
+`extra_denominator_n`, `extra_spending_items_n`). Content tokens exclude EOS;
+EOS tokens are reported separately as `generated_tokens_including_eos`.
+
+CLI (T4 uses `--dtype float16 --enforce-eager`; L4/Ada+ keeps CUDA graphs ON):
+
+```bash
+python -m onb.vllm_loop --input plan.jsonl --limit 25 \
+  --model Qwen/Qwen2.5-1.5B-Instruct --dtype float16 --enforce-eager \
+  --output run25.json --jsonl run25.jsonl
+```
+
 ## Verification
 
 Local CPU contract tests (no GPU / Modal spend):
