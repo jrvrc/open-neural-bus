@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1] - 2026-12-26
+
+**Release prep:** version `1.2.0 -> 1.2.1`; tag `v1.2.0` remains untouched. PyPI upload/GitHub Release deferred until separate approval.
+
+- **Lightweight base install:** `open-neural-bus` base dependencies are now only `numpy` and `pyyaml` (no `torch`/`vllm`). Install `open-neural-bus[torch]` for PyTorch/cartridge runtime APIs or `open-neural-bus[vllm]` for the vLLM V1 plugin stack.
+- **Packaging/README fixes:** SPDX `Apache-2.0` license expression + `license-files`, classifiers and project URLs; lazy PEP 562 `onb` exports (base import does not import `torch`); `open_neural_bus` import alias; PyPI-safe absolute raw GitHub README asset/doc links.
+- **Reusable vLLM V1 loop harness:** added benchmark-agnostic `onb.vllm_loop` multi-round mixed-role (`IDLE` / `ACTIVE` / `SECURITY_OVERRIDE`, `R <= 3`) driver with `--limit`, `--dtype`, `--enforce-eager`, JSON/JSONL scoped metrics, plus OIDC Trusted Publishing workflow `.github/workflows/publish-pypi.yml`.
+
 ## [1.0.1] - 2026-12-23 (hotfix)
 
 **Released:** fixes standalone `pip install open-neural-bus==1.0.1` quickstart/runtime use outside the source tree.

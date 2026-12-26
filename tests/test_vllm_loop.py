@@ -418,7 +418,7 @@ import open_neural_bus
 import onb.vllm_loop
 import onb.vllm_plugin
 
-assert onb.__version__ == "1.2.0"
+assert onb.__version__ == "1.2.1"
 assert open_neural_bus.__version__ == onb.__version__
 assert "Cartridge" in onb.__all__
 assert not (BLOCKED & set(sys.modules)), BLOCKED & set(sys.modules)

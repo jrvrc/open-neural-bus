@@ -15,7 +15,7 @@ def test_pyproject_release_metadata_and_optional_dependency_boundaries():
     data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = data["project"]
     assert project["name"] == "open-neural-bus"
-    assert project["version"] == "1.2.0"
+    assert project["version"] == "1.2.1"
     assert project["license"] == "Apache-2.0"
     assert "LICENSE" in project.get("license-files", [])
     assert project["requires-python"] == ">=3.10"

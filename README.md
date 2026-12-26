@@ -1,6 +1,6 @@
 # Open Neural Bus (ONB)
 
-**Spec `ONB-0.1.0` · Runtime `v1.2.0`**
+**Spec `ONB-0.1.0` · Runtime `v1.2.1`**
 
 ## Architecture
 
